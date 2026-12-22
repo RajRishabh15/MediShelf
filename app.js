@@ -393,7 +393,7 @@ function placeRow() {
 function cabinet(loc) {
   const list = state.meds.filter(m => m.location === loc && (easy !== "on" || matchesPerson(m)));
   const last = state.checks[loc];
-  return `<section class="cabinet"><div class="cab-head"><h2>${esc(loc)} <small style="font-weight:400;opacity:.85">(${t(kindLabels[placeKind(loc)])})</small></h2><span>${last ? `${t("Checked")} ${fmtDay(last.at)} — ${esc(last.who)}` : t("Not checked yet")}</span></div>
+  return `<section class="cabinet"><div class="cab-head"><h2>${esc(loc)} <small style="font-weight:400;opacity:.85">(${t(kindLabels[placeKind(loc)])})</small></h2><div class="row"><span>${last ? `${t("Checked")} ${fmtDay(last.at)} — ${esc(last.who)}` : t("Not checked yet")}</span>${canEdit() ? `<button class="btn quiet sm" data-act="addLoc" data-loc="${esc(loc)}">+ ${t("Add medicine")}</button>` : ""}</div></div>
     <div class="inside">${list.length ? `<div class="items">${list.map(item).join("")}</div>` : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`}</div>
     ${swing ? '<div class="door l"></div><div class="door r"></div>' : ""}</section>`;
 }
@@ -428,10 +428,20 @@ const views = {
       <button class="chip" data-person="all" aria-pressed="${personFilter === "all"}">${t("All family")}</button>
       ${ppl.map(p => `<button class="chip" data-person="${esc(p)}" aria-pressed="${personFilter === p}">${esc(p)}</button>`).join("")}
       <button class="btn quiet sm" data-act="docSheet">${t("Doctor-visit sheet")}</button></div>`;
+    const emptyStarter = !total && canEdit() ? `<div class="empty-start">
+      <div><strong>Start your household cabinet in 30 seconds</strong><p class="muted" style="margin:.2rem 0 0">Add a common household pack in one tap, or add your own medicine with expiry and room location.</p></div>
+      <div class="row">
+        <button class="btn quiet sm" data-quick-add="Dolo 650">+ Dolo 650</button>
+        <button class="btn quiet sm" data-quick-add="ORS sachets">+ ORS sachets</button>
+        <button class="btn quiet sm" data-quick-add="Cetzine">+ Cetzine</button>
+        <button class="btn sm" data-act="add">+ ${t("Add medicine")}</button>
+      </div>
+    </div>` : "";
     return `<div class="hero"><div class="hero-search"><h1>${t("Where is it?")}</h1>
         <input class="search" id="q" type="search" placeholder="${t("Search by medicine name or salt")}" aria-label="${t("Search by medicine name or salt")}" value="${esc(query)}"></div>
       <a class="ready" href="#alerts"><span class="ring" style="--p:${pct}"><b>${pct}%</b></span><span><strong>${t("Cabinet readiness")}</strong><br><span class="muted">${ok} / ${total} ${t("in date and stocked")}</span></span></a></div>
       <p class="answer" id="answer" role="status">${answer()}</p>
+      ${emptyStarter}
       ${filterChips}
       <div class="places" id="places">${placeRow()}</div>
       <div class="row between" style="margin-bottom:.9rem"><span class="muted">${easy === "on" ? t("Tap a pack for big clear info and read-aloud.") : t("Tap a pack to open it. Drag it (on a phone, press and hold) to move it.")}${state.sample ? " (Sample household)" : ""}</span><button class="btn" data-act="add" ${lock()}>${t("Add medicine")}</button></div>
@@ -476,6 +486,7 @@ const views = {
 
   info() {
     return `<h1>${t("Medicine info")}</h1>
+      <p class="subhead">Search verified general uses, warnings, and storage rules across common household salts.</p>
       <div class="banner warn"><strong>${t("Safety boundary:")}</strong> ${t("MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.")}</div>
       <input class="search" id="iq" type="search" placeholder="${t("Search verified medicines or salts")}" aria-label="${t("Search verified medicines or salts")}" value="${esc(infoQuery)}">
       <div class="info-grid" id="infoGrid">${views.infoCards()}</div>`;
@@ -499,7 +510,9 @@ const views = {
       + (dup ? `<div class="panel"><h2>${t("Same salt in more than one pack")}</h2><ul class="lines">${dup}</ul></div>` : "")
       + disposalHtml;
 
-    return `<h1>${t("Tidy up")}</h1><div class="cols"><div>${left || `<div class="panel"><span class="stamp">${t("All clear")}</span><p>${t("Nothing is expired or close to expiry.")}</p></div>`}</div>
+    return `<h1>${t("Tidy up")}</h1>
+      <p class="subhead">Review expired strips, opened-bottle deadlines, unsafe storage rooms, duplicate salts, and what to restock.</p>
+      <div class="cols"><div>${left || `<div class="panel"><span class="stamp">${t("All clear")}</span><p>${t("Nothing is expired or close to expiry.")}</p></div>`}</div>
       <div class="panel"><h2>${t("Shopping list")}</h2><p class="muted">${t("Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.")}</p>
       ${buy.length ? `<ul class="lines">${buy.map(m => `<li class="${bought.has(m.id) ? "done" : ""}"><label class="row"><input type="checkbox" class="tick" data-buy="${m.id}" ${bought.has(m.id) ? "checked" : ""}><span>${esc(m.name)} ${esc(m.strength)}${m.rx ? ` (${t("Prescription")})` : ""}</span></label><button class="btn quiet" data-act="edit" data-id="${m.id}" ${lock()}>${t("Restocked")}</button></li>`).join("")}</ul><div class="row" style="margin-top:.8rem"><button class="btn" data-act="copylist">${t("Copy list")}</button><button class="btn quiet" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : `<p>${t("Nothing to buy.")}</p>`}</div></div>`;
   },
@@ -517,7 +530,7 @@ const views = {
         <div class="row" style="justify-content:center;margin-top:2rem"><button class="btn danger" data-act="missing">${t("Not found")}</button><button class="btn" data-act="here">${t("It is here")}</button><button class="btn quiet" data-act="skip">${t("Skip")}</button><button class="btn quiet" data-act="back" ${run.i ? "" : "disabled"}>${t("Back one")}</button></div>`;
     }
     const done = run ? `<div class="panel" style="text-align:center"><span class="stamp">${t("Checked")}</span><h2 style="margin-top:1rem">${esc(run.loc)}</h2><p style="margin-inline:auto">${run.ok} confirmed, ${run.missing.length} not found, ${run.skipped} skipped.</p>${run.missing.length ? `<p style="margin-inline:auto">Look for: <strong>${run.missing.map(m => esc(m.name)).join(", ")}</strong></p><div class="row" style="justify-content:center;margin-top:.6rem">${run.missing.map(m => `<button class="btn quiet sm" data-open="${m.id}">Open ${esc(m.name)}</button>`).join("")}</div>` : ""}</div>` : "";
-    return `<h1>${t("Shelf check")}</h1><p>${t("Stand at one storage place and go through its packs, one card at a time.")}</p>${done}
+    return `<h1>${t("Shelf check")}</h1><p class="subhead">${t("Stand at one storage place and go through its packs, one card at a time.")}</p>${done}
       <div class="places">${places().map((loc, i) => { const n = state.meds.filter(m => m.location === loc).length, c = state.checks[loc];
         return `<button class="place" data-check="${i}" ${n && canEdit() ? "" : "disabled"}>${placeArt(loc)}<strong>${esc(loc)}</strong><span class="muted">${n} to check</span><span class="muted">${c ? "Last " + fmtDay(c.at) : t("Not checked yet")}</span></button>`; }).join("")}</div>`;
   },
@@ -529,7 +542,7 @@ const views = {
     const acctHtml = session?.type === "demo"
       ? `<div class="panel"><div class="row between"><div><h2>${t("Local Demo User")}</h2><p class="muted">You are exploring the sample household cabinet.</p></div><div class="row"><button class="btn quiet" data-act="resetDemo">${t("Reset demo data")}</button><button class="btn danger" data-act="signOut">${t("Sign out")}</button></div></div></div>`
       : `<div class="panel"><div class="row between"><div><h2>${esc(hh?.name || "Household")}</h2><p class="muted">${t("Household")}: <strong>${esc(hh?.code || "—")}</strong></p></div><button class="btn danger" data-act="signOut">${t("Sign out")}</button></div></div>`;
-    return `<h1>${t("Family")}</h1>${acctHtml}<div class="panel"><h2>${t("Who is using MediShelf?")}</h2><div class="row" style="margin-top:.6rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === me().id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><strong>${esc(m.name)}</strong><span class="muted">${t(m.role === "edit" ? "Can update" : "View only")}</span></button>`).join("")}</div>
+    return `<h1>${t("Family")}</h1><p class="subhead">Manage household members, storage room conditions, activity log, and shared backups.</p>${acctHtml}<div class="panel"><h2>${t("Who is using MediShelf?")}</h2><div class="row" style="margin-top:.6rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === me().id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><strong>${esc(m.name)}</strong><span class="muted">${t(m.role === "edit" ? "Can update" : "View only")}</span></button>`).join("")}</div>
         <form id="addMember" class="row" style="margin-top:.8rem"><input name="name" placeholder="Name" aria-label="Name" required maxlength="30" ${lock()}><select name="role" aria-label="Access" ${lock()}><option value="edit">${t("Can update")}</option><option value="view">${t("View only")}</option></select><button class="btn" ${lock()}>${t("Add person")}</button></form>
         <p class="muted">Family members can also create an account on this device using the Household Code above, or you can share a snapshot link below.</p></div><div class="cols">
       <div class="panel"><h2>${t("Recent changes")}</h2>${state.log.length ? `<ul class="lines">${state.log.slice(0, 12).map(e => `<li><span><strong>${esc(e.who)}</strong> ${esc(e.text)}</span><span class="muted">${new Date(e.at).toLocaleString(locale(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span></li>`).join("")}</ul>` : "<p>Changes made by anyone will appear here.</p>"}</div>
@@ -547,7 +560,7 @@ const current = () => { const h = location.hash.split("=")[0].slice(1); return v
 
 function authMarkup() {
   const isLogin = authMode === "login";
-  return `<div class="row between" style="margin-bottom:.75rem">
+  return `<div class="row between" style="margin-bottom:.65rem">
       <h2 style="margin:0">${t(isLogin ? "Sign in" : "Create account")}</h2>
       <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
     </div>
@@ -557,24 +570,23 @@ function authMarkup() {
       <button type="button" class="btn quiet" data-auth-tab="signup" aria-pressed="${!isLogin}">${t("Create account")}</button>
     </div>
     ${isLogin ? `<form id="loginForm" class="auth-form">
-      <label>${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
-      <label>${t("Password")}<input name="password" type="password" required minlength="4" maxlength="60" autocomplete="current-password"></label>
+      <label class="full">${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
+      <label class="full">${t("Password")}<input name="password" type="password" required minlength="4" maxlength="60" autocomplete="current-password"></label>
       <p class="auth-err" role="alert">${esc(authErr)}</p>
-      <button class="btn">${t("Sign in")}</button>
+      <button class="btn full">${t("Sign in")}</button>
     </form>` : `<form id="signupForm" class="auth-form">
       <label>${t("Your name")}<input name="fullName" required maxlength="40" autocomplete="name"></label>
       <label>${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
       <label>${t("Password")}<input name="password" type="password" required minlength="4" maxlength="60" autocomplete="new-password"></label>
       <label>${t("Household name (optional)")}<input name="householdName" maxlength="40" placeholder="e.g. Sharma Home"></label>
-      <label>${t("Join household code (optional)")}<input name="joinCode" maxlength="10" placeholder="6-char code"></label>
+      <label class="full">${t("Join household code (optional)")}<input name="joinCode" maxlength="10" placeholder="6-char code"></label>
       <p class="auth-err" role="alert">${esc(authErr)}</p>
-      <button class="btn">${t("Create account")}</button>
+      <button class="btn full">${t("Create account")}</button>
     </form>`}
     <div class="auth-divider">or</div>
     <div class="demo-box">
-      <strong>${t("Local Demo User")}</strong>
-      <p class="muted" style="margin:0;font-size:.92rem">Explore the pre-filled sample household cabinet (Asha, Ravi &amp; Meera) without creating an account.</p>
-      <button type="button" class="btn quiet" data-act="signInDemo">${t("Sign in as Demo User")}</button>
+      <div style="flex:1 1 14rem"><strong>${t("Local Demo User")}</strong><p class="muted" style="margin:.15rem 0 0;font-size:.86rem">Explore sample cabinet (Asha, Ravi &amp; Meera) in one tap.</p></div>
+      <button type="button" class="btn quiet sm" data-act="signInDemo">${t("Sign in as Demo User")}</button>
     </div>`;
 }
 
@@ -605,6 +617,11 @@ function landingView() {
         <span class="eyebrow">THE CONCEPT</span>
         <h2 class="land-h2">${t("What is MediShelf?")}</h2>
         <p class="land-lead">MediShelf is a centralized household medicine cabinet and readiness platform. Instead of nagging pill reminders, it gives families and caregivers one clear map of <strong>what medicines are at home, where they are kept, whether they are safe to use, and what needs restocking</strong>.</p>
+        <div class="land-steps">
+          <div class="land-step"><span class="land-step-num">1</span><h3>Locate in Seconds</h3><p class="muted">Search by medicine name, salt, or family member and jump straight to the room drawer.</p></div>
+          <div class="land-step"><span class="land-step-num">2</span><h3>Verify Before Use</h3><p class="muted">Check printed expiry, 28-day opened limits, storage warnings, and sourced uses or listen aloud.</p></div>
+          <div class="land-step"><span class="land-step-num">3</span><h3>Keep Family Ready</h3><p class="muted">Run 30-second Shelf Checks, print doctor-visit lists, and share restock lists on WhatsApp.</p></div>
+        </div>
       </section>
 
       <section class="land-sec reveal" id="purpose">
@@ -892,9 +909,9 @@ function checkDupWarning(refKey, editingId) {
   box.innerHTML = `<div class="banner warn"><strong>Already at home:</strong> ${existing.map(m => `${esc(m.name)} (${esc(m.location)}, ${m.qty} ${esc(m.unit)})`).join(", ")} also contain(s) ${esc(r.name)}.</div>`;
 }
 
-function showForm(id, prefillRef = "") {
+function showForm(id, prefillRef = "", prefillLoc = "") {
   openId = null;
-  const all = places(), here = current() === "cabinet" && place !== "all" ? all[place] : all[0];
+  const all = places(), here = prefillLoc || (current() === "cabinet" && place !== "all" ? all[place] : all[0]);
   const m = byId(id) || { name: "", ref: prefillRef || "", strength: "", form: "Tablet", qty: 10, unit: "tablets", low: 4, expiry: "", opened: "", location: here || "Cabinet", rx: false, forWhom: personFilter !== "all" ? personFilter : "Everyone", notes: "", photo: "" };
   const opt = (list, sel) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === sel ? "selected" : ""}>${esc(l)}</option>`).join("");
   const datalist = `<datalist id="presetList">${PRESETS.map(p => `<option value="${esc(p.name)}">${esc(REFERENCES[p.ref]?.name || "")}</option>`).join("")}</datalist>`;
@@ -1175,7 +1192,17 @@ const actions = {
     render();
   },
   add: () => canEdit() && showForm(),
+  addLoc: (id, b) => canEdit() && showForm(null, "", b?.dataset.loc || ""),
   addRef: (id, b) => canEdit() && showForm(null, b.dataset.ref),
+  guide() {
+    openDialog(`<div class="row between" style="margin-bottom:.65rem"><h2 style="margin:0">How to use MediShelf</h2><button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button></div>
+      <div class="land-steps" style="margin-top:.5rem">
+        <div class="land-step"><span class="land-step-num">1</span><strong>${t("Cabinet")}</strong><p class="muted">Pick a room box or search by name, salt, or family member. Tap any pack to pop a tablet, read aloud, or move rooms.</p></div>
+        <div class="land-step"><span class="land-step-num">2</span><strong>${t("Medicine info")}</strong><p class="muted">Look up verified MedlinePlus &amp; MSF uses, warnings, and storage rules — never recommends based on symptoms.</p></div>
+        <div class="land-step"><span class="land-step-num">3</span><strong>${t("Tidy up")} &amp; ${t("Shelf check")}</strong><p class="muted">Review expired packs, 28-day opened drops, kitchen steam warnings, duplicate salts, and swipe through room counts.</p></div>
+      </div>
+      <div class="banner warn" style="margin-top:1rem"><strong>Safety boundary:</strong> MediShelf never suggests medicines or doses. Ask a doctor or pharmacist. Emergency (India): 112.</div>`);
+  },
   edit: id => showForm(id),
   close: () => dlg.close(),
   read: (id, b) => readAloud(id, b),
@@ -1314,6 +1341,15 @@ document.addEventListener("click", e => {
   if (d.act === "close" && (!session || !state)) return dlg.close();
   if (d.act === "signInDemo") return actions.signInDemo();
   if (!session || !state) return;
+  if (d.quickAdd && canEdit()) {
+    const p = PRESETS.find(x => x.name === d.quickAdd);
+    if (!p) return;
+    const dt = new Date(); dt.setDate(1); dt.setMonth(dt.getMonth() + 12);
+    const exp = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+    const loc = p.form === "Drops" ? "Bedroom drawer" : (places()[0] || "Kitchen cabinet");
+    commit(`added ${p.name}`, () => state.meds.push({ id: Date.now(), name: p.name, ref: p.ref, strength: p.strength, form: p.form, qty: p.qty, unit: p.unit, low: p.low, expiry: exp, opened: "", location: loc, rx: p.rx, forWhom: "Everyone", notes: "", photo: "" }), `${p.name} added`);
+    return;
+  }
   if (d.open) { beep(600, 760, .06); return showMed(+d.open); }
   if (d.place) { place = d.place === "all" ? "all" : +d.place; swing = true; beep(180, 320, .2); return render(); }
   if (d.person !== undefined) {
