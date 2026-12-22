@@ -6,7 +6,11 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 
 /* ---------- state ---------- */
 let state, lang = "en", size = "1", sound = "on", easy = "off", query = "", infoQuery = "", personFilter = "all", run = null;
-let place = 0, swing = true, openId = null, bought = new Set(), showSeniorTools = false;
+let place = 0, swing = true, openId = null, bought = new Set(), showSeniorTools = false, speakingBtn = null;
+const localToday = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 try {
   state = JSON.parse(localStorage.getItem(KEY));
   lang = localStorage.getItem(KEY + ".lang") || "en";
@@ -60,7 +64,27 @@ const HI = {
   "For":"किसके लिए", "Everyone":"सभी के लिए", "Restocked":"स्टॉक भरा", "Open":"खोलें",
   "Can update":"बदल सकते हैं", "View only":"केवल देख सकते हैं", "Add person":"व्यक्ति जोड़ें", "Add place":"जगह जोड़ें",
   "Copy backup":"बैकअप कॉपी करें", "Restore backup":"बैकअप वापस लाएँ", "Remove all medicines":"सभी दवाएँ हटाएँ",
-  "Used 1":"1 उपयोग की", "Saved":"सहेजा गया"
+  "Used 1":"1 उपयोग की", "Saved":"सहेजा गया",
+  "Tap a pack to open it. Drag it (on a phone, press and hold) to move it.":"खोलने के लिए पैक पर टैप करें। दूसरी जगह रखने के लिए खींचें (फोन पर दबाकर रखें)।",
+  "Tap a pack for big clear info and read-aloud.":"बड़ी साफ़ जानकारी और सुनने के लिए पैक पर टैप करें।",
+  "Nothing stored here yet. Add a medicine, or drag one in from another place.":"यहाँ अभी कोई दवा नहीं रखी है। नई दवा जोड़ें या किसी दूसरी जगह से खींचकर लाएँ।",
+  "Safety boundary:":"सुरक्षा सीमा:",
+  "MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.":"MediShelf केवल सामान्य, स्रोत-आधारित जानकारी देता है। यह लक्षणों के आधार पर दवा या खुराक नहीं सुझाता। डॉक्टर या फार्मासिस्ट से पूछें।",
+  "Stand at one storage place and go through its packs, one card at a time.":"एक रखने की जगह पर खड़े होकर वहाँ के हर पैक को एक-एक कार्ड से जाँचें।",
+  "Name on the pack":"पैक पर लिखा नाम", "Salt printed on the pack":"पैक पर लिखा साल्ट", "Not listed, or a combination":"सूची में नहीं, या मिश्रण",
+  "Strength":"शक्ति (mg/ml)", "Form":"प्रकार", "Quantity":"मात्रा", "Counted in":"इकाई", "Tell me when it drops to":"कम होने पर चेतावनी (संख्या)",
+  "Expiry month":"एक्सपायरी माह", "Opened on (optional, for drops / syrups / tubes)":"खोलने की तारीख (वैकल्पिक — ड्रॉप्स / सिरप / ट्यूब)",
+  "Today":"आज", "Prescription medicine (often marked Rx or with a red line)":"पर्ची वाली दवा (अक्सर Rx या लाल रेखा से चिह्नित)",
+  "Photo of the pack (for identification & strip check)":"पैक की फोटो (पहचान व पत्ते की जाँच के लिए)", "Note":"नोट",
+  "Quick fill common packs:":"सामान्य दवाएँ जल्दी भरें:", "Remove photo":"फोटो हटाएँ",
+  "Needs refrigerator (2-8°C). Move to fridge.":"फ्रिज (2-8°C) की जरूरत है। फ्रिज में रखें।",
+  "Warm or steam risk here. Keep in a cool, dry drawer away from stove/bathroom.":"यहाँ गर्मी या भाप का जोखिम है। चूल्हे/बाथरूम से दूर ठंडी सूखी दराज में रखें।",
+  "Keep cool; avoid leaving in warm travel bags.":"ठंडी जगह रखें; गर्म ट्रैवल बैग में छोड़ने से बचें।",
+  "Usually stored at room temperature — check label before refrigerating.":"आमतौर पर सामान्य तापमान पर रखी जाती है — फ्रिज में रखने से पहले लेबल जाँचें।",
+  "Do not use these. Move them to the disposal bag, then ask a pharmacist how to dispose of them.":"इनका उपयोग न करें। इन्हें निपटान बैग में डालें और फार्मासिस्ट से सही निपटारा पूछें।",
+  "Printed expiry within 60 days, or opened bottle nearing limit.":"एक्सपायरी 60 दिनों के भीतर है, या खुली बोतल की सीमा पूरी होने वाली है।",
+  "Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.":"कम या एक्सपायर दवाएँ। दुकान पर निशान लगाएँ। पर्ची वाली दवा डॉक्टर या फार्मासिस्ट से जाँचें।",
+  "Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.":"उपयोग योग्य दवाओं से अलग रखें और फार्मेसी या सुरक्षित कचरा संग्रह में दें।"
 };
 
 const MR = {
@@ -92,7 +116,27 @@ const MR = {
   "For":"कोणासाठी", "Everyone":"सर्वांसाठी", "Restocked":"पुन्हा भरले", "Open":"उघडा",
   "Can update":"बदल करू शकतात", "View only":"फक्त पाहू शकतात", "Add person":"व्यक्ती जोडा", "Add place":"जागा जोडा",
   "Copy backup":"बॅकअप कॉपी करा", "Restore backup":"बॅकअप परत आणा", "Remove all medicines":"सर्व औषधे हटवा",
-  "Used 1":"1 वापरले", "Saved":"जतन केले"
+  "Used 1":"1 वापरले", "Saved":"जतन केले",
+  "Tap a pack to open it. Drag it (on a phone, press and hold) to move it.":"उघडण्यासाठी पॅकवर टॅप करा. दुसऱ्या जागी हलवण्यासाठी ओढा (फोनवर दाबून ठेवा).",
+  "Tap a pack for big clear info and read-aloud.":"मोठी स्पष्ट माहिती आणि ऐकण्यासाठी पॅकवर टॅप करा.",
+  "Nothing stored here yet. Add a medicine, or drag one in from another place.":"येथे अद्याप कोणतेही औषध ठेवलेले नाही. नवीन औषध जोडा किंवा दुसऱ्या जागेतून ओढून आणा.",
+  "Safety boundary:":"सुरक्षा मर्यादा:",
+  "MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.":"MediShelf फक्त सामान्य, स्रोतांवर आधारित माहिती देते. हे लक्षणांनुसार औषध किंवा डोस सुचवत नाही. डॉक्टर किंवा फार्मासिस्टचा सल्ला घ्या.",
+  "Stand at one storage place and go through its packs, one card at a time.":"एका साठवण जागेजवळ उभे राहून तेथील प्रत्येक पॅक एकामागोमाग तपासा.",
+  "Name on the pack":"पॅकवरील नाव", "Salt printed on the pack":"पॅकवरील घटक (सॉल्ट)", "Not listed, or a combination":"यादीत नाही, किंवा मिश्रण",
+  "Strength":"प्रमाण (mg/ml)", "Form":"प्रकार", "Quantity":"संख्या", "Counted in":"मोजणी एकक", "Tell me when it drops to":"कमी झाल्यावर सूचना (संख्या)",
+  "Expiry month":"मुदत महिना", "Opened on (optional, for drops / syrups / tubes)":"उघडल्याची तारीख (ऐच्छिक — ड्रॉप्स / सिरप / ट्यूब)",
+  "Today":"आज", "Prescription medicine (often marked Rx or with a red line)":"प्रिस्क्रिप्शन औषध (Rx किंवा लाल रेषेने चिन्हांकित)",
+  "Photo of the pack (for identification & strip check)":"पॅकचा फोटो (ओळख व पट्टी तपासणीसाठी)", "Note":"टीप",
+  "Quick fill common packs:":"सामान्य औषधे पटकन भरा:", "Remove photo":"फोटो काढा",
+  "Needs refrigerator (2-8°C). Move to fridge.":"फ्रिजची (2-8°C) गरज आहे. फ्रिजमध्ये ठेवा.",
+  "Warm or steam risk here. Keep in a cool, dry drawer away from stove/bathroom.":"येथे उष्णता किंवा वाफेचा धोका आहे. शेगडी/बाथरूमपासून दूर थंड कोरड्या ड्रॉवरमध्ये ठेवा.",
+  "Keep cool; avoid leaving in warm travel bags.":"थंड जागी ठेवा; गरम प्रवासी पिशवीत ठेवणे टाळा.",
+  "Usually stored at room temperature — check label before refrigerating.":"सामान्यतः खोलीच्या तापमानाला ठेवले जाते — फ्रिजमध्ये ठेवण्यापूर्वी लेबल तपासा.",
+  "Do not use these. Move them to the disposal bag, then ask a pharmacist how to dispose of them.":"ही औषधे वापरू नका. ती विल्हेवाट पिशवीत ठेवा आणि फार्मासिस्टकडे विल्हेवाटीबाबत विचारा.",
+  "Printed expiry within 60 days, or opened bottle nearing limit.":"मुदत 60 दिवसांत संपत आहे, किंवा उघडलेल्या बाटलीची मुदत जवळ आली आहे.",
+  "Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.":"कमी किंवा मुदत संपलेली औषधे. दुकानात खूण करा. प्रिस्क्रिप्शन औषधे डॉक्टर किंवा फार्मासिस्टकडून तपासा.",
+  "Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.":"वापरण्यायोग्य औषधांपासून वेगळे ठेवा आणि फार्मसी किंवा सुरक्षित कचरा संकलनाकडे द्या."
 };
 
 const t = s => (lang === "hi" && HI[s]) || (lang === "mr" && MR[s]) || s;
@@ -155,10 +199,10 @@ function storageIssue(m) {
   const r = ref(m);
   const kind = placeKind(m.location);
   const rule = r?.storageRule || (m.form === "Drops" ? "cool" : "dry");
-  if (rule === "fridge" && kind !== "fridge") return "Needs refrigerator (2-8°C). Move to fridge.";
-  if ((rule === "dry" || rule === "cool") && kind === "humid") return "Warm or steam risk here. Keep in a cool, dry drawer away from stove/bathroom.";
-  if (rule === "cool" && kind === "travel") return "Keep cool; avoid leaving in warm travel bags.";
-  if ((m.form === "Syrup" || m.form === "Ointment") && kind === "fridge" && rule !== "fridge") return "Usually stored at room temperature — check label before refrigerating.";
+  if (rule === "fridge" && kind !== "fridge") return t("Needs refrigerator (2-8°C). Move to fridge.");
+  if ((rule === "dry" || rule === "cool") && kind === "humid") return t("Warm or steam risk here. Keep in a cool, dry drawer away from stove/bathroom.");
+  if (rule === "cool" && kind === "travel") return t("Keep cool; avoid leaving in warm travel bags.");
+  if ((m.form === "Syrup" || m.form === "Ointment") && kind === "fridge" && rule !== "fridge") return t("Usually stored at room temperature — check label before refrigerating.");
   return "";
 }
 
@@ -246,7 +290,7 @@ function cabinet(loc) {
   const list = state.meds.filter(m => m.location === loc && (easy !== "on" || matchesPerson(m)));
   const last = state.checks[loc];
   return `<section class="cabinet"><div class="cab-head"><h2>${esc(loc)} <small style="font-weight:400;opacity:.85">(${t(kindLabels[placeKind(loc)])})</small></h2><span>${last ? `${t("Checked")} ${fmtDay(last.at)} — ${esc(last.who)}` : t("Not checked yet")}</span></div>
-    <div class="inside">${list.length ? `<div class="items">${list.map(item).join("")}</div>` : `<p class="muted">Nothing stored here yet. Add a medicine, or drag one in from another place.</p>`}</div>
+    <div class="inside">${list.length ? `<div class="items">${list.map(item).join("")}</div>` : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`}</div>
     ${swing ? '<div class="door l"></div><div class="door r"></div>' : ""}</section>`;
 }
 function stage() {
@@ -286,11 +330,11 @@ const views = {
       <p class="answer" id="answer" role="status">${answer()}</p>
       ${filterChips}
       <div class="places" id="places">${placeRow()}</div>
-      <div class="row between" style="margin-bottom:.9rem"><span class="muted">${easy === "on" ? "Tap a pack for big clear info and read-aloud." : "Tap a pack to open it. Drag it (on a phone, press and hold) to move it."}${state.sample ? " (Sample household)" : ""}</span><button class="btn" data-act="add" ${lock()}>${t("Add medicine")}</button></div>
+      <div class="row between" style="margin-bottom:.9rem"><span class="muted">${easy === "on" ? t("Tap a pack for big clear info and read-aloud.") : t("Tap a pack to open it. Drag it (on a phone, press and hold) to move it.")}${state.sample ? " (Sample household)" : ""}</span><button class="btn" data-act="add" ${lock()}>${t("Add medicine")}</button></div>
       <div id="stage">${stage()}</div>`;
   },
 
-  info() {
+  infoCards() {
     const iq = infoQuery.trim().toLowerCase();
     const matchingPresetRefs = new Set(
       PRESETS.filter(p => p.name.toLowerCase().includes(iq)).map(p => p.ref)
@@ -301,7 +345,7 @@ const views = {
       return matchingPresetRefs.has(k) ||
         [k, r.name, rt.name, r.uses, rt.uses, rt.storageNote].join(" ").toLowerCase().includes(iq);
     });
-    const cards = entries.map(([k, r]) => {
+    return entries.map(([k, r]) => {
       const rt = refText(r);
       const inHome = state.meds.filter(m => m.ref === k);
       const homeHtml = inHome.length
@@ -323,11 +367,14 @@ const views = {
           <button class="btn sm" data-act="addRef" data-ref="${esc(k)}" ${lock()}>+ ${t("Add to cabinet")}</button>
         </div>
       </article>`;
-    }).join("");
+    }).join("") || `<div class="panel"><p>No verified guide entry matches "${esc(infoQuery)}". Read the pack leaflet or ask a pharmacist.</p></div>`;
+  },
+
+  info() {
     return `<h1>${t("Medicine info")}</h1>
-      <div class="banner warn"><strong>Safety boundary:</strong> MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.</div>
+      <div class="banner warn"><strong>${t("Safety boundary:")}</strong> ${t("MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.")}</div>
       <input class="search" id="iq" type="search" placeholder="${t("Search verified medicines or salts")}" aria-label="${t("Search verified medicines or salts")}" value="${esc(infoQuery)}">
-      <div class="info-grid">${cards || `<div class="panel"><p>No verified guide entry matches "${esc(infoQuery)}". Read the pack leaflet or ask a pharmacist.</p></div>`}</div>`;
+      <div class="info-grid" id="infoGrid">${views.infoCards()}</div>`;
   },
 
   alerts() {
@@ -339,17 +386,17 @@ const views = {
     const dup = duplicates().map(([r, a]) => `<li><span><strong>${esc(refText(r).name)}</strong> is in ${a.length} packs: ${a.map(m => esc(m.name)).join(" and ")}. Taking both together can mean a double dose.</span></li>`).join("");
 
     const disposalHtml = state.disposal.length
-      ? `<div class="panel"><h2>${t("Disposal bag")} (${state.disposal.length})</h2><p class="muted">Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.</p><ul class="lines">${state.disposal.map(d => `<li><span><strong>${esc(d.name)}</strong> (${esc(d.strength)}) — set aside ${fmtDay(d.at)}</span><button class="btn quiet sm" data-act="confirmDispose" data-id="${d.id}" ${lock()}>${t("Confirm disposed")}</button></li>`).join("")}</ul></div>`
+      ? `<div class="panel"><h2>${t("Disposal bag")} (${state.disposal.length})</h2><p class="muted">${t("Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.")}</p><ul class="lines">${state.disposal.map(d => `<li><span><strong>${esc(d.name)}</strong> (${esc(d.strength)}) — ${fmtDay(d.at)}</span><button class="btn quiet sm" data-act="confirmDispose" data-id="${d.id}" ${lock()}>${t("Confirm disposed")}</button></li>`).join("")}</ul></div>`
       : "";
 
-    const left = (gone.length ? `<div class="panel"><h2>${t("Expired")}</h2><p class="muted">Do not use these. Move them to the disposal bag, then ask a pharmacist how to dispose of them.</p><ul class="lines">${gone.map(m => row(m, `<button class="btn danger" data-act="dispose" data-id="${m.id}" ${lock()}>${t("Set aside for disposal")}</button>`)).join("")}</ul></div>` : "")
-      + (soon.length ? `<div class="panel"><h2>${t("Expires soon")}</h2><p class="muted">Printed expiry within 60 days, or opened bottle nearing limit.</p><ul class="lines">${soon.map(m => row(m, open(m))).join("")}</ul></div>` : "")
-      + (stor.length ? `<div class="panel"><h2>${t("Storage checks")}</h2><ul class="lines">${stor.map(([m, msg]) => `<li><span><strong>${esc(m.name)}</strong> (${esc(m.location)}): ${esc(msg)}</span><span class="row">${dryPlace && m.location !== dryPlace && storageIssue(m).includes("steam") ? `<button class="btn quiet sm" data-act="quickDry" data-id="${m.id}" ${lock()}>${t("Move to")} ${esc(dryPlace)}</button>` : ""}${open(m)}</span></li>`).join("")}</ul></div>` : "")
+    const left = (gone.length ? `<div class="panel"><h2>${t("Expired")}</h2><p class="muted">${t("Do not use these. Move them to the disposal bag, then ask a pharmacist how to dispose of them.")}</p><ul class="lines">${gone.map(m => row(m, `<button class="btn danger" data-act="dispose" data-id="${m.id}" ${lock()}>${t("Set aside for disposal")}</button>`)).join("")}</ul></div>` : "")
+      + (soon.length ? `<div class="panel"><h2>${t("Expires soon")}</h2><p class="muted">${t("Printed expiry within 60 days, or opened bottle nearing limit.")}</p><ul class="lines">${soon.map(m => row(m, open(m))).join("")}</ul></div>` : "")
+      + (stor.length ? `<div class="panel"><h2>${t("Storage checks")}</h2><ul class="lines">${stor.map(([m, msg]) => `<li><span><strong>${esc(m.name)}</strong> (${esc(m.location)}): ${esc(msg)}</span><span class="row">${dryPlace && m.location !== dryPlace && placeKind(m.location) === "humid" ? `<button class="btn quiet sm" data-act="quickDry" data-id="${m.id}" ${lock()}>${t("Move to")} ${esc(dryPlace)}</button>` : ""}${open(m)}</span></li>`).join("")}</ul></div>` : "")
       + (dup ? `<div class="panel"><h2>${t("Same salt in more than one pack")}</h2><ul class="lines">${dup}</ul></div>` : "")
       + disposalHtml;
 
     return `<h1>${t("Tidy up")}</h1><div class="cols"><div>${left || `<div class="panel"><span class="stamp">${t("All clear")}</span><p>${t("Nothing is expired or close to expiry.")}</p></div>`}</div>
-      <div class="panel"><h2>${t("Shopping list")}</h2><p class="muted">Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.</p>
+      <div class="panel"><h2>${t("Shopping list")}</h2><p class="muted">${t("Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.")}</p>
       ${buy.length ? `<ul class="lines">${buy.map(m => `<li class="${bought.has(m.id) ? "done" : ""}"><label class="row"><input type="checkbox" class="tick" data-buy="${m.id}" ${bought.has(m.id) ? "checked" : ""}><span>${esc(m.name)} ${esc(m.strength)}${m.rx ? ` (${t("Prescription")})` : ""}</span></label><button class="btn quiet" data-act="edit" data-id="${m.id}" ${lock()}>${t("Restocked")}</button></li>`).join("")}</ul><div class="row" style="margin-top:.8rem"><button class="btn" data-act="copylist">${t("Copy list")}</button><button class="btn quiet" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : `<p>${t("Nothing to buy.")}</p>`}</div></div>`;
   },
 
@@ -366,7 +413,7 @@ const views = {
         <div class="row" style="justify-content:center;margin-top:2rem"><button class="btn danger" data-act="missing">${t("Not found")}</button><button class="btn" data-act="here">${t("It is here")}</button><button class="btn quiet" data-act="skip">${t("Skip")}</button><button class="btn quiet" data-act="back" ${run.i ? "" : "disabled"}>${t("Back one")}</button></div>`;
     }
     const done = run ? `<div class="panel" style="text-align:center"><span class="stamp">${t("Checked")}</span><h2 style="margin-top:1rem">${esc(run.loc)}</h2><p style="margin-inline:auto">${run.ok} confirmed, ${run.missing.length} not found, ${run.skipped} skipped.</p>${run.missing.length ? `<p style="margin-inline:auto">Look for: <strong>${run.missing.map(m => esc(m.name)).join(", ")}</strong></p><div class="row" style="justify-content:center;margin-top:.6rem">${run.missing.map(m => `<button class="btn quiet sm" data-open="${m.id}">Open ${esc(m.name)}</button>`).join("")}</div>` : ""}</div>` : "";
-    return `<h1>${t("Shelf check")}</h1><p>Stand at one storage place and go through its packs, one card at a time.</p>${done}
+    return `<h1>${t("Shelf check")}</h1><p>${t("Stand at one storage place and go through its packs, one card at a time.")}</p>${done}
       <div class="places">${places().map((loc, i) => { const n = state.meds.filter(m => m.location === loc).length, c = state.checks[loc];
         return `<button class="place" data-check="${i}" ${n && canEdit() ? "" : "disabled"}>${placeArt(loc)}<strong>${esc(loc)}</strong><span class="muted">${n} to check</span><span class="muted">${c ? "Last " + fmtDay(c.at) : t("Not checked yet")}</span></button>`; }).join("")}</div>`;
   },
@@ -380,7 +427,7 @@ const views = {
       <div><div class="panel"><h2>${t("Storage places")}</h2>
         <ul class="lines">${places().map(loc => {
           const cnt = state.meds.filter(m => m.location === loc).length;
-          return `<li><span><strong>${esc(loc)}</strong> <small class="muted">(${cnt})</small></span><span class="row"><select data-kind="${esc(loc)}" aria-label="Condition for ${esc(loc)}" ${lock()}>${Object.entries(kindLabels).map(([k, lbl]) => `<option value="${k}" ${placeKind(loc) === k ? "selected" : ""}>${t(lbl)}</option>`).join("")}</select>${cnt === 0 && state.locations.includes(loc) ? `<button class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${lock()}>${t("Delete")}</button>` : ""}</span></li>`;
+          return `<li><span><strong>${esc(loc)}</strong> <small class="muted">(${cnt})</small></span><span class="row"><select data-kind="${esc(loc)}" aria-label="Condition for ${esc(loc)}" ${lock()}>${Object.entries(kindLabels).map(([k, lbl]) => `<option value="${k}" ${placeKind(loc) === k ? "selected" : ""}>${t(lbl)}</option>`).join("")}</select>${cnt === 0 && state.locations.includes(loc) && places().length > 1 ? `<button class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${lock()}>${t("Delete")}</button>` : ""}</span></li>`;
         }).join("")}</ul>
         <form id="addPlace" class="row" style="margin-top:.8rem"><input name="place" placeholder="e.g. Pooja room shelf" aria-label="New storage place" required maxlength="40" ${lock()}><select name="kind" aria-label="Storage condition" ${lock()}>${Object.entries(kindLabels).map(([k, lbl]) => `<option value="${k}">${t(lbl)}</option>`).join("")}</select><button class="btn" ${lock()}>${t("Add place")}</button></form></div>
       <div class="panel"><h2>${t("Share household link")} &amp; ${t("Backup")}</h2><p class="muted">Send a snapshot link to a family phone, or copy a full JSON backup.</p><div class="row"><button class="btn" data-act="shareCabinet">${t("Copy link")}</button><button class="btn quiet" data-act="backup">${t("Copy backup")}</button><button class="btn quiet" data-act="restore" ${lock()}>${t("Restore backup")}</button><button class="btn danger" data-act="clear" ${lock()}>${t("Remove all medicines")}</button></div></div></div></div>`;
@@ -390,7 +437,9 @@ const TABS = [["cabinet","Cabinet"],["info","Medicine info"],["alerts","Tidy up"
 const current = () => { const h = location.hash.split("=")[0].slice(1); return views[h] ? h : "cabinet"; };
 
 function render() {
-  const v = current(), n = issues().length + state.disposal.length;
+  if (personFilter !== "all" && !peopleList().some(p => p.toLowerCase() === personFilter.toLowerCase())) personFilter = "all";
+  if (place !== "all" && place >= places().length) place = 0;
+  const v = current(), n = issues().length;
   document.documentElement.lang = lang;
   document.documentElement.style.setProperty("--scale", easy === "on" && +size < 1.15 ? "1.15" : size);
   document.body.classList.toggle("easy", easy === "on");
@@ -414,7 +463,7 @@ function openDialog(html) {
   if (keep) dlg.appendChild(toastEl);
   if (!dlg.open) dlg.showModal();
 }
-dlg.addEventListener("close", () => { window.speechSynthesis?.cancel(); openId = null; showSeniorTools = false; document.body.appendChild(toastEl); });
+dlg.addEventListener("close", () => { window.speechSynthesis?.cancel(); speakingBtn = null; openId = null; showSeniorTools = false; document.body.appendChild(toastEl); });
 
 function holes(m, cap) {
   const set = new Set((Array.isArray(m.holes) ? m.holes : []).filter(i => Number.isInteger(i) && i < cap));
@@ -547,43 +596,50 @@ function showForm(id, prefillRef = "") {
 
   openDialog(`<h1>${id ? t("Edit") : t("Add medicine")}</h1>
     <form id="medForm" class="form" data-id="${id || ""}">
-    ${!id ? `<div class="full chips" aria-label="Quick presets"><span class="muted" style="width:100%;font-size:.88rem">Quick fill common packs:</span>${PRESETS.slice(0, 6).map(p => `<button type="button" class="btn quiet sm" data-preset="${esc(p.name)}">${esc(p.name)}</button>`).join("")}</div>` : ""}
-    <label class="full">Name on the pack<input name="name" list="presetList" required maxlength="60" value="${esc(m.name)}" autocomplete="off"></label>
+    ${!id ? `<div class="full chips" aria-label="Quick presets"><span class="muted" style="width:100%;font-size:.88rem">${t("Quick fill common packs:")}</span>${PRESETS.slice(0, 6).map(p => `<button type="button" class="btn quiet sm" data-preset="${esc(p.name)}">${esc(p.name)}</button>`).join("")}</div>` : ""}
+    <label class="full">${t("Name on the pack")}<input name="name" list="presetList" required maxlength="60" value="${esc(m.name)}" autocomplete="off"></label>
     ${datalist}
-    <label class="full">Salt printed on the pack<select name="ref">${opt([["", "Not listed, or a combination"], ...Object.entries(REFERENCES).map(([k, r]) => [k, r.name])], m.ref)}</select></label>
+    <label class="full">${t("Salt printed on the pack")}<select name="ref">${opt([["", t("Not listed, or a combination")], ...Object.entries(REFERENCES).map(([k, r]) => [k, refText(r).name])], m.ref)}</select></label>
     <div id="dupWarn" class="full"></div>
-    <label>Strength<input name="strength" maxlength="30" placeholder="500 mg" value="${esc(m.strength)}"></label>
-    <label>Form<select name="form">${opt(["Tablet","Capsule","Syrup","Sachet","Drops","Ointment","Other"].map(f => [f, f]), m.form)}</select></label>
-    <label>Quantity<input name="qty" type="number" min="0" required value="${m.qty}"></label>
-    <label>Counted in<input name="unit" required maxlength="20" value="${esc(m.unit)}"></label>
-    <label>Tell me when it drops to<input name="low" type="number" min="0" required value="${m.low}"></label>
-    <label>Expiry month<input name="expiry" type="month" required pattern="\\d{4}-\\d{2}" placeholder="YYYY-MM" value="${esc(m.expiry)}">
+    <label>${t("Strength")}<input name="strength" maxlength="30" placeholder="500 mg" value="${esc(m.strength)}"></label>
+    <label>${t("Form")}<select name="form">${opt(["Tablet","Capsule","Syrup","Sachet","Drops","Ointment","Other"].map(f => [f, f]), m.form)}</select></label>
+    <label>${t("Quantity")}<input name="qty" type="number" min="0" required value="${m.qty}"></label>
+    <label>${t("Counted in")}<input name="unit" required maxlength="20" value="${esc(m.unit)}"></label>
+    <label>${t("Tell me when it drops to")}<input name="low" type="number" min="0" required value="${m.low}"></label>
+    <label>${t("Expiry month")}<input name="expiry" type="month" required pattern="\\d{4}-\\d{2}" placeholder="YYYY-MM" value="${esc(m.expiry)}">
       <span class="chips" style="margin-top:.25rem"><button type="button" class="btn quiet sm" data-exp-add="6">+6m</button><button type="button" class="btn quiet sm" data-exp-add="12">+1y</button><button type="button" class="btn quiet sm" data-exp-add="24">+2y</button></span>
     </label>
-    <label>Stored in<select name="location">${opt(places().map(l => [l, l]), m.location)}</select></label>
+    <label>${t("Stored in")}<select name="location">${opt(places().map(l => [l, l]), m.location)}</select></label>
     <label>${t("For")}<input name="forWhom" maxlength="30" value="${esc(m.forWhom)}"></label>
-    <label class="full">Opened on (optional, for drops / syrups / tubes)
-      <span class="row"><input name="opened" type="date" value="${esc(m.opened || "")}"><button type="button" class="btn quiet sm" data-open-today="1">Today</button></span>
+    <label class="full">${t("Opened on (optional, for drops / syrups / tubes)")}
+      <span class="row"><input name="opened" type="date" max="${localToday()}" value="${esc(m.opened || "")}"><button type="button" class="btn quiet sm" data-open-today="1">${t("Today")}</button></span>
     </label>
-    <label class="full check"><input name="rx" type="checkbox" ${m.rx ? "checked" : ""}>Prescription medicine (often marked Rx or with a red line)</label>
+    <label class="full check"><input name="rx" type="checkbox" ${m.rx ? "checked" : ""}>${t("Prescription medicine (often marked Rx or with a red line)")}</label>
     <div class="full scan-box">
-      <label style="flex:1 1 14rem">Photo of the pack (for identification &amp; strip check)<input name="photo" type="file" accept="image/*" capture="environment"></label>
+      <label style="flex:1 1 14rem">${t("Photo of the pack (for identification & strip check)")}<input name="photo" type="file" accept="image/*" capture="environment"></label>
+      <input type="hidden" name="removePhoto" value="">
       <img id="scanPrev" class="scan-preview" src="${esc(m.photo || "")}" alt="" style="${m.photo ? "" : "display:none"}">
+      ${m.photo ? `<button type="button" class="btn danger sm" id="rmPhotoBtn">${t("Remove photo")}</button>` : ""}
       <div id="scanStatus" class="muted" style="width:100%;font-size:.88rem"></div>
     </div>
-    <label class="full">Note<textarea name="notes" rows="2" maxlength="200">${esc(m.notes)}</textarea></label>
+    <label class="full">${t("Note")}<textarea name="notes" rows="2" maxlength="200">${esc(m.notes)}</textarea></label>
     <div class="full row between"><button type="button" class="btn quiet" data-act="close">${t("Cancel")}</button><button class="btn">${t("Save")}</button></div></form>`);
 
   const form = $("#medForm", dlg);
   checkDupWarning(form.ref.value, id || 0);
   form.ref.addEventListener("change", () => checkDupWarning(form.ref.value, id || 0));
-  form.name.addEventListener("input", () => {
-    const p = PRESETS.find(x => x.name.toLowerCase() === form.name.value.trim().toLowerCase());
-    if (p) applyPreset(form, p, id || 0);
-  });
+  if (!id) {
+    form.name.addEventListener("input", () => {
+      const p = PRESETS.find(x => x.name.toLowerCase() === form.name.value.trim().toLowerCase());
+      if (p) applyPreset(form, p, 0);
+    });
+  }
+  const rmBtn = $("#rmPhotoBtn", form);
+  if (rmBtn) rmBtn.onclick = () => { form.removePhoto.value = "1"; $("#scanPrev", form).style.display = "none"; rmBtn.remove(); };
   form.photo.addEventListener("change", async () => {
     const f = form.photo.files?.[0];
     if (!f) return;
+    form.removePhoto.value = "";
     try {
       const dataUrl = await shrink(f);
       const img = $("#scanPrev", form);
@@ -649,12 +705,16 @@ function shrink(file) {
 function speakText(text, btn, origLabel) {
   const synth = window.speechSynthesis;
   if (!synth) return toast("This browser cannot read aloud.");
-  if (synth.speaking) { synth.cancel(); btn.textContent = origLabel; return; }
+  const wasSame = synth.speaking && speakingBtn === btn;
+  if (speakingBtn && speakingBtn !== btn) speakingBtn.textContent = origLabel;
+  if (synth.speaking) synth.cancel();
+  if (wasSame) { speakingBtn = null; btn.textContent = origLabel; return; }
   const u = new SpeechSynthesisUtterance(text);
   u.lang = locale();
   u.rate = .9;
-  u.onend = () => btn.textContent = origLabel;
-  u.onerror = () => btn.textContent = origLabel;
+  speakingBtn = btn;
+  u.onend = () => { if (speakingBtn === btn) speakingBtn = null; btn.textContent = origLabel; };
+  u.onerror = () => { if (speakingBtn === btn) speakingBtn = null; btn.textContent = origLabel; };
   synth.speak(u);
   btn.textContent = t("Stop reading");
 }
@@ -722,7 +782,7 @@ function answerCard(kind) {
     run.busy = false; run.i++;
     const done = run.i >= run.ids.length;
     if (done) state.checks[run.loc] = { at: Date.now(), who: me().name, skipped: run.skipped };
-    else run.count = byId(run.ids[run.i]).qty;
+    else run.count = byId(run.ids[run.i])?.qty ?? 0;
     save(); render();
     if (done) { confetti(); [523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, f, .18), i * 130)); }
   }, 250);
@@ -731,7 +791,7 @@ function answerCard(kind) {
 /* ---------- validation & sharing ---------- */
 function validateState(d) {
   return d && ["meds","members","locations","log"].every(k => Array.isArray(d[k])) && d.members.length && d.checks &&
-    d.meds.every(m => Number.isInteger(m.id) && typeof m.name === "string" && typeof m.location === "string" && /^\d{4}-\d{2}$/.test(m.expiry) && Number.isFinite(m.qty) && Number.isFinite(m.low) && (!m.photo || /^data:image\/jpeg;base64,[\w+/=]+$/.test(m.photo))) &&
+    d.meds.every(m => Number.isInteger(m.id) && typeof m.name === "string" && typeof m.location === "string" && /^\d{4}-\d{2}$/.test(m.expiry) && Number.isFinite(m.qty) && m.qty >= 0 && Number.isFinite(m.low) && m.low >= 0 && (!m.opened || /^\d{4}-\d{2}-\d{2}$/.test(m.opened)) && (!m.photo || /^data:image\/jpeg;base64,[\w+/=]+$/.test(m.photo))) &&
     d.members.every(m => Number.isInteger(m.id) && typeof m.name === "string");
 }
 
@@ -768,6 +828,7 @@ function checkIncomingShare() {
       location.hash = "#cabinet";
       save(); render(); toast("Shared cabinet loaded");
     });
+    if (history.replaceState) history.replaceState(null, "", "#cabinet");
   } catch (e) {
     toast("Could not read shared cabinet link.");
     location.hash = "#cabinet";
@@ -786,7 +847,7 @@ const actions = {
   use: id => takeOne(id),
   markOpened(id) {
     const m = byId(id); if (!m || !canEdit()) return;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localToday();
     commit(`marked ${m.name} opened on ${today}`, () => m.opened = today, `Marked opened today`);
     showMed(id);
   },
@@ -805,7 +866,7 @@ const actions = {
   del(id) { const m = byId(id); confirmBox(`Delete ${esc(m.name)}?`, "It will be removed from the shared cabinet.", t("Delete"), () => commit(`deleted ${m.name}`, () => state.meds = state.meds.filter(x => x.id !== id), `${m.name} deleted`)); },
   delPlace(id, b) {
     const loc = b.dataset.placeName;
-    if (!canEdit() || !loc || state.meds.some(m => m.location === loc)) return;
+    if (!canEdit() || !loc || places().length <= 1 || state.meds.some(m => m.location === loc)) return;
     commit(`removed empty place ${loc}`, () => { state.locations = state.locations.filter(l => l !== loc); delete state.placeKinds[loc]; }, `${loc} removed`);
   },
   copylist: () => copy(buildShoppingText(), "Shopping list copied"),
@@ -931,7 +992,7 @@ document.addEventListener("click", e => {
   }
   if (d.openToday) {
     const form = $("#medForm", dlg);
-    if (form) form.opened.value = new Date().toISOString().slice(0, 10);
+    if (form) form.opened.value = localToday();
     return;
   }
   if (d.pop) { b.classList.add("popping"); b.disabled = true; beep(900, 180); const id = openId; return void setTimeout(() => takeOne(id, +d.pop), 230); }
@@ -948,10 +1009,8 @@ document.addEventListener("input", e => {
   if (e.target.id === "q") { query = e.target.value; searchChanged(); }
   if (e.target.id === "iq") {
     infoQuery = e.target.value;
-    const pos = e.target.selectionStart;
-    render();
-    const el = $("#iq");
-    if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+    const grid = $("#infoGrid");
+    if (grid) grid.innerHTML = views.infoCards();
   }
 });
 document.addEventListener("change", e => {
@@ -981,7 +1040,7 @@ document.addEventListener("submit", async e => {
     const id = +f.dataset.id, old = byId(id);
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(d.get("expiry"))) return toast("Enter expiry as YYYY-MM.");
     if (!d.get("name").trim()) return toast("Enter the name on the pack.");
-    let photo = old?.photo || "";
+    let photo = d.get("removePhoto") === "1" ? "" : (old?.photo || "");
     const file = d.get("photo");
     if (file && file.size) { try { photo = await shrink(file); } catch (err) { return toast("That photo could not be opened."); } }
     const med = {
@@ -996,6 +1055,7 @@ document.addEventListener("submit", async e => {
     if (!state.locations.includes(med.location)) state.locations.push(med.location);
     if (old) {
       if (med.qty > old.qty || med.form !== old.form) { delete old.pack; delete old.holes; }
+      if (med.qty > old.qty || med.expiry !== old.expiry) bought.delete(id);
       Object.assign(old, med);
     } else state.meds.push(med);
     logIt(`${old ? "updated" : "added"} ${med.name}`);
@@ -1006,6 +1066,7 @@ document.addEventListener("submit", async e => {
 });
 window.addEventListener("hashchange", () => {
   if (location.hash.startsWith("#share=")) return checkIncomingShare();
+  window.speechSynthesis?.cancel(); speakingBtn = null;
   endDrag(false); if (dlg.open) dlg.close(); if (current() !== "check") run = null; swing = current() === "cabinet"; render();
 });
 checkIncomingShare();
