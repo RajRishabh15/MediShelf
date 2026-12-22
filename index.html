@@ -19,7 +19,12 @@
       MediShelf
     </a>
     <div class="tools">
-      <label class="tool-label" id="whoWrap"><span data-t="Using as"></span> <select id="who"></select></label>
+      <div class="tool-label" id="whoWrap"><span data-t="Using as"></span>
+        <div class="ms-dd" id="whoDd">
+          <button type="button" class="btn quiet sm ms-dd-btn" id="whoBtn" data-dd-toggle aria-expanded="false"></button>
+          <div class="ms-dd-pop" id="whoPop" hidden></div>
+        </div>
+      </div>
       <div class="seg" role="group" aria-label="Text size">
         <button data-size="1" aria-label="Normal text">A</button><button data-size="1.15" aria-label="Large text">A+</button><button data-size="1.3" aria-label="Extra large text">A++</button>
       </div>

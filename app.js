@@ -369,7 +369,28 @@ function confetti() {
   }
 }
 
-/* ---------- cabinet view ---------- */
+function customSelect({ name = "", value = "", options = [], cls = "btn quiet sm", extra = "", disabled = false }) {
+  const sel = options.find(([v]) => String(v) === String(value)) || options[0] || ["", ""];
+  return `<div class="ms-dd">
+    ${name ? `<input type="hidden" name="${esc(name)}" value="${esc(sel[0])}">` : ""}
+    <button type="button" class="${cls} ms-dd-btn" data-dd-toggle aria-expanded="false" ${extra} ${disabled ? "disabled" : ""}>${esc(sel[1])}</button>
+    <div class="ms-dd-pop" hidden>${options.map(([v, l]) => `<button type="button" data-dd-val="${esc(v)}" ${extra} aria-current="${String(v) === String(sel[0])}">${esc(l)}</button>`).join("")}</div>
+  </div>`;
+}
+
+function setField(form, name, val) {
+  const el = form[name];
+  if (!el) return;
+  el.value = val;
+  const dd = el.closest?.(".ms-dd");
+  if (dd) {
+    const opt = $$(".ms-dd-pop button", dd).find(b => b.dataset.ddVal === String(val));
+    if (opt) {
+      $(".ms-dd-btn", dd).textContent = opt.textContent;
+      $$(".ms-dd-pop button", dd).forEach(b => b.setAttribute("aria-current", b === opt ? "true" : "false"));
+    }
+  }
+}
 function item(m) {
   const hasFilter = q() || personFilter !== "all";
   const found = hasFilter ? (matches(m) ? "found" : "dim") : "";
@@ -543,15 +564,15 @@ const views = {
       ? `<div class="panel"><div class="row between"><div><h2>${t("Local Demo User")}</h2><p class="muted">You are exploring the sample household cabinet.</p></div><div class="row"><button class="btn quiet" data-act="resetDemo">${t("Reset demo data")}</button><button class="btn danger" data-act="signOut">${t("Sign out")}</button></div></div></div>`
       : `<div class="panel"><div class="row between"><div><h2>${esc(hh?.name || "Household")}</h2><p class="muted">${t("Household")}: <strong>${esc(hh?.code || "—")}</strong> ${hh?.code ? `<button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}" style="margin-left:.4rem">${t("Copy code")}</button>` : ""}</p></div><button class="btn danger" data-act="signOut">${t("Sign out")}</button></div></div>`;
     return `<h1>${t("Family")}</h1><p class="subhead">Manage household members, storage room conditions, activity log, and shared backups.</p>${acctHtml}<div class="panel"><h2>${t("Who is using MediShelf?")}</h2><div class="row" style="margin-top:.6rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === me().id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><strong>${esc(m.name)}</strong><span class="muted">${t(m.role === "edit" ? "Can update" : "View only")}</span></button>`).join("")}</div>
-        <form id="addMember" class="row" style="margin-top:.8rem"><input name="name" placeholder="Name" aria-label="Name" required maxlength="30" ${lock()}><select name="role" aria-label="Access" ${lock()}><option value="edit">${t("Can update")}</option><option value="view">${t("View only")}</option></select><button class="btn" ${lock()}>${t("Add person")}</button></form>
+        <form id="addMember" class="row" style="margin-top:.8rem"><input name="name" placeholder="Name" aria-label="Name" required maxlength="30" ${lock()}>${customSelect({ name: "role", value: "edit", options: [["edit", t("Can update")], ["view", t("View only")]], disabled: !canEdit() })}<button class="btn" ${lock()}>${t("Add person")}</button></form>
         <p class="muted">Family members can also create an account on this device using the Household Code above, or you can share a snapshot link below.</p></div><div class="cols">
       <div class="panel"><h2>${t("Recent changes")}</h2>${state.log.length ? `<ul class="lines">${state.log.slice(0, 12).map(e => `<li><span><strong>${esc(e.who)}</strong> ${esc(e.text)}</span><span class="muted">${new Date(e.at).toLocaleString(locale(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span></li>`).join("")}</ul>` : "<p>Changes made by anyone will appear here.</p>"}</div>
       <div><div class="panel"><h2>${t("Storage places")}</h2>
         <ul class="lines">${places().map(loc => {
           const cnt = state.meds.filter(m => m.location === loc).length;
-          return `<li><span><strong>${esc(loc)}</strong> <small class="muted">(${cnt})</small></span><span class="row"><select data-kind="${esc(loc)}" aria-label="Condition for ${esc(loc)}" ${lock()}>${Object.entries(kindLabels).map(([k, lbl]) => `<option value="${k}" ${placeKind(loc) === k ? "selected" : ""}>${t(lbl)}</option>`).join("")}</select>${cnt === 0 && state.locations.includes(loc) && places().length > 1 ? `<button class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${lock()}>${t("Delete")}</button>` : ""}</span></li>`;
+          return `<li><span><strong>${esc(loc)}</strong> <small class="muted">(${cnt})</small></span><span class="row">${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}${cnt === 0 && state.locations.includes(loc) && places().length > 1 ? `<button class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${lock()}>${t("Delete")}</button>` : ""}</span></li>`;
         }).join("")}</ul>
-        <form id="addPlace" class="row" style="margin-top:.8rem"><input name="place" placeholder="e.g. Pooja room shelf" aria-label="New storage place" required maxlength="40" ${lock()}><select name="kind" aria-label="Storage condition" ${lock()}>${Object.entries(kindLabels).map(([k, lbl]) => `<option value="${k}">${t(lbl)}</option>`).join("")}</select><button class="btn" ${lock()}>${t("Add place")}</button></form></div>
+        <form id="addPlace" class="row" style="margin-top:.8rem"><input name="place" placeholder="e.g. Pooja room shelf" aria-label="New storage place" required maxlength="40" ${lock()}>${customSelect({ name: "kind", value: "dry", options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), disabled: !canEdit() })}<button class="btn" ${lock()}>${t("Add place")}</button></form></div>
       <div class="panel"><h2>${t("Share household link")} &amp; ${t("Backup")}</h2><p class="muted">Send a snapshot link to a family phone, or copy a full JSON backup.</p><div class="row"><button class="btn" data-act="shareCabinet">${t("Copy link")}</button><button class="btn quiet" data-act="backup">${t("Copy backup")}</button><button class="btn quiet" data-act="restore" ${lock()}>${t("Restore backup")}</button><button class="btn danger" data-act="clear" ${lock()}>${t("Remove all medicines")}</button></div></div></div></div>`;
   }
 };
@@ -768,7 +789,8 @@ function render() {
   $("#signOut").hidden = !signedIn;
   $("#signOut").textContent = t("Sign out");
   if (!signedIn) {
-    $("#who").innerHTML = "";
+    $("#whoBtn").textContent = "";
+    $("#whoPop").innerHTML = "";
     $("#tabs").innerHTML = "";
     $("#view").className = "";
     $("#view").innerHTML = landingView();
@@ -784,7 +806,9 @@ function render() {
   if (personFilter !== "all" && !peopleList().some(p => p.toLowerCase() === personFilter.toLowerCase())) personFilter = "all";
   if (place !== "all" && place >= places().length) place = 0;
   const v = current(), n = issues().length;
-  $("#who").innerHTML = state.members.map(m => `<option value="${m.id}" ${m.id === me().id ? "selected" : ""}>${esc(m.name)}${m.role === "view" ? ` (${t("View only")})` : ""}</option>`).join("");
+  const curMember = me();
+  $("#whoBtn").textContent = `${curMember.name}${curMember.role === "view" ? ` (${t("View only")})` : ""}`;
+  $("#whoPop").innerHTML = state.members.map(m => `<button type="button" data-who-id="${m.id}" aria-current="${m.id === curMember.id}">${esc(m.name)}${m.role === "view" ? ` (${t("View only")})` : ""}</button>`).join("");
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ""}>${t(l)}${k === "alerts" && n ? `<span class="count">${n}</span>` : ""}</a>`).join("");
   $("#view").innerHTML = views[v]();
   swing = false;
@@ -934,17 +958,17 @@ function showForm(id, prefillRef = "", prefillLoc = "") {
     ${!id ? `<div class="full chips" aria-label="Quick presets"><span class="muted" style="width:100%;font-size:.88rem">${t("Quick fill common packs:")}</span>${PRESETS.slice(0, 6).map(p => `<button type="button" class="btn quiet sm" data-preset="${esc(p.name)}">${esc(p.name)}</button>`).join("")}</div>` : ""}
     <label class="full">${t("Name on the pack")}<input name="name" list="presetList" required maxlength="60" value="${esc(m.name)}" autocomplete="off"></label>
     ${datalist}
-    <label class="full">${t("Salt printed on the pack")}<select name="ref">${opt([["", t("Not listed, or a combination")], ...Object.entries(REFERENCES).map(([k, r]) => [k, refText(r).name])], m.ref)}</select></label>
+    <label class="full">${t("Salt printed on the pack")}${customSelect({ name: "ref", value: m.ref, options: [["", t("Not listed, or a combination")], ...Object.entries(REFERENCES).map(([k, r]) => [k, refText(r).name])] })}</label>
     <div id="dupWarn" class="full"></div>
     <label>${t("Strength")}<input name="strength" maxlength="30" placeholder="500 mg" value="${esc(m.strength)}"></label>
-    <label>${t("Form")}<select name="form">${opt(["Tablet","Capsule","Syrup","Sachet","Drops","Ointment","Other"].map(f => [f, f]), m.form)}</select></label>
+    <label>${t("Form")}${customSelect({ name: "form", value: m.form, options: ["Tablet","Capsule","Syrup","Sachet","Drops","Ointment","Other"].map(f => [f, f]) })}</label>
     <label>${t("Quantity")}<input name="qty" type="number" min="0" required value="${m.qty}"></label>
     <label>${t("Counted in")}<input name="unit" required maxlength="20" value="${esc(m.unit)}"></label>
     <label>${t("Tell me when it drops to")}<input name="low" type="number" min="0" required value="${m.low}"></label>
     <label>${t("Expiry month")}<input name="expiry" type="month" required pattern="\\d{4}-\\d{2}" placeholder="YYYY-MM" value="${esc(m.expiry)}">
       <span class="chips" style="margin-top:.25rem"><button type="button" class="btn quiet sm" data-exp-add="6">+6m</button><button type="button" class="btn quiet sm" data-exp-add="12">+1y</button><button type="button" class="btn quiet sm" data-exp-add="24">+2y</button></span>
     </label>
-    <label>${t("Stored in")}<select name="location">${opt(places().map(l => [l, l]), m.location)}</select></label>
+    <label>${t("Stored in")}${customSelect({ name: "location", value: m.location, options: places().map(l => [l, l]) })}</label>
     <label>${t("For")}<input name="forWhom" maxlength="30" value="${esc(m.forWhom)}"></label>
     <label class="full">${t("Opened on (optional, for drops / syrups / tubes)")}
       <span class="row"><input name="opened" type="date" max="${localToday()}" value="${esc(m.opened || "")}"><button type="button" class="btn quiet sm" data-open-today="1">${t("Today")}</button></span>
@@ -985,13 +1009,13 @@ function showForm(id, prefillRef = "", prefillLoc = "") {
 }
 
 function applyPreset(form, p, editingId) {
-  form.name.value = p.name;
-  form.ref.value = p.ref;
-  form.strength.value = p.strength;
-  form.form.value = p.form;
-  form.qty.value = p.qty;
-  form.unit.value = p.unit;
-  form.low.value = p.low;
+  setField(form, "name", p.name);
+  setField(form, "ref", p.ref);
+  setField(form, "strength", p.strength);
+  setField(form, "form", p.form);
+  setField(form, "qty", p.qty);
+  setField(form, "unit", p.unit);
+  setField(form, "low", p.low);
   form.rx.checked = p.rx;
   checkDupWarning(p.ref, editingId);
 }
@@ -1345,17 +1369,17 @@ document.addEventListener("keydown", e => {
 /* ---------- events ---------- */
 document.addEventListener("click", e => {
   const b = e.target.closest("button");
-  if (!e.target.closest(".lang-dd")) {
-    $$(".lang-pop").forEach(p => p.hidden = true);
-    $$("[data-lang-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
+  if (!e.target.closest(".lang-dd,.ms-dd")) {
+    $$(".lang-pop,.ms-dd-pop").forEach(p => p.hidden = true);
+    $$("[data-lang-toggle],[data-dd-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
   }
   if (!b || ignoreClick) return;
   const d = b.dataset;
-  if ("langToggle" in d) {
-    const dd = b.closest(".lang-dd"), pop = $(".lang-pop", dd);
+  if ("langToggle" in d || "ddToggle" in d) {
+    const dd = b.closest(".lang-dd,.ms-dd"), pop = $(".lang-pop,.ms-dd-pop", dd);
     const open = pop.hidden;
-    $$(".lang-pop").forEach(p => p.hidden = true);
-    $$("[data-lang-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
+    $$(".lang-pop,.ms-dd-pop").forEach(p => p.hidden = true);
+    $$("[data-lang-toggle],[data-dd-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
     pop.hidden = !open;
     b.setAttribute("aria-expanded", String(open));
     return;
@@ -1366,6 +1390,33 @@ document.addEventListener("click", e => {
     $$(".lang-pop").forEach(p => p.hidden = true);
     $$("[data-lang-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
     return render();
+  }
+  if (d.whoId && session && state) {
+    $("#whoPop").hidden = true;
+    $("#whoBtn").setAttribute("aria-expanded", "false");
+    state.me = +d.whoId;
+    run = null;
+    save();
+    return render();
+  }
+  if ("ddVal" in d) {
+    const dd = b.closest(".ms-dd");
+    const pop = $(".ms-dd-pop", dd), btn = $(".ms-dd-btn", dd);
+    pop.hidden = true;
+    btn.setAttribute("aria-expanded", "false");
+    btn.textContent = b.textContent;
+    $$(".ms-dd-pop button", dd).forEach(opt => opt.setAttribute("aria-current", opt === b ? "true" : "false"));
+    const hid = $("input[type=hidden]", dd);
+    if (hid) {
+      hid.value = d.ddVal;
+      hid.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (d.kind && session && state && canEdit()) {
+      state.placeKinds[d.kind] = d.ddVal;
+      logIt(`updated storage condition for ${d.kind}`);
+      save(); render();
+    }
+    return;
   }
   if (d.authTab) { authMode = d.authTab; authErr = ""; return dlg.open ? openDialog(authMarkup()) : render(); }
   if (b.id === "signOut") return actions.signOut();
