@@ -3,15 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MediShelf | Household Medicine Readiness</title>
-<meta name="description" content="MediShelf is a smart household medicine management and readiness platform for organising family medicines, storage locations, expiry checks, and verified medicine information.">
+<title>MediShelf — Household Medicine Cabinet</title>
+<meta name="description" content="MediShelf helps families keep track of medicines already at home: where they are kept, when they expire, and verified information in English, Hindi, and Marathi.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;800&family=Noto+Sans+Devanagari:wght@400;600;800&family=Sora:wght@400;600;800&family=Space+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div id="scrollBar" aria-hidden="true"></div>
-
 <header class="top" id="appHeader">
   <div class="wrap bar">
     <a class="brand" href="#cabinet">
@@ -46,24 +44,25 @@
 </header>
 
 <header class="land-nav" id="landNav" hidden>
-  <a class="land-brand" href="#top">
-    <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="3" width="28" height="26" rx="3"/><path d="M2 20h28"/><path class="plus" d="M16 7v9M11.5 11.5h9"/></svg>
-    <span>MediShelf</span>
-  </a>
-  <nav class="land-links">
-    <a href="#concept" data-t="Concept">Concept</a>
-    <a href="#purpose" data-t="Purpose">Purpose</a>
-    <a href="#solution" data-t="Solution">Solution</a>
-    <div class="lang-dd" id="landLangDd">
-      <button type="button" class="land-lang lang-btn" data-lang-toggle aria-expanded="false"></button>
-      <div class="lang-pop" hidden>
-        <button type="button" data-set-lang="en">English</button>
-        <button type="button" data-set-lang="hi">हिन्दी</button>
-        <button type="button" data-set-lang="mr">मराठी</button>
+  <div class="wrap land-nav-in">
+    <a class="brand" href="#top">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="3" width="28" height="26" rx="3"/><path d="M2 20h28"/><path class="plus" d="M16 7v9M11.5 11.5h9"/></svg>
+      MediShelf
+    </a>
+    <nav class="land-links">
+      <a href="#why" data-t="Why MediShelf">Why MediShelf</a>
+      <a href="#inside" data-t="How it works">How it works</a>
+      <div class="lang-dd" id="landLangDd">
+        <button type="button" class="btn quiet sm lang-btn" data-lang-toggle aria-expanded="false"></button>
+        <div class="lang-pop" hidden>
+          <button type="button" data-set-lang="en">English</button>
+          <button type="button" data-set-lang="hi">हिन्दी</button>
+          <button type="button" data-set-lang="mr">मराठी</button>
+        </div>
       </div>
-    </div>
-    <button type="button" class="land-login-btn" data-act="openAuth" data-mode="login" data-t="Login">Login</button>
-  </nav>
+      <button type="button" class="btn sm" data-act="openAuth" data-mode="login" data-t="Sign in">Sign in</button>
+    </nav>
+  </div>
 </header>
 
 <main id="view"></main>

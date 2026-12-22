@@ -142,13 +142,9 @@ const HI = {
   "Household name (optional)":"परिवार का नाम (वैकल्पिक)", "Join household code (optional)":"मौजूदा परिवार कोड (वैकल्पिक)",
   "Reset demo data":"डेमो डेटा रीसेट करें", "Local Demo User":"स्थानीय डेमो उपयोगकर्ता", "Household":"परिवार कोड",
   "Organise medicines across your home":"घर की सभी दवाओं को व्यवस्थित रखें",
-  "Concept":"अवधारणा", "Purpose":"उद्देश्य", "Solution":"समाधान", "Login":"लॉग इन",
-  "Know every medicine in your home. Even when they are scattered across drawers.":"घर की हर दवा की जानकारी एक जगह रखें — चाहे वह किसी भी दराज या अलमारी में रखी हो।",
-  "HOUSEHOLD MEDICINE READINESS":"घरेलू दवा सुरक्षा और तैयारी", "Scroll to Explore":"नीचे स्क्रॉल करें",
-  "What is MediShelf?":"MediShelf क्या है?",
-  "The Household Medicine Gap.":"घरेलू दवाओं की अनदेखी समस्या।",
-  "MediShelf: Readiness, Not Guesswork.":"MediShelf: अंदाज़ा नहीं, पूरी तैयारी।",
-  "Try Demo User":"डेमो उपयोगकर्ता आज़माएँ", "Create Free Household":"मुफ़्त परिवार खाता बनाएँ",
+  "Why MediShelf":"MediShelf क्यों", "How it works":"यह कैसे काम करता है",
+  "Know where every medicine at home is kept.":"घर की हर दवा कहाँ रखी है, एक जगह जानें।",
+  "Create household":"परिवार खाता बनाएँ", "Try demo cabinet":"डेमो अलमारी देखें",
   "in date and stocked":"ठीक और स्टॉक में", "item":"दवा", "items":"दवाएँ", "Checked":"जाँचा गया", "Not checked yet":"अभी नहीं जाँचा गया",
   "Everything looks good":"सब ठीक है", "Nothing to buy.":"खरीदने के लिए कुछ नहीं है।", "All clear":"सब साफ़ है",
   "Nothing is expired or close to expiry.":"कोई भी दवा एक्सपायर या एक्सपायरी के करीब नहीं है।",
@@ -207,13 +203,9 @@ const MR = {
   "Household name (optional)":"कुटुंबाचे नाव (ऐच्छिक)", "Join household code (optional)":"कुटुंब कोड (ऐच्छिक)",
   "Reset demo data":"डेमो डेटा रीसेट करा", "Local Demo User":"स्थानिक डेमो वापरकर्ता", "Household":"कुटुंब",
   "Organise medicines across your home":"घरातील सर्व औषधे एकाच ठिकाणी व्यवस्थित ठेवा",
-  "Concept":"संकल्पना", "Purpose":"उद्देश्य", "Solution":"उपाय", "Login":"लॉग इन",
-  "Know every medicine in your home. Even when they are scattered across drawers.":"घरातील प्रत्येक औषधाची माहिती एका ठिकाणी ठेवा — मग ते कोणत्याही कपाटात किंवा ड्रॉवरमध्ये असो.",
-  "HOUSEHOLD MEDICINE READINESS":"घरगुती औषध सज्जता", "Scroll to Explore":"खाली स्क्रॉल करा",
-  "What is MediShelf?":"MediShelf म्हणजे काय?",
-  "The Household Medicine Gap.":"घरगुती औषध व्यवस्थापनातील खरी अडचण.",
-  "MediShelf: Readiness, Not Guesswork.":"MediShelf: अंदाज नाही, अचूक सज्जता.",
-  "Try Demo User":"डेमो वापरकर्ता पहा", "Create Free Household":"मोफत कुटुंब खाते तयार करा",
+  "Why MediShelf":"MediShelf का?", "How it works":"हे कसे काम करते",
+  "Know where every medicine at home is kept.":"घरातील प्रत्येक औषध कुठे ठेवले आहे, एकाच ठिकाणी पहा.",
+  "Create household":"कुटुंब खाते तयार करा", "Try demo cabinet":"डेमो कपाट पहा",
   "in date and stocked":"मुदतीत आणि साठ्यात", "item":"औषध", "items":"औषधे", "Checked":"तपासले", "Not checked yet":"अद्याप तपासले नाही",
   "Everything looks good":"सर्व काही ठीक आहे", "Nothing to buy.":"खरेदीसाठी काही नाही.", "All clear":"सर्व व्यवस्थित",
   "Nothing is expired or close to expiry.":"कोणतेही औषध मुदतबाह्य किंवा मुदतीजवळ नाही.",
@@ -623,145 +615,108 @@ function openAuthModal(mode) {
 }
 
 function landingView() {
-  return `<div class="land-bg" aria-hidden="true"></div>
-  <div class="land-page">
-    <section class="land-hero" id="top">
-      <h1 class="land-title">MediShelf</h1>
-      <p class="land-sub">${t("Know every medicine in your home. Even when they are scattered across drawers.")}</p>
-      <span class="land-badge">${t("HOUSEHOLD MEDICINE READINESS")}</span>
-      <div class="land-cta">
-        <button type="button" class="land-btn-primary" data-act="openAuth" data-mode="signup">${t("Create Free Household")}</button>
-        <button type="button" class="land-btn-ghost" data-act="signInDemo">${t("Try Demo User")}</button>
+  const demoMeds = [
+    { name: "Dolo 650", form: "Tablet", qty: 12, unit: "tablets", rx: false, exp: "Sep 2027", tag: ["ok", t("In date")] },
+    { name: "Refresh Tears", form: "Drops", qty: 1, unit: "bottle", rx: false, exp: "22d opened", tag: ["warn", t("Opened soon")] },
+    { name: "Pan 40", form: "Tablet", qty: 10, unit: "tablets", rx: true, exp: "Expired", tag: ["bad", t("Expired")] }
+  ];
+  return `<div class="land-page">
+    <section class="wrap land-hero-grid" id="top">
+      <div>
+        <span class="land-kicker">For Indian households &amp; caregivers</span>
+        <h1 class="land-h1">${t("Know where every medicine at home is kept.")}</h1>
+        <p class="land-lead">Strips end up in kitchen cupboards, bedside drawers, and travel bags. MediShelf gives your family one shared cabinet to see what is at home, whether it is still in date, and what each salt is for.</p>
+        <div class="land-cta">
+          <button type="button" class="btn" data-act="openAuth" data-mode="signup">${t("Create household")}</button>
+          <button type="button" class="btn quiet" data-act="openAuth" data-mode="code">${t("Family code")}</button>
+          <button type="button" class="btn quiet" data-act="signInDemo">${t("Try demo cabinet")}</button>
+        </div>
+        <p class="land-note">English, हिन्दी &amp; मराठी • Large text &amp; Read aloud • Never recommends medicines for symptoms</p>
       </div>
-      <a class="land-scroll-cue" href="#concept">
-        <span>${t("Scroll to Explore")}</span>
-        <span class="mouse-icon"><span class="mouse-wheel"></span></span>
-      </a>
+      <div class="cabinet hero-cab" aria-label="Sample household cabinet preview">
+        <div class="cab-head"><h2>Bedroom drawer</h2><span>Checked today — Asha</span></div>
+        <div class="inside">
+          <div class="items">
+            ${demoMeds.map(m => `<div class="slot"><div class="item ${m.rx ? "rx" : ""} ${m.tag[0] === "bad" ? "expired" : ""}">
+              ${packArt(m)}
+              <span class="label"><strong>${esc(m.name)}</strong><small>${m.qty} ${esc(m.unit)} • ${esc(m.exp)}</small><span class="tag ${m.tag[0]}">${esc(m.tag[1])}</span></span>
+            </div></div>`).join("")}
+          </div>
+        </div>
+      </div>
     </section>
 
-    <div class="land-sections">
-      <section class="land-sec reveal" id="concept">
-        <span class="eyebrow">THE CONCEPT</span>
-        <h2 class="land-h2">${t("What is MediShelf?")}</h2>
-        <p class="land-lead">MediShelf is a centralized household medicine cabinet and readiness platform. Instead of nagging pill reminders, it gives families and caregivers one clear map of <strong>what medicines are at home, where they are kept, whether they are safe to use, and what needs restocking</strong>.</p>
-        <div class="land-steps">
-          <div class="land-step"><span class="land-step-num">1</span><h3>Locate in Seconds</h3><p class="muted">Search by medicine name, salt, or family member and jump straight to the room drawer.</p></div>
-          <div class="land-step"><span class="land-step-num">2</span><h3>Verify Before Use</h3><p class="muted">Check printed expiry, 28-day opened limits, storage warnings, and sourced uses or listen aloud.</p></div>
-          <div class="land-step"><span class="land-step-num">3</span><h3>Keep Family Ready</h3><p class="muted">Run 30-second Shelf Checks, print doctor-visit lists, and share restock lists on WhatsApp.</p></div>
+    <section class="land-band alt" id="why">
+      <div class="wrap land-split">
+        <div>
+          <h2 class="land-h2">Why families still hunt through three drawers at midnight</h2>
+          <p class="muted">Most medicine apps assume you take one pill at 8 AM and tap a reminder. At home, the real problem is keeping track of everything already sitting in cupboards—and keeping elders and caregivers from opening expired strips.</p>
         </div>
-      </section>
+        <ol class="story-list">
+          <li><span class="story-num">01</span><div><strong>Medicines scatter across rooms</strong><span class="muted">Fever strips stay in the kitchen, drops in the bedroom, and ORS in a travel pouch.</span></div></li>
+          <li><span class="story-num">02</span><div><strong>Boxes stay valid after opened bottles expire</strong><span class="muted">Eye drops and syrups often expire 28–60 days after opening even when the box reads 2028.</span></div></li>
+          <li><span class="story-num">03</span><div><strong>Same salt, two brand names</strong><span class="muted">Keeping Dolo 650 and Crocin in different rooms makes accidental double-dosing or duplicate buying easy.</span></div></li>
+          <li><span class="story-num">04</span><div><strong>Small-print leaflets are hard for elders</strong><span class="muted">Elderly parents need big text, Hindi or Marathi labels, and Read Aloud—not medical jargon.</span></div></li>
+        </ol>
+      </div>
+    </section>
 
-      <section class="land-sec reveal" id="purpose">
-        <span class="eyebrow">THE PURPOSE</span>
-        <h2 class="land-h2">${t("The Household Medicine Gap.")}</h2>
-        <p class="land-lead">Families store medicines across kitchen shelves, bedroom drawers, fridges, and travel pouches. When an elderly parent or caregiver needs a pack quickly, nobody remembers where it is or whether it expired months ago.</p>
-        <div class="land-cards-3">
-          <article class="land-card">
-            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg></div>
-            <h3>Stop Guessing Where It Is</h3>
-            <p>Search by brand name, active salt, storage room, or family member to jump straight to the exact shelf or drawer.</p>
-          </article>
-          <article class="land-card">
-            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
-            <h3>No More Expired Surprises</h3>
-            <p>Track both printed box expiry dates and 28-day opened-bottle countdowns for eye drops, syrups, and tubes.</p>
-          </article>
-          <article class="land-card">
-            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3L2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/></svg></div>
-            <h3>Prevent Storage &amp; Salt Mistakes</h3>
-            <p>Flag heat or steam risks in kitchens and bathrooms, and catch duplicate active salts before someone double-doses.</p>
-          </article>
+    <section class="land-band" id="inside">
+      <div class="wrap">
+        <h2 class="land-h2">${t("How it works")}</h2>
+        <p class="muted">Built around real Indian homes, sourced public drug references, and clear safety boundaries.</p>
+        <div class="feature-rows">
+          <div class="feature-row">
+            <div class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 12h18M12 3v18"/></svg></div>
+            <div><h3>Rooms &amp; visual packs</h3><p class="muted">Tap a room to see strips, bottles, tubes, and sachets. Pop a tablet out as it is used or drag packs between rooms.</p></div>
+          </div>
+          <div class="feature-row">
+            <div class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z"/><path d="M9 12l2 2 4-4"/></svg></div>
+            <div><h3>Verified uses &amp; warnings</h3><p class="muted">Every salt summary links to MedlinePlus or MSF with storage warnings (like kitchen steam) and duplicate-salt alerts.</p></div>
+          </div>
+          <div class="feature-row">
+            <div class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13 13 0 010 18M12 3a13 13 0 000 18"/></svg></div>
+            <div><h3>Easy Mode &amp; Read Aloud</h3><p class="muted">Switch to A++, simplified senior cards, and spoken summaries in English, हिन्दी, or मराठी.</p></div>
+          </div>
+          <div class="feature-row">
+            <div class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0112 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14a5 5 0 015 5"/></svg></div>
+            <div><h3>Caregiver tools &amp; Shelf checks</h3><p class="muted">Filter by family member, print a Doctor-visit sheet, run swipeable shelf checks, and share restock lists on WhatsApp.</p></div>
+          </div>
         </div>
-        <div class="land-callout">
-          Right now, most households rely on one fragile thing: <strong>One Person's Memory</strong>. When they are away, caregivers are left opening expired strips or buying duplicates of medicines already at home.
-        </div>
-      </section>
+      </div>
+    </section>
 
-      <section class="land-sec reveal" id="solution">
-        <span class="eyebrow">THE SOLUTION</span>
-        <h2 class="land-h2">${t("MediShelf: Readiness, Not Guesswork.")}</h2>
-        <p class="land-lead">Built around real Indian households, periodic shelf checks, and verified public references — with zero symptom-based recommendations.</p>
-        <div class="land-pillars">
-          <div class="land-pillar">
-            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 12h18M12 3v18"/></svg></div>
-            <h3>Visual Room Cabinet</h3>
-            <p>See blister strips, syrups, sachets, and tubes by room, pop tablets as used, or drag packs between places.</p>
-          </div>
-          <div class="land-pillar">
-            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z"/><path d="M9 12l2 2 4-4"/></svg></div>
-            <h3>Verified Info Only</h3>
-            <p>Read sourced uses, warnings, and storage guides from MedlinePlus &amp; MSF — never prescribes or suggests doses.</p>
-          </div>
-          <div class="land-pillar">
-            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13 13 0 010 18M12 3a13 13 0 000 18"/></svg></div>
-            <h3>Elderly-First &amp; Multilingual</h3>
-            <p>A+ / A++ scaling, simplified Easy Mode, Read Aloud speech, and full English, हिन्दी &amp; मराठी support.</p>
-          </div>
-          <div class="land-pillar">
-            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0112 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14a5 5 0 015 5"/></svg></div>
-            <h3>Family Coordination</h3>
-            <p>Filter by family member, print doctor-visit lists, run swipeable shelf checks, and share restock lists on WhatsApp.</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="reveal">
-        <div class="land-glass">
-          <span class="eyebrow">SAFETY &amp; ACCESS</span>
-          <h2 class="land-h2" style="margin-inline:0">Ready for Your Household.</h2>
-          <div class="land-stats">
-            <div><small>SAFETY BOUNDARY</small><strong class="accent">Info Only — Never Prescribes</strong></div>
-            <div><small>LANGUAGES</small><strong>English, हिन्दी, मराठी</strong></div>
-            <div><small>ACCESS</small><strong>Free Account + Local Demo</strong></div>
+    <section class="land-band alt">
+      <div class="wrap">
+        <div class="start-strip">
+          <div>
+            <h2>Start with a blank household or explore the sample cabinet</h2>
+            <p class="muted" style="margin:.25rem 0 0">MediShelf never suggests medicines for symptoms or prescribes doses. Ask a doctor or pharmacist. Emergency (India): <strong>112</strong>.</p>
           </div>
           <div class="row">
-            <button type="button" class="land-btn-primary" data-act="openAuth" data-mode="signup">${t("Create account")}</button>
-            <button type="button" class="land-btn-ghost" data-act="openAuth" data-mode="login">${t("Sign in")}</button>
-            <button type="button" class="land-btn-ghost" data-act="signInDemo">${t("Sign in as Demo User")}</button>
+            <button type="button" class="btn" data-act="openAuth" data-mode="signup">${t("Create account")}</button>
+            <button type="button" class="btn quiet" data-act="signInDemo">${t("Sign in as Demo User")}</button>
           </div>
         </div>
-      </section>
-    </div>
+      </div>
+    </section>
 
     <footer class="land-foot">
-      <div class="land-foot-in">
-        <div class="land-foot-top">
-          <div style="max-width:20rem">
-            <strong class="land-brand" style="font-size:1.3rem">MediShelf</strong>
-            <p class="land-foot-desc">Smart household medicine management and family readiness. Organise what is at home and stay safe.</p>
-          </div>
-          <div class="land-foot-cols">
-            <div>
-              <span>NAVIGATE</span>
-              <a href="#top">Home</a>
-              <a href="#concept">${t("Concept")}</a>
-              <a href="#purpose">${t("Purpose")}</a>
-              <button type="button" data-act="openAuth" data-mode="login">${t("Login")}</button>
-            </div>
-            <div>
-              <span>ACCESS &amp; SAFETY</span>
-              <button type="button" data-act="signInDemo">${t("Sign in as Demo User")}</button>
-              <a href="#solution">${t("Solution")}</a>
-              <p class="land-foot-em" style="margin:0">Emergency (India): 112</p>
-            </div>
-          </div>
+      <div class="wrap land-foot-in">
+        <div>
+          <strong>MediShelf</strong>
+          <p class="muted" style="margin:.2rem 0 0;font-size:.9rem">Local prototype: accounts and demo data stay in this browser.</p>
         </div>
-        <div class="land-foot-bot">
-          <span>MediShelf does not suggest medicines or doses. Always consult a doctor or pharmacist.</span>
-          <span>Local prototype: accounts and demo data stay in this browser.</span>
+        <div class="land-foot-links">
+          <a href="#top">Top</a>
+          <a href="#why">${t("Why MediShelf")}</a>
+          <a href="#inside">${t("How it works")}</a>
+          <button type="button" data-act="openAuth" data-mode="login">${t("Sign in")}</button>
+          <button type="button" data-act="signInDemo">${t("Sign in as Demo User")}</button>
         </div>
       </div>
     </footer>
   </div>`;
-}
-
-function initReveal() {
-  const nodes = $$(".reveal");
-  if (!("IntersectionObserver" in window)) { nodes.forEach(n => n.classList.add("active")); return; }
-  const io = new IntersectionObserver(entries => {
-    entries.forEach(en => { if (en.isIntersecting) en.target.classList.add("active"); });
-  }, { threshold: 0.12 });
-  nodes.forEach(n => io.observe(n));
 }
 
 function syncLangMenus() {
@@ -794,14 +749,12 @@ function render() {
     $("#tabs").innerHTML = "";
     $("#view").className = "";
     $("#view").innerHTML = landingView();
-    initReveal();
     if ($("#loginForm", dlg) || $("#codeLoginForm", dlg) || $("#signupForm", dlg)) {
       if (dlg.open) openDialog(authMarkup());
     }
     if (pendingShare && !dlg.open) openAuthModal("login");
     return;
   }
-  $("#scrollBar").style.width = "0%";
   $("#view").className = "wrap";
   if (personFilter !== "all" && !peopleList().some(p => p.toLowerCase() === personFilter.toLowerCase())) personFilter = "all";
   if (place !== "all" && place >= places().length) place = 0;
@@ -1625,14 +1578,6 @@ document.addEventListener("submit", async e => {
     dlg.close(); toast(t("Saved")); beep(520, 880);
   }
   save(); render();
-});
-window.addEventListener("scroll", () => {
-  const bar = $("#scrollBar");
-  if (bar && !session && !state) {
-    const h = document.documentElement;
-    const max = h.scrollHeight - h.clientHeight;
-    bar.style.width = (max > 0 ? (h.scrollTop || document.body.scrollTop) / max * 100 : 0) + "%";
-  }
 });
 window.addEventListener("hashchange", () => {
   if (location.hash.startsWith("#share=")) return checkIncomingShare();
