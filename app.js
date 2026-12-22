@@ -9,9 +9,14 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 
 /* ---------- state & auth ---------- */
 let state = null, session = null, authMode = "login", authErr = "", pendingShare = "";
-let lang = "en", size = "1", sound = "on", easy = "off", query = "", infoQuery = "", personFilter = "all", run = null;
+let lang = "en", size = "1", sound = "on", easy = "off", query = "", infoQuery = "", infoSel = "paracetamol", personFilter = "all", run = null;
 let place = 0, swing = true, openId = null, bought = new Set(), showSeniorTools = false, speakingBtn = null;
-let landCat = "All", landQuery = "";
+let landCat = "All", landQuery = "", landStoryIdx = 0;
+const landStories = [
+  { name: "Multi-Room Homes", role: "Kitchen, bedroom & fridge tracking", quote: "Instead of opening three cupboards at night, anyone at home can check where strips are kept and whether moisture-sensitive tablets sit near kitchen steam." },
+  { name: "Elderly Parents", role: "Easy Mode • EN, हिन्दी & मराठी", quote: "With A++ typography and Read Aloud in Hindi or Marathi, parents never squint at small leaflet print—and can spot when eye drops pass their 28-day limit." },
+  { name: "Family Caregivers", role: "Shared Family Code & Doctor Sheet", quote: "A 6-character Family Code lets relatives share one live inventory, avoid buying duplicate salts at the chemist, and print a Doctor-visit summary before clinic visits." }
+];
 const landItems = [
   { id: 1, room: "Kitchen cabinet", cat: "Tablets", ref: "paracetamol", name: "Dolo 650", salt: "Paracetamol 650 mg", form: "Tablet", qty: 5, unit: "tablets", rx: false, exp: "Sep 2027", tag: ["warn", "Warm / steam risk"], rule: "Store cool & dry — kitchen steam degrades strips faster.", canPop: true },
   { id: 2, room: "Kitchen cabinet", cat: "First Aid", ref: "ors", name: "ORS sachets", salt: "Oral rehydration salts", form: "Sachet", qty: 2, unit: "sachets", rx: false, exp: "Nov 2027", tag: ["warn", "Running low"], rule: "Mix whole sachet in 1 L boiled cooled water; low stock (<= 2).", canPop: true },
@@ -406,7 +411,7 @@ function item(m) {
   return `<div class="slot"><button class="item pack-card ${m.rx ? "rx" : ""} ${isExpired(m) ? "expired" : ""} ${found}" data-open="${m.id}" data-drag="${m.id}">
     <span class="pack-thumb">${tags(m)}${packArt(m)}</span>
     <span class="pack-body">
-      <small class="pack-room">${esc(m.forWhom && m.forWhom !== "Everyone" ? m.forWhom : m.form)}</small>
+      <span class="pack-top-meta"><small class="pack-room">${esc(m.forWhom && m.forWhom !== "Everyone" ? m.forWhom : m.form)}</small>${m.rx ? `<span class="rx-stamp">Schedule H &bull; Rx</span>` : ""}</span>
       <strong>${esc(m.name)}</strong>
       <span class="pack-meta">${sub}</span>
     </span>
@@ -418,9 +423,8 @@ function placeRow() {
     const list = state.meds.filter(m => m.location === loc);
     const bad = list.filter(m => isExpired(m) || isSoon(m) || isLow(m) || !!storageIssue(m)).length;
     const cls = hasFilter ? (list.some(matches) ? "hit" : "dim") : "";
-    const countLabel = `${list.length} ${t(list.length === 1 ? "item" : "items")}`;
-    return `<button class="place cat-circle ${cls}" data-place="${i}" aria-pressed="${place === i}"><span class="cat-ring">${placeArt(loc)}${bad ? `<span class="dot" title="${bad} need attention">${bad}</span>` : ""}</span><strong>${esc(loc)}</strong><span class="muted">${countLabel}</span><span class="place-kind">${t(kindLabels[placeKind(loc)])}</span></button>`;
-  }).join("") + `<button class="place cat-circle" data-place="all" aria-pressed="${place === "all"}"><span class="cat-ring">${placeArt("shelves")}</span><strong>${t("All places")}</strong><span class="muted">${state.meds.length} ${t(state.meds.length === 1 ? "item" : "items")}</span></button>`;
+    return `<button class="place place-pill ${cls}" data-place="${i}" aria-pressed="${place === i}">${placeArt(loc)}<span><strong>${esc(loc)}</strong><small class="muted">${list.length} &bull; ${t(kindLabels[placeKind(loc)])}</small></span>${bad ? `<span class="dot" title="${bad} need attention">${bad}</span>` : ""}</button>`;
+  }).join("") + `<button class="place place-pill" data-place="all" aria-pressed="${place === "all"}">${placeArt("shelves")}<span><strong>${t("All places")}</strong><small class="muted">${state.meds.length} ${t(state.meds.length === 1 ? "item" : "items")}</small></span></button>`;
 }
 function cabinet(loc) {
   const list = state.meds.filter(m => m.location === loc && (easy !== "on" || matchesPerson(m)));
@@ -474,8 +478,8 @@ const views = {
         <button class="btn quiet sm" data-quick-add="Cetzine">+ Cetzine</button>
       </div>
     </div>` : "";
-    return `<div class="inner-banner">
-      <div class="hero"><div class="hero-search"><p class="land-kicker">${t("Cabinet")}</p><h1>${t("Where is it?")}</h1>
+    return `<div class="page-top">
+      <div class="hero"><div class="hero-search"><span class="land-pill-tag">${t("Cabinet")}</span><h1>${t("Where is it?")}</h1>
         <div class="inner-search-box"><input class="search" id="q" type="search" placeholder="${t("Search by medicine name or salt")}" aria-label="${t("Search by medicine name or salt")}" value="${esc(query)}"></div>
         <p class="answer" id="answer" role="status">${answer()}</p></div>
         <a class="ready" href="#alerts"><span class="ring" style="--p:${pct}"><b>${pct}%</b></span><span><strong>${t("Cabinet readiness")}</strong><br><span class="muted">${ok} / ${total} ${t("in date and stocked")}</span></span></a></div>
@@ -497,73 +501,106 @@ const views = {
       return matchingPresetRefs.has(k) ||
         [k, r.name, rt.name, r.uses, rt.uses, rt.storageNote].join(" ").toLowerCase().includes(iq);
     });
-    return entries.map(([k, r]) => {
-      const rt = refText(r);
-      const inHome = state.meds.filter(m => m.ref === k);
-      const homeHtml = inHome.length
-        ? `<div class="row">${inHome.map(m => `<button class="btn quiet sm" data-open="${m.id}">${t("In home")}: ${esc(m.name)} (${esc(m.location)})</button>`).join("")}</div>`
-        : "";
-      return `<article class="info-card">
+    if (!entries.length) {
+      return `<div class="panel"><p>No verified guide entry matches "${esc(infoQuery)}". Read the pack leaflet or ask a pharmacist.</p></div>`;
+    }
+    const selEntry = entries.find(([k]) => k === infoSel) || entries[0];
+    infoSel = selEntry[0];
+    const [selKey, selRef] = selEntry;
+    const rt = refText(selRef);
+    const inHome = state.meds.filter(m => m.ref === selKey);
+    const listHtml = `<div class="info-master" role="listbox" aria-label="Verified medicines">
+      ${entries.map(([k, r]) => {
+        const itemT = refText(r);
+        const homeCnt = state.meds.filter(m => m.ref === k).length;
+        return `<button type="button" class="info-item" data-info-ref="${esc(k)}" aria-current="${k === selKey}">
+          <span><strong>${esc(itemT.name)}</strong><small class="muted">${t(kindLabels[itemT.storageRule] || "Cool & dry")}${itemT.openDays ? ` &bull; ${itemT.openDays}d open` : ""}</small></span>
+          ${homeCnt ? `<span class="tag ok">${t("In home")} (${homeCnt})</span>` : ""}
+        </button>`;
+      }).join("")}
+    </div>`;
+    const detailHtml = `<article class="info-detail">
+      <div class="row between">
         <div>
           <h2>${esc(rt.name)}</h2>
-          <span class="tag info">${t(kindLabels[rt.storageRule] || "Cool & dry")}</span>
-          ${rt.openDays ? `<span class="tag warn">Use within ${rt.openDays}d once opened</span>` : ""}
+          <div class="row" style="margin-top:.3rem">
+            <span class="tag info">${t(kindLabels[rt.storageRule] || "Cool & dry")}</span>
+            ${rt.openDays ? `<span class="tag warn">Use within ${rt.openDays}d once opened</span>` : ""}
+          </div>
         </div>
-        ${homeHtml}
-        <div><strong>${t("Uses")}:</strong> <p>${esc(rt.uses)}</p></div>
-        <div><strong>${t("Warnings")}:</strong><ul>${rt.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>
-        <div class="banner info"><strong>${t("Storage guide")}:</strong> ${esc(rt.storageNote)}</div>
-        <p class="muted" style="font-size:.88rem">${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}</a> (revised ${esc(rt.revised)}). Not reviewed by a pharmacist.</p>
-        <div class="actions-row">
-          <button class="btn quiet sm" data-act="readRef" data-ref="${esc(k)}">${t("Read aloud")}</button>
-          <button class="btn sm" data-act="addRef" data-ref="${esc(k)}" ${lock()}>+ ${t("Add to cabinet")}</button>
+        <div class="row">
+          <button type="button" class="btn quiet sm" data-act="readRef" data-ref="${esc(selKey)}">${t("Read aloud")}</button>
+          <button type="button" class="btn sm" data-act="addRef" data-ref="${esc(selKey)}" ${lock()}>+ ${t("Add to cabinet")}</button>
         </div>
-      </article>`;
-    }).join("") || `<div class="panel"><p>No verified guide entry matches "${esc(infoQuery)}". Read the pack leaflet or ask a pharmacist.</p></div>`;
+      </div>
+      ${inHome.length ? `<div class="row" style="margin-top:.85rem">${inHome.map(m => `<button type="button" class="btn quiet sm" data-open="${m.id}">${t("In home")}: ${esc(m.name)} (${esc(m.location)})</button>`).join("")}</div>` : ""}
+      <div class="detail-block"><strong>${t("Uses")}</strong><p>${esc(rt.uses)}</p></div>
+      <div class="detail-block"><strong>${t("Warnings")}</strong><ul>${rt.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>
+      <div class="banner info"><strong>${t("Storage guide")}:</strong> ${esc(rt.storageNote)}</div>
+      <p class="muted" style="font-size:.86rem;margin-top:.75rem">${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}</a> (revised ${esc(rt.revised)}). Not reviewed by a pharmacist.</p>
+    </article>`;
+    return `<div class="info-split">${listHtml}${detailHtml}</div>`;
   },
 
   info() {
-    return `<div class="inner-banner compact">
-      <p class="land-kicker">${t("Verified salts")}</p>
+    return `<div class="page-top">
+      <span class="land-pill-tag">${t("Verified salts")}</span>
       <h1>${t("Medicine info")}</h1>
-      <p class="subhead" style="margin-bottom:.75rem">Search verified general uses, warnings, and storage rules across common household salts.</p>
-      <div class="inner-search-box"><input class="search" id="iq" type="search" placeholder="${t("Search verified medicines or salts")}" aria-label="${t("Search verified medicines or salts")}" value="${esc(infoQuery)}"></div>
+      <p class="subhead" style="margin:0">Search verified general uses, warnings, and storage rules across common household salts.</p>
+      <div class="inner-search-box" style="margin-top:.85rem"><input class="search" id="iq" type="search" placeholder="${t("Search verified medicines or salts")}" aria-label="${t("Search verified medicines or salts")}" value="${esc(infoQuery)}"></div>
       <div class="banner warn" style="margin-top:.85rem;margin-bottom:0"><strong>${t("Safety boundary:")}</strong> ${t("MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.")}</div>
     </div>
-    <div class="info-grid" id="infoGrid">${views.infoCards()}</div>`;
+    <div id="infoGrid">${views.infoCards()}</div>`;
   },
 
   alerts() {
-    const row = (m, action) => `<li data-row="${m.id}"><span class="mini">${packArt(m)}<span><strong>${esc(m.name)}</strong><br><span class="muted">${esc(m.location)}, ${t("Exp").toLowerCase()} ${fmtExp(m)}, ${m.qty} ${esc(m.unit)}</span></span></span>${action}</li>`;
-    const open = m => `<button class="btn quiet" data-open="${m.id}">${t("Open")}</button>`;
     const gone = state.meds.filter(isExpired), soon = state.meds.filter(isSoon), buy = state.meds.filter(m => isLow(m) || isExpired(m));
     const stor = state.meds.map(m => [m, storageIssue(m)]).filter(([, msg]) => msg);
     const dryPlace = state.locations.find(l => placeKind(l) === "dry");
-    const dup = duplicates().map(([r, a]) => `<li><span><strong>${esc(refText(r).name)}</strong> is in ${a.length} packs: ${a.map(m => esc(m.name)).join(" and ")}. Taking both together can mean a double dose.</span></li>`).join("");
+    const dupList = duplicates();
+
+    const rows = [
+      ...gone.map(m => ({ m, kind: "bad", issue: t("Expired") + " — " + fmtExp(m), action: `<button class="btn danger sm" data-act="dispose" data-id="${m.id}" ${lock()}>${t("Set aside for disposal")}</button>` })),
+      ...soon.map(m => ({ m, kind: "warn", issue: t("Expires soon") + " — " + fmtExp(m), action: `<button class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` })),
+      ...stor.map(([m, msg]) => ({ m, kind: "warn", issue: msg, action: `${dryPlace && m.location !== dryPlace && placeKind(m.location) === "humid" ? `<button class="btn quiet sm" data-act="quickDry" data-id="${m.id}" ${lock()}>${t("Move to")} ${esc(dryPlace)}</button> ` : ""}<button class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` }))
+    ];
+
+    const tableHtml = rows.length
+      ? `<div class="panel" style="padding:0;overflow:hidden"><div class="table-wrap"><table class="alerts-table">
+          <thead><tr><th>Medicine</th><th>Room</th><th>Issue</th><th>Action</th></tr></thead>
+          <tbody>${rows.map(r => `<tr data-row="${r.m.id}">
+            <td><span class="mini">${packArt(r.m)}<span><strong>${esc(r.m.name)}</strong><br><small class="muted">${r.m.qty} ${esc(r.m.unit)}</small></span></span></td>
+            <td>${esc(r.m.location)}</td>
+            <td><span class="tag ${r.kind}">${esc(r.issue)}</span></td>
+            <td><span class="row">${r.action}</span></td>
+          </tr>`).join("")}</tbody>
+        </table></div></div>`
+      : `<div class="panel"><span class="stamp">${t("All clear")}</span><p style="margin-top:.65rem">${t("Nothing is expired or close to expiry.")}</p></div>`;
+
+    const dupHtml = dupList.length
+      ? `<div class="banner warn"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. Taking both together can mean a double dose.</div>`
+      : "";
 
     const disposalHtml = state.disposal.length
       ? `<div class="panel"><h2>${t("Disposal bag")} (${state.disposal.length})</h2><p class="muted">${t("Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.")}</p><ul class="lines">${state.disposal.map(d => `<li><span><strong>${esc(d.name)}</strong> (${esc(d.strength)}) — ${fmtDay(d.at)}</span><button class="btn quiet sm" data-act="confirmDispose" data-id="${d.id}" ${lock()}>${t("Confirm disposed")}</button></li>`).join("")}</ul></div>`
       : "";
 
-    const left = (gone.length ? `<div class="panel"><h2>${t("Expired")}</h2><p class="muted">${t("Do not use these. Move them to the disposal bag, then ask a pharmacist how to dispose of them.")}</p><ul class="lines">${gone.map(m => row(m, `<button class="btn danger" data-act="dispose" data-id="${m.id}" ${lock()}>${t("Set aside for disposal")}</button>`)).join("")}</ul></div>` : "")
-      + (soon.length ? `<div class="panel"><h2>${t("Expires soon")}</h2><p class="muted">${t("Printed expiry within 60 days, or opened bottle nearing limit.")}</p><ul class="lines">${soon.map(m => row(m, open(m))).join("")}</ul></div>` : "")
-      + (stor.length ? `<div class="panel"><h2>${t("Storage checks")}</h2><ul class="lines">${stor.map(([m, msg]) => `<li><span><strong>${esc(m.name)}</strong> (${esc(m.location)}): ${esc(msg)}</span><span class="row">${dryPlace && m.location !== dryPlace && placeKind(m.location) === "humid" ? `<button class="btn quiet sm" data-act="quickDry" data-id="${m.id}" ${lock()}>${t("Move to")} ${esc(dryPlace)}</button>` : ""}${open(m)}</span></li>`).join("")}</ul></div>` : "")
-      + (dup ? `<div class="panel"><h2>${t("Same salt in more than one pack")}</h2><ul class="lines">${dup}</ul></div>` : "")
-      + disposalHtml;
-
-    return `<div class="inner-banner compact"><p class="land-kicker">${t("Cabinet readiness")}</p><h1>${t("Tidy up")}</h1>
-      <p class="subhead" style="margin-bottom:0">Review expired strips, opened-bottle deadlines, unsafe storage rooms, duplicate salts, and what to restock.</p></div>
-      <div class="cols"><div>${left || `<div class="panel"><span class="stamp">${t("All clear")}</span><p>${t("Nothing is expired or close to expiry.")}</p></div>`}</div>
-      <div class="panel"><h2>${t("Shopping list")}</h2><p class="muted">${t("Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.")}</p>
-      ${buy.length ? `<ul class="lines">${buy.map(m => `<li class="${bought.has(m.id) ? "done" : ""}"><label class="row"><input type="checkbox" class="tick" data-buy="${m.id}" ${bought.has(m.id) ? "checked" : ""}><span>${esc(m.name)} ${esc(m.strength)}${m.rx ? ` (${t("Prescription")})` : ""}</span></label><button class="btn quiet" data-act="edit" data-id="${m.id}" ${lock()}>${t("Restocked")}</button></li>`).join("")}</ul><div class="row" style="margin-top:.8rem"><button class="btn" data-act="copylist">${t("Copy list")}</button><button class="btn quiet" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : `<p>${t("Nothing to buy.")}</p>`}</div></div>`;
+    return `<div class="page-top"><span class="land-pill-tag">${t("Cabinet readiness")}</span><h1>${t("Tidy up")}</h1>
+      <p class="subhead" style="margin:0">Review expired strips, opened-bottle deadlines, unsafe storage rooms, duplicate salts, and what to restock.</p></div>
+      ${dupHtml}
+      <div class="cols alerts-cols">
+        <div>${tableHtml}${disposalHtml}</div>
+        <div class="panel"><h2>${t("Shopping list")}</h2><p class="muted">${t("Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.")}</p>
+        ${buy.length ? `<ul class="lines">${buy.map(m => `<li class="${bought.has(m.id) ? "done" : ""}"><label class="row"><input type="checkbox" class="tick" data-buy="${m.id}" ${bought.has(m.id) ? "checked" : ""}><span>${esc(m.name)} ${esc(m.strength)}${m.rx ? ` (${t("Prescription")})` : ""}</span></label><button class="btn quiet sm" data-act="edit" data-id="${m.id}" ${lock()}>${t("Restocked")}</button></li>`).join("")}</ul><div class="row" style="margin-top:.8rem"><button class="btn sm" data-act="copylist">${t("Copy list")}</button><button class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : `<p>${t("Nothing to buy.")}</p>`}</div>
+      </div>`;
   },
 
   check() {
     if (run && run.i < run.ids.length) {
       const m = byId(run.ids[run.i]);
       if (!m) { run.i++; return views.check(); }
-      return `<h1>${t("Shelf check")}: ${esc(run.loc)}</h1><div class="bar-track"><i style="width:${run.i / run.ids.length * 100}%"></i></div>
-        <p class="muted">Pack ${run.i + 1} of ${run.ids.length}. Swipe right if it is there, left if it is not.</p>
+      return `<div class="page-top"><h1>${t("Shelf check")}: ${esc(run.loc)}</h1><div class="bar-track"><i style="width:${run.i / run.ids.length * 100}%"></i></div>
+        <p class="muted" style="margin:0">Pack ${run.i + 1} of ${run.ids.length}. Swipe right if it is there, left if it is not.</p></div>
         <div class="deck"><div class="swipe" id="card"><span class="verdict yes">${t("It is here")}</span><span class="verdict no">${t("Not found")}</span>
           ${packArt(m)}<h2>${esc(m.name)} ${esc(m.strength)}</h2><p>Expiry on the pack should read <strong>${fmtExp(m)}</strong></p>${tags(m)}
           <div class="stepper"><button class="btn quiet" data-step="-1" aria-label="One fewer">−</button><output id="count">${run.count}</output><button class="btn quiet" data-step="1" aria-label="One more">+</button></div>
@@ -571,17 +608,17 @@ const views = {
         <div class="row" style="justify-content:center;margin-top:2rem"><button class="btn danger" data-act="missing">${t("Not found")}</button><button class="btn" data-act="here">${t("It is here")}</button><button class="btn quiet" data-act="skip">${t("Skip")}</button><button class="btn quiet" data-act="back" ${run.i ? "" : "disabled"}>${t("Back one")}</button></div>`;
     }
     const done = run ? `<div class="panel" style="text-align:center"><span class="stamp">${t("Checked")}</span><h2 style="margin-top:1rem">${esc(run.loc)}</h2><p style="margin-inline:auto">${run.ok} confirmed, ${run.missing.length} not found, ${run.skipped} skipped.</p>${run.missing.length ? `<p style="margin-inline:auto">Look for: <strong>${run.missing.map(m => esc(m.name)).join(", ")}</strong></p><div class="row" style="justify-content:center;margin-top:.6rem">${run.missing.map(m => `<button class="btn quiet sm" data-open="${m.id}">Open ${esc(m.name)}</button>`).join("")}</div>` : ""}</div>` : "";
-    return `<div class="inner-banner compact"><p class="land-kicker">${t("Shelf check")}</p><h1>${t("Shelf check")}</h1><p class="subhead" style="margin-bottom:0">${t("Stand at one storage place and go through its packs, one card at a time.")}</p></div>${done}
-      <div class="places">${places().map((loc, i) => { const n = state.meds.filter(m => m.location === loc).length, c = state.checks[loc];
-        return `<button class="place cat-circle" data-check="${i}" ${n && canEdit() ? "" : "disabled"}><span class="cat-ring">${placeArt(loc)}</span><strong>${esc(loc)}</strong><span class="muted">${n} to check</span><span class="muted">${c ? "Last " + fmtDay(c.at) : t("Not checked yet")}</span></button>`; }).join("")}</div>`;
+    return `<div class="page-top"><span class="land-pill-tag">${t("Shelf check")}</span><h1>${t("Shelf check")}</h1><p class="subhead" style="margin:0">${t("Stand at one storage place and go through its packs, one card at a time.")}</p></div>${done}
+      <div class="check-places">${places().map((loc, i) => { const n = state.meds.filter(m => m.location === loc).length, c = state.checks[loc];
+        return `<button class="care-card check-card" data-check="${i}" ${n && canEdit() ? "" : "disabled"}><span class="care-ico">${placeArt(loc)}</span><h3>${esc(loc)}</h3><p>${n} to check &bull; ${c ? "Last " + fmtDay(c.at) : t("Not checked yet")}</p><span class="care-go" aria-hidden="true">&rarr;</span></button>`; }).join("")}</div>`;
   },
 
   settings() {
     const colour = i => ["#0b6b4f","#8b522c","#2f5d9e","#6a4c93","#a5333b"][i % 5];
     const auth = readAuth();
     const hh = session?.type === "user" ? auth.households[session.hhId] : null;
-    return `<div class="inner-banner compact"><p class="land-kicker">${t("Household")}</p><h1>${t("Family & settings")}</h1>
-      <p class="subhead" style="margin-bottom:0">Manage household members, storage places, display accessibility, and backups in one place.</p></div>
+    return `<div class="page-top"><span class="land-pill-tag">${t("Household")}</span><h1>${t("Family & settings")}</h1>
+      <p class="subhead" style="margin:0">Manage household members, storage places, display accessibility, and backups in one place.</p></div>
       <div class="panel"><h2>${t("Who is using MediShelf?")}</h2>
         ${session?.type === "demo"
           ? `<p class="muted" style="margin-top:.45rem">Signed in as <strong>${t("Local Demo User")}</strong> <button type="button" class="btn quiet sm" data-act="resetDemo" style="margin-left:.45rem">${t("Reset demo data")}</button></p>`
@@ -760,117 +797,145 @@ function showLandInspect(id) {
 }
 
 function landingView() {
-  const cats = [
-    { key: "All", label: "All packs", art: placeArt("Shelf") },
-    { key: "Kitchen cabinet", label: "Kitchen", art: placeArt("Kitchen cabinet") },
-    { key: "Bedroom drawer", label: "Bedroom", art: placeArt("Bedroom drawer") },
-    { key: "Fridge door", label: "Fridge", art: placeArt("Fridge door") },
-    { key: "Tablets", label: "Tablets", art: packArt({ form: "Tablet", qty: 10, pack: 10 }) },
-    { key: "Drops", label: "Drops", art: packArt({ form: "Drops", qty: 6, pack: 10 }) },
-    { key: "First Aid", label: "First Aid", art: packArt({ form: "Sachet", qty: 3, pack: 3 }) }
-  ];
   const rooms = ["All", "Kitchen cabinet", "Bedroom drawer", "Fridge door", "Travel pouch"];
+  const st = landStories[(landStoryIdx % landStories.length + landStories.length) % landStories.length];
   return `<div class="land-page">
-    <section class="land-hero-banner" id="top">
-      <div class="hero-deco left" aria-hidden="true">${packArt({ form: "Tablet", qty: 8, pack: 10 })}</div>
-      <div class="hero-deco right" aria-hidden="true">${packArt({ form: "Drops", qty: 7, pack: 10 })}</div>
-      <div class="wrap land-hero-center">
-        <p class="land-eyebrow">Shared Home Medicine Cabinet</p>
-        <h1 class="land-h1">${t("Know where every medicine at home is kept.")}</h1>
-        <p class="land-lead">Track strips, syrups, and eye drops across rooms—with expiry dates, 28-day opened limits, and MedlinePlus salt guides.</p>
+    <section class="land-hero" id="top">
+      <div class="wrap land-hero-grid">
+        <div>
+          <span class="land-pill-tag">Shared Home Medicine Cabinet</span>
+          <h1 class="land-h1">Organise Your Home,<br><em>Safely Together.</em></h1>
+          <p class="land-lead">${t("Know where every medicine at home is kept.")} Track box expiry, 28-day opened bottles, and MedlinePlus salt notes across rooms without suggesting doses.</p>
+          <div class="land-cta">
+            <button type="button" class="btn" data-act="signInDemo">${t("Try demo cabinet")} &rarr;</button>
+            <button type="button" class="btn quiet" data-act="openAuth" data-mode="signup">${t("Create household")}</button>
+          </div>
+          <p class="land-note">Already have a family code? <button type="button" class="land-link-inline" data-act="openAuth" data-mode="code">${t("Sign in with family code")}</button></p>
+        </div>
+        <div class="hero-visual">
+          <div class="hero-sage-shape">
+            <img src="assets/hero-meds.jpg" alt="Studio 3D medicine capsule and dropper bottle" class="hero-img">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="land-sec" id="features">
+      <div class="wrap">
+        <div class="land-sec-head">
+          <p class="land-kicker">WHAT MEDISHELF ORGANISES</p>
+          <h2 class="serif-h2">Comprehensive Household Care</h2>
+        </div>
+        <div class="care-grid">
+          <div class="care-card">
+            <span class="care-ico">${placeArt("Kitchen cabinet")}</span>
+            <h3>Room Locator</h3>
+            <p>Find whether strips sit in the kitchen, bedroom drawer, fridge, or travel bag.</p>
+            <a class="care-go" href="#sample-packs" aria-label="Jump to sample cabinet">&rarr;</a>
+          </div>
+          <div class="care-card">
+            <span class="care-ico">${packArt({ form: "Drops", qty: 5, pack: 10 })}</span>
+            <h3>28-Day Opened</h3>
+            <p>Counts days from opening for eye drops and syrups separately from box expiry.</p>
+            <button type="button" class="care-go" data-land-cat="Drops" aria-label="Filter opened drops">&rarr;</button>
+          </div>
+          <div class="care-card">
+            <span class="care-ico">${packArt({ form: "Tablet", qty: 10, pack: 10 })}</span>
+            <h3>Verified Salt Guides</h3>
+            <p>17 MedlinePlus &amp; MSF summaries with uses, warnings, and room storage rules.</p>
+            <button type="button" class="care-go" data-land-inspect="1" aria-label="Inspect Paracetamol summary">&rarr;</button>
+          </div>
+          <div class="care-card">
+            <span class="care-ico">${placeArt("Travel pouch")}</span>
+            <h3>Family Code Sync</h3>
+            <p>Invite caregivers and elders into one household cabinet with a 6-character code.</p>
+            <button type="button" class="care-go" data-act="openAuth" data-mode="code" aria-label="Sign in with family code">&rarr;</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="land-sec" id="about">
+      <div class="wrap about-grid">
+        <div class="about-photo-wrap">
+          <img src="assets/home-care.jpg" alt="Indian daughter and mother sorting home medicine packs together" class="about-photo">
+          <div class="float-badge">
+            <span class="float-check">&#10003;</span>
+            <div><strong>Safe &amp; Verified</strong><small>Never recommends doses &bull; Call 112</small></div>
+          </div>
+        </div>
+        <div>
+          <span class="land-pill-tag">About MediShelf</span>
+          <h2 class="serif-h2">Your Trusted<br><em>Household Guide</em></h2>
+          <p class="muted">Unlike daily pill reminders, MediShelf tracks every medicine already sitting in your home—flagging expired strips, warm kitchen cupboards, and duplicate brands sharing the same active salt.</p>
+          <div class="row" style="margin-top:1.15rem">
+            <button type="button" class="btn" data-act="signInDemo">${t("Try demo cabinet")} &rarr;</button>
+          </div>
+        </div>
+        <div class="about-points">
+          <div class="about-pt">
+            <span class="pt-icon">${placeArt("Bedroom drawer")}</span>
+            <div><strong>3 Regional Languages</strong><small>Full UI &amp; voice Read Aloud in EN, हिन्दी &amp; मराठी</small></div>
+          </div>
+          <div class="about-pt">
+            <span class="pt-icon">${placeArt("Fridge door")}</span>
+            <div><strong>Storage Risk Alerts</strong><small>Flags moisture-sensitive packs in warm kitchens</small></div>
+          </div>
+          <div class="about-pt">
+            <span class="pt-icon">${placeArt("Shelf")}</span>
+            <div><strong>Printable Doctor Sheet</strong><small>One-tap active medicine list for clinic visits</small></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="land-sec" id="testimonials">
+      <div class="wrap">
+        <div class="land-sec-head">
+          <p class="land-kicker">&mdash; HOUSEHOLD STORIES &mdash;</p>
+          <h2 class="serif-h2">How Families Use MediShelf</h2>
+        </div>
+        <div class="story-carousel">
+          <button type="button" class="story-nav" data-land-story="-1" aria-label="Previous family story">&larr;</button>
+          <div class="story-avatar side"><span>${esc(landStories[(landStoryIdx + 2) % landStories.length].name[0])}</span></div>
+          <div class="story-quote-card">
+            <span class="quote-mark">&ldquo;</span>
+            <p>${esc(st.quote)}</p>
+            <strong>${esc(st.name)}</strong>
+            <small class="muted">${esc(st.role)}</small>
+          </div>
+          <div class="story-avatar side"><span>${esc(landStories[(landStoryIdx + 1) % landStories.length].name[0])}</span></div>
+          <button type="button" class="story-nav" data-land-story="1" aria-label="Next family story">&rarr;</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="land-sec soft-band" id="sample-packs">
+      <div class="wrap">
+        <div class="land-sec-head">
+          <p class="land-kicker">LIVE SAMPLE CABINET</p>
+          <h2 class="serif-h2">Inside the sample cabinet</h2>
+          <p class="muted">Filter by room, inspect any pack for MedlinePlus notes, or tap <strong>Take 1 out</strong> live.</p>
+        </div>
         <div class="land-search-pill">
           ${customSelect({ value: landCat, options: rooms.map(r => [r, r === "All" ? t("All places") : r]), extra: 'data-land-room-select="1"' })}
           <input id="lq" type="search" value="${esc(landQuery)}" placeholder="Search medicine name, salt, or room..." aria-label="Search sample cabinet">
-          <a class="btn sm" href="#sample-packs">Search</a>
-        </div>
-        <div class="land-cta">
-          <button type="button" class="btn" data-act="signInDemo">${t("Try demo cabinet")}</button>
-          <button type="button" class="btn quiet" data-act="openAuth" data-mode="signup">${t("Create household")}</button>
-        </div>
-      </div>
-    </section>
-
-    <section class="land-white" id="features">
-      <div class="wrap">
-        <div class="feat-strip">
-          <div class="feat-item">
-            <span class="feat-icon">${placeArt("Kitchen cabinet")}</span>
-            <div><strong>Room Locator</strong><p>Kitchen, bedroom, fridge &amp; travel</p></div>
-          </div>
-          <div class="feat-item">
-            <span class="feat-icon">${packArt({ form: "Drops", qty: 5, pack: 10 })}</span>
-            <div><strong>28-Day Opened</strong><p>Track bottle opening separately</p></div>
-          </div>
-          <div class="feat-item">
-            <span class="feat-icon">${packArt({ form: "Tablet", qty: 10, pack: 10 })}</span>
-            <div><strong>Verified Salts</strong><p>17 MedlinePlus &amp; MSF summaries</p></div>
-          </div>
-          <div class="feat-item">
-            <span class="feat-icon">${placeArt("Travel pouch")}</span>
-            <div><strong>Family Code</strong><p>One shared household cabinet</p></div>
-          </div>
-        </div>
-
-        <div class="promo-grid">
-          <div class="promo-card sage">
-            <div>
-              <small>ORGANISED BY ROOM</small>
-              <h3>Every Strip in One Place</h3>
-              <button type="button" class="btn sm" data-act="signInDemo">Open Demo</button>
-            </div>
-            <div class="promo-art" aria-hidden="true">${packArt({ form: "Tablet", qty: 10, pack: 10 })}</div>
-          </div>
-          <div class="promo-card blush">
-            <div>
-              <small>28-DAY OPENED RULE</small>
-              <h3>Spot Opened Drops Early</h3>
-              <button type="button" class="btn sm" data-land-cat="Drops">Filter Drops</button>
-            </div>
-            <div class="promo-art" aria-hidden="true">${packArt({ form: "Drops", qty: 6, pack: 10 })}</div>
-          </div>
-          <div class="promo-card mint">
-            <div>
-              <small>SAME SALT CHECK</small>
-              <h3>Avoid Duplicate Brands</h3>
-              <button type="button" class="btn sm" data-land-cat="Tablets">Check Tablets</button>
-            </div>
-            <div class="promo-art" aria-hidden="true">${packArt({ form: "Capsule", qty: 8, pack: 10 })}</div>
-          </div>
-          <div class="promo-card cream">
-            <div>
-              <small>ELDERLY-FRIENDLY</small>
-              <h3>A++ &amp; Read Aloud</h3>
-              <button type="button" class="btn sm" data-act="openAuth" data-mode="code">Family Code</button>
-            </div>
-            <div class="promo-art" aria-hidden="true">${packArt({ form: "Syrup", qty: 7, pack: 10 })}</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="land-white" id="categories">
-      <div class="wrap">
-        <div class="land-sec-head">
-          <p class="land-kicker">Quick Filters</p>
-          <h2>Browse by Room &amp; Form</h2>
-        </div>
-        <div class="cat-circles">
-          ${cats.map(c => `<button type="button" class="cat-circle" data-land-cat="${esc(c.key)}" aria-pressed="${landCat === c.key}">
-            <span class="cat-ring">${c.art}</span>
-            <span>${esc(c.label)}</span>
-          </button>`).join("")}
-        </div>
-      </div>
-    </section>
-
-    <section class="land-soft" id="sample-packs">
-      <div class="wrap">
-        <div class="land-sec-head">
-          <p class="land-kicker">Live Interactive Sample</p>
-          <h2>Inside the sample cabinet</h2>
-          <p class="muted">Inspect a pack to view MedlinePlus salt info, or tap <strong>Take 1 out</strong> to test live stock updates.</p>
+          <button type="button" class="btn quiet sm" data-land-cat="All">Reset</button>
         </div>
         <div class="land-grid" id="landGrid">${renderLandCards()}</div>
+      </div>
+    </section>
+
+    <section class="wrap cta-banner-wrap">
+      <div class="cta-banner">
+        <div class="cta-banner-left">
+          <span class="cta-ico">${placeArt("Kitchen cabinet")}</span>
+          <div>
+            <h2>Ready to Organise Your Home Cabinet?</h2>
+            <p>Start an empty household with a shareable Family Code, or load the sample cabinet in one click.</p>
+          </div>
+        </div>
+        <button type="button" class="btn cta-white" data-act="openAuth" data-mode="signup">${t("Create account")} &rarr;</button>
       </div>
     </section>
 
@@ -878,12 +943,18 @@ function landingView() {
       <div class="wrap land-foot-in">
         <div>
           <strong>MediShelf</strong>
-          <p class="muted" style="margin:.15rem 0 0;font-size:.88rem">MediShelf never recommends medicines or doses. Emergency (India): <strong>112</strong>. Local browser prototype.</p>
+          <p class="muted" style="margin:.15rem 0 0;font-size:.86rem">MediShelf never recommends medicines or doses. Emergency (India): <strong>112</strong>. Local prototype.</p>
         </div>
         <div class="land-foot-links">
-          <a href="#top">Top</a>
-          <a href="#features">Features</a>
-          <a href="#sample-packs">Sample Cabinet</a>
+          <a href="#top">Home</a>
+          <a href="#features">Care</a>
+          <a href="#about">About</a>
+          <a href="#sample-packs">Cabinet</a>
+        </div>
+        <div class="land-foot-langs">
+          <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button>
+          <button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
+          <button type="button" data-set-lang="mr" aria-pressed="${lang === "mr"}">मराठी</button>
         </div>
       </div>
     </footer>
@@ -992,8 +1063,9 @@ function showMed(id, back = false, flipped = false) {
       <p class="muted">${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}, ${esc(rt.name)}</a>. Revised ${esc(rt.revised)}. Summary not yet reviewed by a pharmacist.</p>`
     : `<p>There is no checked information for this medicine yet. Read the leaflet in the pack or ask a pharmacist.</p>`;
 
-  openDialog(`<div class="row between" style="margin-bottom:.35rem"><h1>${esc(m.name)} <span class="muted">${esc(m.strength)}</span></h1><button class="btn quiet sm" data-act="close">${t("Close")}</button></div>${tags(m)}
-    <div class="row" style="margin-top:.75rem"><button class="btn" data-act="flip" data-id="${id}" data-back="${back ? 1 : ""}">${t(back ? "Back to the pack" : "Uses and warnings")}</button><button class="btn quiet" data-act="read" data-id="${id}">${t("Read aloud")}</button></div>
+  openDialog(`<div class="row between" style="margin-bottom:.35rem"><h1>${esc(m.name)} <span class="muted">${esc(m.strength)}</span></h1><button class="btn quiet sm" data-act="close">${t("Close")}</button></div>
+    <div class="row between" style="margin-bottom:.45rem"><div class="row">${tags(m)}</div><div class="seg" role="group" aria-label="Language"><button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button><button type="button" data-set-lang="mr" aria-pressed="${lang === "mr"}">मराठी</button></div></div>
+    <div class="row" style="margin-top:.55rem"><button class="btn" data-act="flip" data-id="${id}" data-back="${back ? 1 : ""}">${t(back ? "Back to the pack" : "Uses and warnings")}</button><button class="btn quiet" data-act="read" data-id="${id}">${t("Read aloud")}</button></div>
     <div class="${flipped ? "flip" : ""}">${back ? about : front}</div>
     <div class="row" style="margin-top:1.2rem;padding-top:.85rem;border-top:1px solid var(--line)"><button class="btn quiet sm" data-act="edit" data-id="${id}" ${lock()}>${t("Edit")}</button><button class="btn danger sm" data-act="del" data-id="${id}" ${lock()}>${t("Delete")}</button></div>`);
   if (dlg.contains(document.activeElement) === false) $('[data-act="close"]', dlg)?.focus();
@@ -1492,7 +1564,9 @@ document.addEventListener("click", e => {
     pref("lang", lang);
     $$(".lang-pop").forEach(p => p.hidden = true);
     $$("[data-lang-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
-    return render();
+    render();
+    if (dlg.open && openId) showMed(openId);
+    return;
   }
   if (d.whoId && session && state) {
     $("#whoPop").hidden = true;
@@ -1541,6 +1615,7 @@ document.addEventListener("click", e => {
     return;
   }
   if (d.landInspect) return showLandInspect(+d.landInspect);
+  if (d.landStory) { landStoryIdx = (landStoryIdx + +d.landStory + landStories.length) % landStories.length; return render(); }
   if (d.landPop) { const item = landItems.find(x => x.id === +d.landPop); if (item && item.qty > 0) { item.qty--; beep(900, 180); } return render(); }
   if (!session || !state) return;
   if (d.quickAdd && canEdit()) {
@@ -1550,6 +1625,12 @@ document.addEventListener("click", e => {
     const exp = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
     const loc = p.form === "Drops" ? "Bedroom drawer" : (places()[0] || "Kitchen cabinet");
     commit(`added ${p.name}`, () => state.meds.push({ id: Date.now(), name: p.name, ref: p.ref, strength: p.strength, form: p.form, qty: p.qty, unit: p.unit, low: p.low, expiry: exp, opened: "", location: loc, rx: p.rx, forWhom: "Everyone", notes: "", photo: "" }), `${p.name} added`);
+    return;
+  }
+  if (d.infoRef) {
+    infoSel = d.infoRef;
+    const grid = $("#infoGrid");
+    if (grid) grid.innerHTML = views.infoCards();
     return;
   }
   if (d.open) { beep(600, 760, .06); return showMed(+d.open); }
