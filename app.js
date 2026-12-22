@@ -130,7 +130,8 @@ function pref(k, v) { try { localStorage.setItem(KEY + "." + k, v); } catch (e) 
 
 /* ---------- multilingual UI (EN, HI, MR) ---------- */
 const HI = {
-  "Using as":"उपयोगकर्ता", "Cabinet":"अलमारी", "Medicine info":"दवा जानकारी", "Tidy up":"सफ़ाई", "Shelf check":"जाँच", "Family":"परिवार", "Settings":"सेटिंग्स", "Family & settings":"परिवार और सेटिंग्स",
+  "Using as":"उपयोगकर्ता", "Home":"होम", "Cabinet":"अलमारी", "Medicine info":"दवा जानकारी", "Tidy up":"सफ़ाई", "Shelf check":"जाँच", "Family":"परिवार", "Settings":"सेटिंग्स", "Family & settings":"परिवार और सेटिंग्स",
+  "Needs attention":"ध्यान देने योग्य", "Your rooms":"आपके कमरे", "Quick actions":"त्वरित कार्य", "See all":"सभी देखें", "Open cabinet":"अलमारी खोलें",
   "Easy mode":"सरल मोड", "Sound on":"आवाज़ चालू", "Sound off":"आवाज़ बंद",
   "Verified salts":"सत्यापित साल्ट", "Display & accessibility":"प्रदर्शन और पहुँच", "Account & backup":"खाता और बैकअप", "Backup & household data":"बैकअप और परिवार डेटा", "Quick guide":"त्वरित मार्गदर्शन", "Text size":"अक्षर आकार", "Language":"भाषा", "Sound":"आवाज़",
   "Where is it?":"दवा कहाँ रखी है?", "Search by medicine name or salt":"दवा, साल्ट या व्यक्ति का नाम लिखें",
@@ -192,7 +193,8 @@ const HI = {
 };
 
 const MR = {
-  "Using as":"वापरकर्ता", "Cabinet":"कपाट", "Medicine info":"औषध माहिती", "Tidy up":"आवराआवर", "Shelf check":"तपासणी", "Family":"कुटुंब", "Settings":"सेटिंग्ज", "Family & settings":"कुटुंब आणि सेटिंग्ज",
+  "Using as":"वापरकर्ता", "Home":"होम", "Cabinet":"कपाट", "Medicine info":"औषध माहिती", "Tidy up":"आवराआवर", "Shelf check":"तपासणी", "Family":"कुटुंब", "Settings":"सेटिंग्ज", "Family & settings":"कुटुंब आणि सेटिंग्ज",
+  "Needs attention":"लक्ष देणे आवश्यक", "Your rooms":"तुमच्या जागा", "Quick actions":"त्वरित कृती", "See all":"सर्व पहा", "Open cabinet":"कपाट उघडा",
   "Easy mode":"सोपा मोड", "Sound on":"आवाज चालू", "Sound off":"आवाज बंद",
   "Verified salts":"पडताळलेले घटक", "Display & accessibility":"प्रदर्शन आणि सुलभता", "Account & backup":"खाते आणि बॅकअप", "Backup & household data":"बॅकअप आणि कुटुंब डेटा", "Quick guide":"थोडक्यात माहिती", "Text size":"अक्षर आकार", "Language":"भाषा", "Sound":"आवाज",
   "Where is it?":"औषध कुठे ठेवले आहे?", "Search by medicine name or salt":"औषध, घटक किंवा व्यक्तीचे नाव लिहा",
@@ -493,6 +495,92 @@ function searchChanged() {
 
 /* ---------- views ---------- */
 const views = {
+  home() {
+    const auth = readAuth();
+    const hh = session?.type === "user" ? auth.households[session.hhId] : null;
+    const allPlaces = places(), total = state.meds.length, iss = issues();
+    const urgent = [
+      ...state.meds.filter(isExpired),
+      ...state.meds.filter(m => !isExpired(m) && isSoon(m)),
+      ...state.meds.filter(m => !isExpired(m) && !isSoon(m) && (!!storageIssue(m) || isLow(m)))
+    ].slice(0, 4);
+
+    const urgentHtml = urgent.length
+      ? `<div class="home-list">${urgent.map(m => `<button type="button" class="home-item" data-open="${m.id}">
+          <span class="mini">${packArt(m)}<span><strong>${esc(m.name)}</strong><small class="muted">${esc(m.location)} &bull; ${m.qty} ${esc(m.unit)}</small></span></span>
+          <span class="row" style="gap:.45rem">${priorityTag(m)}<span class="muted">&rsaquo;</span></span>
+        </button>`).join("")}</div>`
+      : `<div class="home-ok"><strong>${t("All packs OK")}</strong><p class="muted" style="margin:.2rem 0 0">${total ? "No expired strips, 28-day deadlines, or room warnings." : "Add your first medicine pack or storage room to begin."}</p></div>`;
+
+    const roomsHtml = allPlaces.map((loc, i) => {
+      const list = state.meds.filter(m => m.location === loc);
+      const bad = list.filter(m => isExpired(m) || isSoon(m) || isLow(m) || !!storageIssue(m)).length;
+      return `<button type="button" class="home-room" data-home-place="${i}">
+        <span class="care-ico">${placeArt(loc)}</span>
+        <span class="home-room-txt"><strong>${esc(loc)}</strong><small class="muted">${list.length} ${t(list.length === 1 ? "item" : "items")} &bull; ${t(kindLabels[placeKind(loc)])}</small></span>
+        ${bad ? `<span class="dot">${bad}</span>` : `<span class="muted">&rarr;</span>`}
+      </button>`;
+    }).join("");
+
+    const emptyStarter = !total && canEdit() ? `<div class="empty-start" style="margin-bottom:1.15rem">
+      <div><strong>Start your household cabinet in 30 seconds</strong><p class="muted" style="margin:.2rem 0 0">Add a common pack in one tap, or use + Add medicine above.</p></div>
+      <div class="row">
+        <button class="btn quiet sm" data-quick-add="Dolo 650">+ Dolo 650</button>
+        <button class="btn quiet sm" data-quick-add="ORS sachets">+ ORS sachets</button>
+        <button class="btn quiet sm" data-quick-add="Cetzine">+ Cetzine</button>
+      </div>
+    </div>` : "";
+
+    const logHtml = state.log.length
+      ? `<ul class="lines">${state.log.slice(0, 5).map(e => `<li><span><strong>${esc(e.who)}</strong> ${esc(e.text)}</span><span class="muted" style="font-size:.82rem">${fmtDay(e.at)}</span></li>`).join("")}</ul>`
+      : `<p class="muted" style="margin-top:.5rem">Changes made by anyone in the household appear here.</p>`;
+
+    return `<div class="home-head">
+        <div>
+          <h1>Hello, ${esc(me().name)}</h1>
+          <p class="subhead" style="margin:0">${esc(hh?.name || t("Local Demo User"))} &bull; ${total} ${t(total === 1 ? "item" : "items")} across ${allPlaces.length} places</p>
+        </div>
+        <div class="row">
+          <a class="btn quiet sm" href="#cabinet" style="text-decoration:none;display:inline-flex;align-items:center">${t("Open cabinet")}</a>
+          <button type="button" class="btn sm" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
+        </div>
+      </div>
+      ${emptyStarter}
+      <div class="home-grid">
+        <div class="home-main">
+          <section class="panel" style="margin-top:0">
+            <div class="row between" style="margin-bottom:.6rem">
+              <h2 style="border:0;padding:0">${t("Needs attention")}</h2>
+              ${iss.length ? `<a href="#alerts" style="font-weight:700;font-size:.88rem;text-decoration:none">${t("See all")} (${iss.length}) &rarr;</a>` : ""}
+            </div>
+            ${urgentHtml}
+          </section>
+          <section class="panel">
+            <div class="row between" style="margin-bottom:.75rem">
+              <h2 style="border:0;padding:0">${t("Your rooms")}</h2>
+              <button type="button" class="btn quiet sm" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
+            </div>
+            <div class="home-rooms">${roomsHtml}</div>
+          </section>
+        </div>
+        <div class="home-side">
+          <section class="panel" style="margin-top:0">
+            <h2>${t("Quick actions")}</h2>
+            <div class="home-actions">
+              <a class="home-act" href="#cabinet"><span>Browse all medicines</span><span>&rarr;</span></a>
+              <a class="home-act" href="#info"><span>Look up verified salt uses</span><span>&rarr;</span></a>
+              <a class="home-act" href="#check"><span>Start room shelf check</span><span>&rarr;</span></a>
+              ${hh?.code ? `<button type="button" class="home-act" data-act="copyCode" data-code="${esc(hh.code)}"><span>Copy family code: <strong>${esc(hh.code)}</strong></span><span>Copy</span></button>` : `<a class="home-act" href="#settings"><span>Display, language &amp; Easy Mode</span><span>&rarr;</span></a>`}
+            </div>
+          </section>
+          <section class="panel">
+            <h2>${t("Recent changes")}</h2>
+            ${logHtml}
+          </section>
+        </div>
+      </div>`;
+  },
+
   cabinet() {
     const total = state.meds.length, iss = issues().length, ppl = peopleList();
     const emptyStarter = !total && canEdit() ? `<div class="empty-start">
@@ -516,8 +604,7 @@ const views = {
       <div class="room-tabs" id="places">${placeRow()}</div>
       <div class="cab-toolbar">
         <div class="row"><span class="muted">${t("For")}:</span>
-          <button class="chip" data-person="all" aria-pressed="${personFilter === "all"}">${t("All family")}</button>
-          ${ppl.map(p => `<button class="chip" data-person="${esc(p)}" aria-pressed="${personFilter === p}">${esc(p)}</button>`).join("")}
+          ${customSelect({ value: personFilter, options: [["all", t("All family")], ...ppl.map(p => [p, p])], extra: 'data-person-select="1"' })}
         </div>
         <div class="seg cab-view-seg" role="group" aria-label="View mode">
           <button type="button" data-cab-view="cards" aria-pressed="${cabView === "cards"}">${t("Cards")}</button><button type="button" data-cab-view="list" aria-pressed="${cabView === "list"}">${t("List")}</button>
@@ -727,8 +814,8 @@ const views = {
       </div>`;
   }
 };
-const TABS = [["cabinet","Cabinet"],["info","Medicine info"],["alerts","Tidy up"],["check","Shelf check"],["settings","Family & settings"]];
-const current = () => { const h = location.hash.split("=")[0].slice(1); return views[h] ? h : h === "family" ? "settings" : "cabinet"; };
+const TABS = [["home","Home"],["cabinet","Cabinet"],["info","Medicine info"],["alerts","Tidy up"],["check","Shelf check"],["settings","Family & settings"]];
+const current = () => { const h = location.hash.split("=")[0].slice(1); return views[h] ? h : h === "family" ? "settings" : "home"; };
 
 function authMarkup() {
   const titleKey = authMode === "signup" ? "Create account" : authMode === "code" ? "Family code" : "Sign in";
@@ -1432,6 +1519,7 @@ const actions = {
     state = loaded;
     place = 0; personFilter = "all"; run = null; bought.clear();
     swing = true;
+    if (!pendingShare) history.replaceState(null, "", "#home");
     render();
     toast("Signed in as Local Demo User");
     if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
@@ -1631,6 +1719,16 @@ document.addEventListener("click", e => {
       render();
       return;
     }
+    if (d.personSelect && session && state) {
+      personFilter = d.ddVal;
+      if (personFilter !== "all" && place !== "all") {
+        const all = places(), here = state.meds.some(m => m.location === all[place] && matches(m)), hit = state.meds.find(matches);
+        swing = !here && !!hit;
+        if (swing) place = all.indexOf(hit.location);
+      } else swing = false;
+      render();
+      return;
+    }
     if (d.kind && session && state && canEdit()) {
       state.placeKinds[d.kind] = d.ddVal;
       logIt(`updated storage condition for ${d.kind}`);
@@ -1671,6 +1769,7 @@ document.addEventListener("click", e => {
     if (grid) grid.innerHTML = views.infoCards();
     return;
   }
+  if (d.homePlace !== undefined) { place = +d.homePlace; history.replaceState(null, "", "#cabinet"); return render(); }
   if (d.quickUse) { beep(900, 180); return takeOne(+d.quickUse, undefined, false); }
   if (d.cabView) { cabView = d.cabView; return render(); }
   if (d.open) { beep(600, 760, .06); return showMed(+d.open); }
@@ -1762,6 +1861,7 @@ document.addEventListener("submit", async e => {
     state = loaded;
     save();
     place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
+    if (!pendingShare) history.replaceState(null, "", "#home");
     render();
     toast(`Signed in to ${hh.name}`);
     if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
@@ -1784,6 +1884,7 @@ document.addEventListener("submit", async e => {
     setSession(sess);
     state = loaded;
     place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
+    if (!pendingShare) history.replaceState(null, "", "#home");
     render();
     toast(`Welcome back, ${user.name}`);
     if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
@@ -1827,6 +1928,7 @@ document.addEventListener("submit", async e => {
     authErr = "";
     if (dlg.open) dlg.close();
     place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
+    if (!pendingShare) history.replaceState(null, "", "#home");
     render();
     toast(`Account created for ${fullName}`);
     if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }

@@ -82,6 +82,26 @@ input:focus,select:focus,textarea:focus{border-color:var(--green);outline:none;b
 
 main{padding-block:1.5rem;min-height:60vh}
 
+/* Home Dashboard */
+.home-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:1rem;margin-bottom:1.25rem}
+.home-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(18rem,.85fr);gap:1.25rem;align-items:start}
+.home-list{display:grid;gap:.45rem}
+.home-item{width:100%;font:inherit;color:inherit;cursor:pointer;background:var(--wall);border:1px solid var(--line);border-radius:12px;padding:.55rem .85rem;display:flex;justify-content:space-between;align-items:center;gap:.75rem;text-align:left;transition:border-color .15s,background .15s}
+.home-item .mini>span:last-child{display:flex;flex-direction:column;min-width:0}
+.home-item:hover{border-color:var(--green);background:var(--paper)}
+.home-ok{background:var(--green-soft);border:1px solid #b8d8c7;border-radius:12px;padding:1rem}
+.home-rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(13.5rem,100%),1fr));gap:.75rem}
+.home-room{font:inherit;color:var(--ink);cursor:pointer;background:#ebeeea;border:1px solid #dfe4de;border-radius:14px;padding:.75rem .9rem;display:flex;align-items:center;gap:.7rem;text-align:left;transition:border-color .15s,background .15s}
+.home-room:hover{border-color:var(--green);background:var(--paper)}
+.home-room .care-ico{margin:0;flex:none}
+.home-room-txt{flex:1;min-width:0}
+.home-room-txt strong{display:block;font-size:.94rem;line-height:1.2}
+.home-room-txt small{display:block;font-size:.78rem;margin-top:.1rem}
+.home-actions{display:grid;gap:.45rem;margin-top:.6rem}
+.home-act{width:100%;font:inherit;font-weight:600;font-size:.92rem;color:var(--ink);text-decoration:none;cursor:pointer;background:var(--wall);border:1px solid var(--line);border-radius:12px;padding:.65rem .9rem;display:flex;justify-content:space-between;align-items:center;transition:border-color .15s,background .15s}
+.home-act:hover{border-color:var(--green);background:var(--paper)}
+@media (max-width:52rem){.home-grid{grid-template-columns:1fr}}
+
 /* Slim Cabinet Utility Bar & Folder Room Tabs */
 .page-top{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:1.35rem 1.45rem;margin-bottom:1.1rem;box-shadow:var(--shadow-sm)}
 .page-top .land-pill-tag{margin-bottom:.55rem;background:var(--stone);border-color:#d4ddd7}
