@@ -11,6 +11,14 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 let state = null, session = null, authMode = "login", authErr = "", pendingShare = "";
 let lang = "en", size = "1", sound = "on", easy = "off", query = "", infoQuery = "", personFilter = "all", run = null;
 let place = 0, swing = true, openId = null, bought = new Set(), showSeniorTools = false, speakingBtn = null;
+let landRoom = "Kitchen cabinet", landSel = 1;
+const landItems = [
+  { id: 1, room: "Kitchen cabinet", name: "Dolo 650", salt: "Paracetamol 650 mg", form: "Tablet", qty: 5, unit: "tablets", rx: false, exp: "Sep 2027", tag: ["warn", "Warm / steam risk"], rule: "Store cool & dry — kitchen steam degrades strips faster.", canPop: true },
+  { id: 2, room: "Kitchen cabinet", name: "ORS sachets", salt: "Oral rehydration salts", form: "Sachet", qty: 2, unit: "sachets", rx: false, exp: "Nov 2027", tag: ["warn", "Running low"], rule: "Mix whole sachet in 1 L boiled cooled water; low stock (<= 2).", canPop: true },
+  { id: 3, room: "Bedroom drawer", name: "Refresh Tears", salt: "Carboxymethylcellulose 0.5%", form: "Drops", qty: 1, unit: "bottle", rx: false, exp: "22d opened", tag: ["warn", "Opened soon"], rule: "Eye drops expire 28 days after opening, regardless of box year.", canPop: false },
+  { id: 4, room: "Bedroom drawer", name: "Pan 40", salt: "Pantoprazole 40 mg", form: "Tablet", qty: 10, unit: "tablets", rx: true, exp: "Expired", tag: ["bad", "Expired"], rule: "Expired pack — set aside for pharmacy disposal. Do not use.", canPop: false },
+  { id: 5, room: "Fridge door", name: "Insulin Glargine", salt: "Insulin glargine 100 IU/mL", form: "Injection", qty: 2, unit: "pens", rx: true, exp: "Aug 2027", tag: ["ok", "Fridge (2-8°C)"], rule: "Keep unopened pens refrigerated at 2–8°C; never freeze.", canPop: false }
+];
 const localToday = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -114,8 +122,9 @@ function pref(k, v) { try { localStorage.setItem(KEY + "." + k, v); } catch (e) 
 
 /* ---------- multilingual UI (EN, HI, MR) ---------- */
 const HI = {
-  "Using as":"उपयोगकर्ता", "Cabinet":"अलमारी", "Medicine info":"दवा जानकारी", "Tidy up":"सफ़ाई", "Shelf check":"जाँच", "Family":"परिवार",
+  "Using as":"उपयोगकर्ता", "Cabinet":"अलमारी", "Medicine info":"दवा जानकारी", "Tidy up":"सफ़ाई", "Shelf check":"जाँच", "Family":"परिवार", "Settings":"सेटिंग्स", "Family & settings":"परिवार और सेटिंग्स",
   "Easy mode":"सरल मोड", "Sound on":"आवाज़ चालू", "Sound off":"आवाज़ बंद",
+  "Display & accessibility":"प्रदर्शन और पहुँच", "Account & backup":"खाता और बैकअप", "Backup & household data":"बैकअप और परिवार डेटा", "Quick guide":"त्वरित मार्गदर्शन", "Text size":"अक्षर आकार", "Language":"भाषा", "Sound":"आवाज़",
   "Where is it?":"दवा कहाँ रखी है?", "Search by medicine name or salt":"दवा, साल्ट या व्यक्ति का नाम लिखें",
   "Add medicine":"दवा जोड़ें", "All places":"सभी जगह", "All family":"पूरा परिवार", "Doctor-visit sheet":"डॉक्टर विज़िट सूची",
   "Expired":"एक्सपायर", "Expires soon":"जल्द एक्सपायर", "Opened expired":"खुलने के बाद समय समाप्त", "Opened soon":"जल्द उपयोग करें",
@@ -175,8 +184,9 @@ const HI = {
 };
 
 const MR = {
-  "Using as":"वापरकर्ता", "Cabinet":"कपाट", "Medicine info":"औषध माहिती", "Tidy up":"आवराआवर", "Shelf check":"तपासणी", "Family":"कुटुंब",
+  "Using as":"वापरकर्ता", "Cabinet":"कपाट", "Medicine info":"औषध माहिती", "Tidy up":"आवराआवर", "Shelf check":"तपासणी", "Family":"कुटुंब", "Settings":"सेटिंग्ज", "Family & settings":"कुटुंब आणि सेटिंग्ज",
   "Easy mode":"सोपा मोड", "Sound on":"आवाज चालू", "Sound off":"आवाज बंद",
+  "Display & accessibility":"प्रदर्शन आणि सुलभता", "Account & backup":"खाते आणि बॅकअप", "Backup & household data":"बॅकअप आणि कुटुंब डेटा", "Quick guide":"थोडक्यात माहिती", "Text size":"अक्षर आकार", "Language":"भाषा", "Sound":"आवाज",
   "Where is it?":"औषध कुठे ठेवले आहे?", "Search by medicine name or salt":"औषध, घटक किंवा व्यक्तीचे नाव लिहा",
   "Add medicine":"औषध जोडा", "All places":"सर्व जागा", "All family":"संपूर्ण कुटुंब", "Doctor-visit sheet":"डॉक्टर भेट यादी",
   "Expired":"मुदत संपली", "Expires soon":"लवकरच मुदत संपेल", "Opened expired":"उघडल्यानंतर मुदत संपली", "Opened soon":"लवकर वापरा",
@@ -406,7 +416,7 @@ function placeRow() {
 function cabinet(loc) {
   const list = state.meds.filter(m => m.location === loc && (easy !== "on" || matchesPerson(m)));
   const last = state.checks[loc];
-  return `<section class="cabinet"><div class="cab-head"><h2>${esc(loc)} <small style="font-weight:400;opacity:.85">(${t(kindLabels[placeKind(loc)])})</small></h2><div class="row"><span>${last ? `${t("Checked")} ${fmtDay(last.at)} — ${esc(last.who)}` : t("Not checked yet")}</span>${canEdit() ? `<button class="btn quiet sm" data-act="addLoc" data-loc="${esc(loc)}">+ ${t("Add medicine")}</button>` : ""}</div></div>
+  return `<section class="cabinet"><div class="cab-head"><h2>${esc(loc)} <small style="font-weight:400;opacity:.85">(${t(kindLabels[placeKind(loc)])})</small></h2><span>${last ? `${t("Checked")} ${fmtDay(last.at)} — ${esc(last.who)}` : t("Not checked yet")}</span></div>
     <div class="inside">${list.length ? `<div class="items">${list.map(item).join("")}</div>` : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`}</div>
     ${swing ? '<div class="door l"></div><div class="door r"></div>' : ""}</section>`;
 }
@@ -437,17 +447,22 @@ const views = {
   cabinet() {
     const total = state.meds.length, ok = state.meds.filter(m => !isExpired(m) && !isLow(m) && !storageIssue(m)).length, pct = total ? Math.round(ok / total * 100) : 0;
     const ppl = peopleList();
-    const filterChips = `<div class="filter-bar"><span class="muted">${t("For")}:</span>
-      <button class="chip" data-person="all" aria-pressed="${personFilter === "all"}">${t("All family")}</button>
-      ${ppl.map(p => `<button class="chip" data-person="${esc(p)}" aria-pressed="${personFilter === p}">${esc(p)}</button>`).join("")}
-      <button class="btn quiet sm" data-act="docSheet">${t("Doctor-visit sheet")}</button></div>`;
+    const toolbar = `<div class="cab-toolbar">
+      <div class="row"><span class="muted">${t("For")}:</span>
+        <button class="chip" data-person="all" aria-pressed="${personFilter === "all"}">${t("All family")}</button>
+        ${ppl.map(p => `<button class="chip" data-person="${esc(p)}" aria-pressed="${personFilter === p}">${esc(p)}</button>`).join("")}
+      </div>
+      <div class="row">
+        <button class="btn quiet sm" data-act="docSheet">${t("Doctor-visit sheet")}</button>
+        <button class="btn sm" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
+      </div>
+    </div>`;
     const emptyStarter = !total && canEdit() ? `<div class="empty-start">
-      <div><strong>Start your household cabinet in 30 seconds</strong><p class="muted" style="margin:.2rem 0 0">Add a common household pack in one tap, or add your own medicine with expiry and room location.</p></div>
+      <div><strong>Start your household cabinet in 30 seconds</strong><p class="muted" style="margin:.2rem 0 0">Add a common pack in one tap, or use + Add medicine above.</p></div>
       <div class="row">
         <button class="btn quiet sm" data-quick-add="Dolo 650">+ Dolo 650</button>
         <button class="btn quiet sm" data-quick-add="ORS sachets">+ ORS sachets</button>
         <button class="btn quiet sm" data-quick-add="Cetzine">+ Cetzine</button>
-        <button class="btn sm" data-act="add">+ ${t("Add medicine")}</button>
       </div>
     </div>` : "";
     return `<div class="hero"><div class="hero-search"><h1>${t("Where is it?")}</h1>
@@ -455,9 +470,8 @@ const views = {
       <a class="ready" href="#alerts"><span class="ring" style="--p:${pct}"><b>${pct}%</b></span><span><strong>${t("Cabinet readiness")}</strong><br><span class="muted">${ok} / ${total} ${t("in date and stocked")}</span></span></a></div>
       <p class="answer" id="answer" role="status">${answer()}</p>
       ${emptyStarter}
-      ${filterChips}
       <div class="places" id="places">${placeRow()}</div>
-      <div class="row between" style="margin-bottom:.9rem"><span class="muted">${easy === "on" ? t("Tap a pack for big clear info and read-aloud.") : t("Tap a pack to open it. Drag it (on a phone, press and hold) to move it.")}${state.sample ? " (Sample household)" : ""}</span><button class="btn" data-act="add" ${lock()}>${t("Add medicine")}</button></div>
+      ${toolbar}
       <div id="stage">${stage()}</div>`;
   },
 
@@ -548,28 +562,80 @@ const views = {
         return `<button class="place" data-check="${i}" ${n && canEdit() ? "" : "disabled"}>${placeArt(loc)}<strong>${esc(loc)}</strong><span class="muted">${n} to check</span><span class="muted">${c ? "Last " + fmtDay(c.at) : t("Not checked yet")}</span></button>`; }).join("")}</div>`;
   },
 
-  family() {
+  settings() {
     const colour = i => ["#0b6b4f","#8b522c","#2f5d9e","#6a4c93","#a5333b"][i % 5];
     const auth = readAuth();
     const hh = session?.type === "user" ? auth.households[session.hhId] : null;
-    const acctHtml = session?.type === "demo"
-      ? `<div class="panel"><div class="row between"><div><h2>${t("Local Demo User")}</h2><p class="muted">You are exploring the sample household cabinet.</p></div><div class="row"><button class="btn quiet" data-act="resetDemo">${t("Reset demo data")}</button><button class="btn danger" data-act="signOut">${t("Sign out")}</button></div></div></div>`
-      : `<div class="panel"><div class="row between"><div><h2>${esc(hh?.name || "Household")}</h2><p class="muted">${t("Household")}: <strong>${esc(hh?.code || "—")}</strong> ${hh?.code ? `<button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}" style="margin-left:.4rem">${t("Copy code")}</button>` : ""}</p></div><button class="btn danger" data-act="signOut">${t("Sign out")}</button></div></div>`;
-    return `<h1>${t("Family")}</h1><p class="subhead">Manage household members, storage room conditions, activity log, and shared backups.</p>${acctHtml}<div class="panel"><h2>${t("Who is using MediShelf?")}</h2><div class="row" style="margin-top:.6rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === me().id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><strong>${esc(m.name)}</strong><span class="muted">${t(m.role === "edit" ? "Can update" : "View only")}</span></button>`).join("")}</div>
+    return `<h1>${t("Family & settings")}</h1>
+      <p class="subhead">Manage household members, storage places, display accessibility, and backups in one place.</p>
+      <div class="panel"><h2>${t("Who is using MediShelf?")}</h2>
+        ${session?.type === "demo"
+          ? `<p class="muted" style="margin-top:.45rem">Signed in as <strong>${t("Local Demo User")}</strong> <button type="button" class="btn quiet sm" data-act="resetDemo" style="margin-left:.45rem">${t("Reset demo data")}</button></p>`
+          : hh?.code ? `<p class="muted" style="margin-top:.45rem">${esc(hh.name)} — ${t("Family code")}: <strong>${esc(hh.code)}</strong> <button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}" style="margin-left:.35rem">${t("Copy code")}</button></p>` : ""}
+        <div class="row" style="margin-top:.6rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === me().id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><strong>${esc(m.name)}</strong><span class="muted">${t(m.role === "edit" ? "Can update" : "View only")}</span></button>`).join("")}</div>
         <form id="addMember" class="row" style="margin-top:.8rem"><input name="name" placeholder="Name" aria-label="Name" required maxlength="30" ${lock()}>${customSelect({ name: "role", value: "edit", options: [["edit", t("Can update")], ["view", t("View only")]], disabled: !canEdit() })}<button class="btn" ${lock()}>${t("Add person")}</button></form>
-        <p class="muted">Family members can also create an account on this device using the Household Code above, or you can share a snapshot link below.</p></div><div class="cols">
-      <div class="panel"><h2>${t("Recent changes")}</h2>${state.log.length ? `<ul class="lines">${state.log.slice(0, 12).map(e => `<li><span><strong>${esc(e.who)}</strong> ${esc(e.text)}</span><span class="muted">${new Date(e.at).toLocaleString(locale(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span></li>`).join("")}</ul>` : "<p>Changes made by anyone will appear here.</p>"}</div>
-      <div><div class="panel"><h2>${t("Storage places")}</h2>
-        <ul class="lines">${places().map(loc => {
-          const cnt = state.meds.filter(m => m.location === loc).length;
-          return `<li><span><strong>${esc(loc)}</strong> <small class="muted">(${cnt})</small></span><span class="row">${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}${cnt === 0 && state.locations.includes(loc) && places().length > 1 ? `<button class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${lock()}>${t("Delete")}</button>` : ""}</span></li>`;
-        }).join("")}</ul>
-        <form id="addPlace" class="row" style="margin-top:.8rem"><input name="place" placeholder="e.g. Pooja room shelf" aria-label="New storage place" required maxlength="40" ${lock()}>${customSelect({ name: "kind", value: "dry", options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), disabled: !canEdit() })}<button class="btn" ${lock()}>${t("Add place")}</button></form></div>
-      <div class="panel"><h2>${t("Share household link")} &amp; ${t("Backup")}</h2><p class="muted">Send a snapshot link to a family phone, or copy a full JSON backup.</p><div class="row"><button class="btn" data-act="shareCabinet">${t("Copy link")}</button><button class="btn quiet" data-act="backup">${t("Copy backup")}</button><button class="btn quiet" data-act="restore" ${lock()}>${t("Restore backup")}</button><button class="btn danger" data-act="clear" ${lock()}>${t("Remove all medicines")}</button></div></div></div></div>`;
+      </div>
+      <div class="cols">
+        <div>
+          <div class="panel"><h2>${t("Storage places")}</h2>
+            <ul class="lines">${places().map(loc => {
+              const cnt = state.meds.filter(m => m.location === loc).length;
+              return `<li><span><strong>${esc(loc)}</strong> <small class="muted">(${cnt})</small></span><span class="row">${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}${cnt === 0 && state.locations.includes(loc) && places().length > 1 ? `<button class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${lock()}>${t("Delete")}</button>` : ""}</span></li>`;
+            }).join("")}</ul>
+            <form id="addPlace" class="row" style="margin-top:.8rem"><input name="place" placeholder="e.g. Pooja room shelf" aria-label="New storage place" required maxlength="40" ${lock()}>${customSelect({ name: "kind", value: "dry", options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), disabled: !canEdit() })}<button class="btn" ${lock()}>${t("Add place")}</button></form>
+          </div>
+          <div class="panel"><h2>${t("Recent changes")}</h2>${state.log.length ? `<ul class="lines">${state.log.slice(0, 12).map(e => `<li><span><strong>${esc(e.who)}</strong> ${esc(e.text)}</span><span class="muted">${new Date(e.at).toLocaleString(locale(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span></li>`).join("")}</ul>` : '<p class="muted">Changes made by anyone will appear here.</p>'}</div>
+        </div>
+        <div>
+          <div class="panel">
+            <h2>${t("Display & accessibility")}</h2>
+            <div class="setting-row">
+              <div><strong>${t("Text size")}</strong><small>Scale labels and buttons across the app.</small></div>
+              <div class="seg" role="group" aria-label="Text size">
+                <button type="button" data-size="1" aria-pressed="${size === "1"}">A</button><button type="button" data-size="1.15" aria-pressed="${size === "1.15"}">A+</button><button type="button" data-size="1.3" aria-pressed="${size === "1.3"}">A++</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div><strong>${t("Easy mode")}</strong><small>Larger cards with simplified pack details for seniors.</small></div>
+              <button type="button" class="btn quiet" id="easy" aria-pressed="${easy === "on"}">${t("Easy mode")}</button>
+            </div>
+            <div class="setting-row">
+              <div><strong>${t("Language")}</strong><small>Switch UI, reference summaries, and Read Aloud voice.</small></div>
+              <div class="row">
+                <button type="button" class="chip" data-set-lang="en" aria-pressed="${lang === "en"}">English</button>
+                <button type="button" class="chip" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
+                <button type="button" class="chip" data-set-lang="mr" aria-pressed="${lang === "mr"}">मराठी</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div><strong>${t("Sound")}</strong><small>Play gentle chimes when popping tablets or checking shelves.</small></div>
+              <button type="button" class="btn quiet" id="sound">${t(sound === "on" ? "Sound on" : "Sound off")}</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2>${t("Backup & household data")}</h2>
+            <p class="muted">Move your cabinet to another device or save a JSON copy.</p>
+            <div class="row" style="margin-top:.7rem">
+              <button type="button" class="btn quiet sm" data-act="shareCabinet">${t("Copy link")}</button>
+              <button type="button" class="btn quiet sm" data-act="backup">${t("Copy backup")}</button>
+              <button type="button" class="btn quiet sm" data-act="restore" ${lock()}>${t("Restore backup")}</button>
+              <button type="button" class="btn danger sm" data-act="clear" ${lock()}>${t("Remove all medicines")}</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2>${t("Quick guide")}</h2>
+            <p class="muted"><strong>1. ${t("Cabinet")}:</strong> Tap a room or search by salt/person; tap a pack to pop a tablet or read aloud.</p>
+            <p class="muted"><strong>2. ${t("Tidy up")} &amp; ${t("Shelf check")}:</strong> Spot expired strips, 28-day opened drops, and kitchen steam risks.</p>
+            <p class="muted"><strong>Safety:</strong> MediShelf never suggests medicines for symptoms. Emergency (India): <strong>112</strong>.</p>
+          </div>
+        </div>
+      </div>`;
   }
 };
-const TABS = [["cabinet","Cabinet"],["info","Medicine info"],["alerts","Tidy up"],["check","Shelf check"],["family","Family"]];
-const current = () => { const h = location.hash.split("=")[0].slice(1); return views[h] ? h : "cabinet"; };
+const TABS = [["cabinet","Cabinet"],["info","Medicine info"],["alerts","Tidy up"],["check","Shelf check"],["settings","Family & settings"]];
+const current = () => { const h = location.hash.split("=")[0].slice(1); return views[h] ? h : h === "family" ? "settings" : "cabinet"; };
 
 function authMarkup() {
   const titleKey = authMode === "signup" ? "Create account" : authMode === "code" ? "Family code" : "Sign in";
@@ -615,32 +681,46 @@ function openAuthModal(mode) {
 }
 
 function landingView() {
-  const demoMeds = [
-    { name: "Dolo 650", form: "Tablet", qty: 12, unit: "tablets", rx: false, exp: "Sep 2027", tag: ["ok", t("In date")] },
-    { name: "Refresh Tears", form: "Drops", qty: 1, unit: "bottle", rx: false, exp: "22d opened", tag: ["warn", t("Opened soon")] },
-    { name: "Pan 40", form: "Tablet", qty: 10, unit: "tablets", rx: true, exp: "Expired", tag: ["bad", t("Expired")] }
-  ];
+  const rooms = ["Kitchen cabinet", "Bedroom drawer", "Fridge door"];
+  const roomItems = landItems.filter(x => x.room === landRoom);
+  const active = landItems.find(x => x.id === landSel && x.room === landRoom) || roomItems[0] || landItems[0];
   return `<div class="land-page">
     <section class="wrap land-hero-grid" id="top">
       <div>
-        <span class="land-kicker">For Indian households &amp; caregivers</span>
         <h1 class="land-h1">${t("Know where every medicine at home is kept.")}</h1>
-        <p class="land-lead">Strips end up in kitchen cupboards, bedside drawers, and travel bags. MediShelf gives your family one shared cabinet to see what is at home, whether it is still in date, and what each salt is for.</p>
+        <p class="land-lead">One shared cabinet across rooms for strips, syrups, and eye drops—tracking box expiry, 28-day opened windows, and sourced salt notes without recommending what to take.</p>
         <div class="land-cta">
-          <button type="button" class="btn" data-act="openAuth" data-mode="signup">${t("Create household")}</button>
-          <button type="button" class="btn quiet" data-act="openAuth" data-mode="code">${t("Family code")}</button>
-          <button type="button" class="btn quiet" data-act="signInDemo">${t("Try demo cabinet")}</button>
+          <button type="button" class="btn" data-act="signInDemo">${t("Try demo cabinet")}</button>
+          <button type="button" class="btn quiet" data-act="openAuth" data-mode="signup">${t("Create household")}</button>
         </div>
-        <p class="land-note">English, हिन्दी &amp; मराठी • Large text &amp; Read aloud • Never recommends medicines for symptoms</p>
+        <p class="land-note">Already have a family code? <button type="button" class="land-link-inline" data-act="openAuth" data-mode="code">${t("Sign in with family code")}</button></p>
+        <dl class="land-meta">
+          <div><dt>Languages</dt><dd>EN · हिन्दी · मराठी</dd></div>
+          <div><dt>References</dt><dd>17 MedlinePlus &amp; MSF salts</dd></div>
+          <div><dt>Storage</dt><dd>Offline-first localStorage</dd></div>
+        </dl>
       </div>
-      <div class="cabinet hero-cab" aria-label="Sample household cabinet preview">
-        <div class="cab-head"><h2>Bedroom drawer</h2><span>Checked today — Asha</span></div>
+
+      <div class="cabinet hero-cab" aria-label="Interactive household cabinet preview">
+        <div class="cab-head">
+          <h2>${esc(landRoom)}</h2>
+          <div class="land-room-tabs" role="tablist" aria-label="Cabinet rooms">
+            ${rooms.map(r => `<button type="button" data-land-room="${esc(r)}" aria-pressed="${r === landRoom}">${esc(r.split(" ")[0])}</button>`).join("")}
+          </div>
+        </div>
         <div class="inside">
           <div class="items">
-            ${demoMeds.map(m => `<div class="slot"><div class="item ${m.rx ? "rx" : ""} ${m.tag[0] === "bad" ? "expired" : ""}">
+            ${roomItems.map(m => `<div class="slot"><button type="button" class="item ${m.rx ? "rx" : ""} ${m.tag[0] === "bad" ? "expired" : ""}" data-land-med="${m.id}" aria-current="${m.id === active.id}">
               ${packArt(m)}
-              <span class="label"><strong>${esc(m.name)}</strong><small>${m.qty} ${esc(m.unit)} • ${esc(m.exp)}</small><span class="tag ${m.tag[0]}">${esc(m.tag[1])}</span></span>
-            </div></div>`).join("")}
+              <span class="label"><strong>${esc(m.name)}</strong><small>${m.qty} ${esc(m.unit)} • ${esc(m.exp)}</small><span class="tag ${m.tag[0]}">${esc(t(m.tag[1]))}</span></span>
+            </button></div>`).join("")}
+          </div>
+          <div class="land-inspector">
+            <div>
+              <strong>${esc(active.name)}</strong> <span class="muted">(${esc(active.salt)})</span>
+              <p class="muted" style="margin:.2rem 0 0;font-size:.88rem">${esc(active.rule)}</p>
+            </div>
+            ${active.canPop ? `<button type="button" class="btn sm" data-land-pop="${active.id}" ${active.qty <= 0 ? "disabled" : ""}>${active.qty > 0 ? "Take 1 out" : t("Out of stock")}</button>` : ""}
           </div>
         </div>
       </div>
@@ -649,53 +729,44 @@ function landingView() {
     <section class="land-band alt" id="why">
       <div class="wrap land-split">
         <div>
-          <h2 class="land-h2">Why families still hunt through three drawers at midnight</h2>
-          <p class="muted">Most medicine apps assume you take one pill at 8 AM and tap a reminder. At home, the real problem is keeping track of everything already sitting in cupboards—and keeping elders and caregivers from opening expired strips.</p>
+          <h2 class="land-h2">What breaks in a household medicine cabinet</h2>
+          <p class="muted">Reminder apps assume one person taking a daily pill. Real households share packs across rooms, forget when bottles were opened, and buy duplicate salts under different brand names.</p>
+          <p class="land-safety"><strong>Safety boundary:</strong> MediShelf never recommends medicines or doses from symptoms. Ask a doctor or pharmacist. Emergency (India): <strong>112</strong>.</p>
         </div>
-        <ol class="story-list">
-          <li><span class="story-num">01</span><div><strong>Medicines scatter across rooms</strong><span class="muted">Fever strips stay in the kitchen, drops in the bedroom, and ORS in a travel pouch.</span></div></li>
-          <li><span class="story-num">02</span><div><strong>Boxes stay valid after opened bottles expire</strong><span class="muted">Eye drops and syrups often expire 28–60 days after opening even when the box reads 2028.</span></div></li>
-          <li><span class="story-num">03</span><div><strong>Same salt, two brand names</strong><span class="muted">Keeping Dolo 650 and Crocin in different rooms makes accidental double-dosing or duplicate buying easy.</span></div></li>
-          <li><span class="story-num">04</span><div><strong>Small-print leaflets are hard for elders</strong><span class="muted">Elderly parents need big text, Hindi or Marathi labels, and Read Aloud—not medical jargon.</span></div></li>
+        <ol class="ledger-list">
+          <li><span>01</span><div><strong>Medicines scatter across rooms</strong><p class="muted">Fever strips stay in the kitchen, eye drops in the bedroom, and ORS in a travel pouch.</p></div></li>
+          <li><span>02</span><div><strong>Boxes outlive opened bottles</strong><p class="muted">Eye drops and syrups often expire 28–60 days after opening even when the outer box says 2028.</p></div></li>
+          <li><span>03</span><div><strong>Same active salt, two brand names</strong><p class="muted">Having Dolo 650 and Crocin in separate drawers hides stock and risks double-dosing.</p></div></li>
+          <li><span>04</span><div><strong>Tiny leaflets exclude elderly caregivers</strong><p class="muted">Parents need A++ typography, Easy Mode, and Read Aloud in Hindi or Marathi.</p></div></li>
         </ol>
       </div>
     </section>
 
     <section class="land-band" id="inside">
       <div class="wrap">
-        <h2 class="land-h2">${t("How it works")}</h2>
-        <p class="muted">Built around real Indian homes, sourced public drug references, and clear safety boundaries.</p>
-        <div class="feature-rows">
-          <div class="feature-row">
-            <div class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 12h18M12 3v18"/></svg></div>
-            <div><h3>Rooms &amp; visual packs</h3><p class="muted">Tap a room to see strips, bottles, tubes, and sachets. Pop a tablet out as it is used or drag packs between rooms.</p></div>
-          </div>
-          <div class="feature-row">
-            <div class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z"/><path d="M9 12l2 2 4-4"/></svg></div>
-            <div><h3>Verified uses &amp; warnings</h3><p class="muted">Every salt summary links to MedlinePlus or MSF with storage warnings (like kitchen steam) and duplicate-salt alerts.</p></div>
-          </div>
-          <div class="feature-row">
-            <div class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13 13 0 010 18M12 3a13 13 0 000 18"/></svg></div>
-            <div><h3>Easy Mode &amp; Read Aloud</h3><p class="muted">Switch to A++, simplified senior cards, and spoken summaries in English, हिन्दी, or मराठी.</p></div>
-          </div>
-          <div class="feature-row">
-            <div class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0112 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14a5 5 0 015 5"/></svg></div>
-            <div><h3>Caregiver tools &amp; Shelf checks</h3><p class="muted">Filter by family member, print a Doctor-visit sheet, run swipeable shelf checks, and share restock lists on WhatsApp.</p></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="land-band alt">
-      <div class="wrap">
-        <div class="start-strip">
+        <div class="row between" style="margin-bottom:1rem">
           <div>
-            <h2>Start with a blank household or explore the sample cabinet</h2>
-            <p class="muted" style="margin:.25rem 0 0">MediShelf never suggests medicines for symptoms or prescribes doses. Ask a doctor or pharmacist. Emergency (India): <strong>112</strong>.</p>
+            <h2 class="land-h2">${t("How it works")}</h2>
+            <p class="muted" style="margin:0">Deterministic checks computed locally on your cabinet data—no symptom guessing.</p>
           </div>
+          <button type="button" class="btn quiet sm" data-act="signInDemo">${t("Try demo cabinet")}</button>
+        </div>
+        <div class="spec-wrap">
+          <table class="spec-table">
+            <thead><tr><th>Check</th><th>Rule</th><th>Cabinet example</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Duplicate salt</strong></td><td>Groups active ingredients across packs regardless of brand name.</td><td><code>Dolo 650</code> + <code>Crocin</code> → Paracetamol</td></tr>
+              <tr><td><strong>Opened window</strong></td><td>Counts days from <code>opened</code> date separately from printed expiry.</td><td><code>Refresh Tears</code> → day 22 of 28</td></tr>
+              <tr><td><strong>Room environment</strong></td><td>Matches pack moisture/temperature rules against room kind.</td><td><code>Kitchen cabinet</code> → warm / steam alert</td></tr>
+              <tr><td><strong>Shelf audit &amp; care</strong></td><td>Offline-ready room count checklist and printable doctor-visit sheet.</td><td>17 MedlinePlus &amp; MSF summaries (EN / HI / MR)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="land-close-row">
+          <p class="muted" style="margin:0">Start an empty cabinet with a shareable 6-character Family Code, or load the sample household first.</p>
           <div class="row">
+            <button type="button" class="btn quiet" data-act="openAuth" data-mode="code">${t("Family code")}</button>
             <button type="button" class="btn" data-act="openAuth" data-mode="signup">${t("Create account")}</button>
-            <button type="button" class="btn quiet" data-act="signInDemo">${t("Sign in as Demo User")}</button>
           </div>
         </div>
       </div>
@@ -705,24 +776,19 @@ function landingView() {
       <div class="wrap land-foot-in">
         <div>
           <strong>MediShelf</strong>
-          <p class="muted" style="margin:.2rem 0 0;font-size:.9rem">Local prototype: accounts and demo data stay in this browser.</p>
+          <p class="muted" style="margin:.15rem 0 0;font-size:.88rem">Local prototype: accounts and demo data stay in this browser.</p>
         </div>
         <div class="land-foot-links">
           <a href="#top">Top</a>
           <a href="#why">${t("Why MediShelf")}</a>
           <a href="#inside">${t("How it works")}</a>
-          <button type="button" data-act="openAuth" data-mode="login">${t("Sign in")}</button>
-          <button type="button" data-act="signInDemo">${t("Sign in as Demo User")}</button>
+          <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button>
+          <button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
+          <button type="button" data-set-lang="mr" aria-pressed="${lang === "mr"}">मराठी</button>
         </div>
       </div>
     </footer>
   </div>`;
-}
-
-function syncLangMenus() {
-  const labels = { en: "EN", hi: "हिन्दी", mr: "मराठी" };
-  $$(".lang-btn").forEach(btn => { btn.textContent = labels[lang] || "EN"; });
-  $$(".lang-pop button").forEach(b => b.setAttribute("aria-current", b.dataset.setLang === lang ? "true" : "false"));
 }
 
 function render() {
@@ -730,11 +796,6 @@ function render() {
   document.documentElement.style.setProperty("--scale", easy === "on" && +size < 1.15 ? "1.15" : size);
   document.body.classList.toggle("easy", easy === "on");
   $$("[data-t]").forEach(el => el.textContent = t(el.dataset.t));
-  $$("[data-size]").forEach(b => b.setAttribute("aria-pressed", b.dataset.size === size));
-  syncLangMenus();
-  $("#easy").textContent = t("Easy mode");
-  $("#easy").setAttribute("aria-pressed", easy === "on");
-  $("#sound").textContent = t(sound === "on" ? "Sound on" : "Sound off");
   const signedIn = !!(session && state);
   document.body.classList.toggle("landing", !signedIn);
   $("#appHeader").hidden = !signedIn;
@@ -835,7 +896,7 @@ function showMed(id, back = false, flipped = false) {
   openDialog(`<div class="row between" style="margin-bottom:.35rem"><h1>${esc(m.name)} <span class="muted">${esc(m.strength)}</span></h1><button class="btn quiet sm" data-act="close">${t("Close")}</button></div>${tags(m)}
     <div class="row" style="margin-top:.75rem"><button class="btn" data-act="flip" data-id="${id}" data-back="${back ? 1 : ""}">${t(back ? "Back to the pack" : "Uses and warnings")}</button><button class="btn quiet" data-act="read" data-id="${id}">${t("Read aloud")}</button></div>
     <div class="${flipped ? "flip" : ""}">${back ? about : front}</div>
-    <div class="row between" style="margin-top:1.25rem;padding-top:.85rem;border-top:1px solid var(--line)"><span class="row"><button class="btn quiet sm" data-act="edit" data-id="${id}" ${lock()}>${t("Edit")}</button><button class="btn danger sm" data-act="del" data-id="${id}" ${lock()}>${t("Delete")}</button></span><button class="btn quiet sm" data-act="close">${t("Close")}</button></div>`);
+    <div class="row" style="margin-top:1.2rem;padding-top:.85rem;border-top:1px solid var(--line)"><button class="btn quiet sm" data-act="edit" data-id="${id}" ${lock()}>${t("Edit")}</button><button class="btn danger sm" data-act="del" data-id="${id}" ${lock()}>${t("Delete")}</button></div>`);
   if (dlg.contains(document.activeElement) === false) $('[data-act="close"]', dlg)?.focus();
 }
 
@@ -1182,17 +1243,7 @@ const actions = {
     render();
   },
   add: () => canEdit() && showForm(),
-  addLoc: (id, b) => canEdit() && showForm(null, "", b?.dataset.loc || ""),
   addRef: (id, b) => canEdit() && showForm(null, b.dataset.ref),
-  guide() {
-    openDialog(`<div class="row between" style="margin-bottom:.65rem"><h2 style="margin:0">How to use MediShelf</h2><button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button></div>
-      <div class="land-steps" style="margin-top:.5rem">
-        <div class="land-step"><span class="land-step-num">1</span><strong>${t("Cabinet")}</strong><p class="muted">Pick a room box or search by name, salt, or family member. Tap any pack to pop a tablet, read aloud, or move rooms.</p></div>
-        <div class="land-step"><span class="land-step-num">2</span><strong>${t("Medicine info")}</strong><p class="muted">Look up verified MedlinePlus &amp; MSF uses, warnings, and storage rules — never recommends based on symptoms.</p></div>
-        <div class="land-step"><span class="land-step-num">3</span><strong>${t("Tidy up")} &amp; ${t("Shelf check")}</strong><p class="muted">Review expired packs, 28-day opened drops, kitchen steam warnings, duplicate salts, and swipe through room counts.</p></div>
-      </div>
-      <div class="banner warn" style="margin-top:1rem"><strong>Safety boundary:</strong> MediShelf never suggests medicines or doses. Ask a doctor or pharmacist. Emergency (India): 112.</div>`);
-  },
   edit: id => showForm(id),
   close: () => dlg.close(),
   read: (id, b) => readAloud(id, b),
@@ -1379,6 +1430,9 @@ document.addEventListener("click", e => {
   if (d.act === "openAuth") return actions.openAuth(0, b);
   if (d.act === "close" && (!session || !state)) return dlg.close();
   if (d.act === "signInDemo") return actions.signInDemo();
+  if (d.landRoom) { landRoom = d.landRoom; landSel = landItems.find(x => x.room === landRoom)?.id || 1; return render(); }
+  if (d.landMed) { landSel = +d.landMed; return render(); }
+  if (d.landPop) { const item = landItems.find(x => x.id === +d.landPop); if (item && item.qty > 0) { item.qty--; beep(900, 180); } return render(); }
   if (!session || !state) return;
   if (d.quickAdd && canEdit()) {
     const p = PRESETS.find(x => x.name === d.quickAdd);

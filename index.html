@@ -23,45 +23,39 @@
           <div class="ms-dd-pop" id="whoPop" hidden></div>
         </div>
       </div>
-      <div class="seg" role="group" aria-label="Text size">
-        <button data-size="1" aria-label="Normal text">A</button><button data-size="1.15" aria-label="Large text">A+</button><button data-size="1.3" aria-label="Extra large text">A++</button>
-      </div>
-      <button class="btn quiet" id="easy" aria-pressed="false"></button>
-      <button class="btn quiet" id="sound"></button>
-      <button class="btn quiet" id="guideBtn" data-act="guide">?</button>
-      <div class="lang-dd" id="appLangDd">
-        <button type="button" class="btn quiet sm lang-btn" data-lang-toggle aria-expanded="false"></button>
-        <div class="lang-pop" hidden>
-          <button type="button" data-set-lang="en">English</button>
-          <button type="button" data-set-lang="hi">हिन्दी</button>
-          <button type="button" data-set-lang="mr">मराठी</button>
-        </div>
-      </div>
-      <button class="btn quiet" id="signOut" hidden></button>
+      <button class="btn quiet sm" id="signOut" hidden></button>
     </div>
   </div>
   <nav class="wrap tabs" id="tabs"></nav>
 </header>
 
 <header class="land-nav" id="landNav" hidden>
+  <div class="land-topbar">
+    <div class="wrap land-topbar-in">
+      <span>MediShelf never suggests medicines or doses &bull; Emergency (India): <strong>112</strong></span>
+      <div class="land-top-actions">
+        <button type="button" class="land-top-btn" data-act="openAuth" data-mode="code" data-t="Family code">Family code</button>
+        <span class="land-sep" aria-hidden="true">|</span>
+        <button type="button" class="land-top-btn" data-set-lang="en">EN</button>
+        <button type="button" class="land-top-btn" data-set-lang="hi">हिन्दी</button>
+        <button type="button" class="land-top-btn" data-set-lang="mr">मराठी</button>
+      </div>
+    </div>
+  </div>
   <div class="wrap land-nav-in">
     <a class="brand" href="#top">
       <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="3" width="28" height="26" rx="3"/><path d="M2 20h28"/><path class="plus" d="M16 7v9M11.5 11.5h9"/></svg>
       MediShelf
     </a>
     <nav class="land-links">
-      <a href="#why" data-t="Why MediShelf">Why MediShelf</a>
-      <a href="#inside" data-t="How it works">How it works</a>
-      <div class="lang-dd" id="landLangDd">
-        <button type="button" class="btn quiet sm lang-btn" data-lang-toggle aria-expanded="false"></button>
-        <div class="lang-pop" hidden>
-          <button type="button" data-set-lang="en">English</button>
-          <button type="button" data-set-lang="hi">हिन्दी</button>
-          <button type="button" data-set-lang="mr">मराठी</button>
-        </div>
-      </div>
-      <button type="button" class="btn sm" data-act="openAuth" data-mode="login" data-t="Sign in">Sign in</button>
+      <a href="#features" data-t="Why MediShelf">Why MediShelf</a>
+      <a href="#categories">Rooms</a>
+      <a href="#sample-packs">Cabinet</a>
     </nav>
+    <div class="row">
+      <button type="button" class="btn quiet sm" data-act="openAuth" data-mode="login" data-t="Sign in">Sign in</button>
+      <button type="button" class="btn sm" data-act="openAuth" data-mode="signup" data-t="Create account">Create account</button>
+    </div>
   </div>
 </header>
 
