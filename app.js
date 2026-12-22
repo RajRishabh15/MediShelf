@@ -11,13 +11,16 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 let state = null, session = null, authMode = "login", authErr = "", pendingShare = "";
 let lang = "en", size = "1", sound = "on", easy = "off", query = "", infoQuery = "", personFilter = "all", run = null;
 let place = 0, swing = true, openId = null, bought = new Set(), showSeniorTools = false, speakingBtn = null;
-let landRoom = "Kitchen cabinet", landSel = 1;
+let landCat = "All", landQuery = "";
 const landItems = [
-  { id: 1, room: "Kitchen cabinet", name: "Dolo 650", salt: "Paracetamol 650 mg", form: "Tablet", qty: 5, unit: "tablets", rx: false, exp: "Sep 2027", tag: ["warn", "Warm / steam risk"], rule: "Store cool & dry — kitchen steam degrades strips faster.", canPop: true },
-  { id: 2, room: "Kitchen cabinet", name: "ORS sachets", salt: "Oral rehydration salts", form: "Sachet", qty: 2, unit: "sachets", rx: false, exp: "Nov 2027", tag: ["warn", "Running low"], rule: "Mix whole sachet in 1 L boiled cooled water; low stock (<= 2).", canPop: true },
-  { id: 3, room: "Bedroom drawer", name: "Refresh Tears", salt: "Carboxymethylcellulose 0.5%", form: "Drops", qty: 1, unit: "bottle", rx: false, exp: "22d opened", tag: ["warn", "Opened soon"], rule: "Eye drops expire 28 days after opening, regardless of box year.", canPop: false },
-  { id: 4, room: "Bedroom drawer", name: "Pan 40", salt: "Pantoprazole 40 mg", form: "Tablet", qty: 10, unit: "tablets", rx: true, exp: "Expired", tag: ["bad", "Expired"], rule: "Expired pack — set aside for pharmacy disposal. Do not use.", canPop: false },
-  { id: 5, room: "Fridge door", name: "Insulin Glargine", salt: "Insulin glargine 100 IU/mL", form: "Injection", qty: 2, unit: "pens", rx: true, exp: "Aug 2027", tag: ["ok", "Fridge (2-8°C)"], rule: "Keep unopened pens refrigerated at 2–8°C; never freeze.", canPop: false }
+  { id: 1, room: "Kitchen cabinet", cat: "Tablets", ref: "paracetamol", name: "Dolo 650", salt: "Paracetamol 650 mg", form: "Tablet", qty: 5, unit: "tablets", rx: false, exp: "Sep 2027", tag: ["warn", "Warm / steam risk"], rule: "Store cool & dry — kitchen steam degrades strips faster.", canPop: true },
+  { id: 2, room: "Kitchen cabinet", cat: "First Aid", ref: "ors", name: "ORS sachets", salt: "Oral rehydration salts", form: "Sachet", qty: 2, unit: "sachets", rx: false, exp: "Nov 2027", tag: ["warn", "Running low"], rule: "Mix whole sachet in 1 L boiled cooled water; low stock (<= 2).", canPop: true },
+  { id: 3, room: "Bedroom drawer", cat: "Drops", ref: "artificial_tears", name: "Refresh Tears", salt: "Carboxymethylcellulose 0.5%", form: "Drops", qty: 1, unit: "bottle", rx: false, exp: "22d opened", tag: ["warn", "Opened soon"], rule: "Eye drops expire 28 days after opening, regardless of box year.", canPop: false },
+  { id: 4, room: "Bedroom drawer", cat: "Tablets", ref: "pantoprazole", name: "Pan 40", salt: "Pantoprazole 40 mg", form: "Tablet", qty: 10, unit: "tablets", rx: true, exp: "Expired", tag: ["bad", "Expired"], rule: "Expired pack — set aside for pharmacy disposal. Do not use.", canPop: false },
+  { id: 5, room: "Bedroom drawer", cat: "Tablets", ref: "paracetamol", name: "Crocin Advance", salt: "Paracetamol 500 mg", form: "Tablet", qty: 10, unit: "tablets", rx: false, exp: "Jan 2028", tag: ["ok", "In date"], rule: "Same active salt (Paracetamol) as Dolo 650 in Kitchen cabinet.", canPop: true },
+  { id: 6, room: "Fridge door", cat: "Fridge", ref: "metformin", name: "Metformin SR", salt: "Metformin 500 mg", form: "Tablet", qty: 14, unit: "tablets", rx: true, exp: "Aug 2027", tag: ["warn", "Storage check"], rule: "Usually room temperature unless label says fridge; keep cool & dry.", canPop: true },
+  { id: 7, room: "Bedroom drawer", cat: "Syrups", ref: "dextromethorphan", name: "Cough Syrup", salt: "Dextromethorphan HBr", form: "Syrup", qty: 1, unit: "bottle", rx: false, exp: "14d opened", tag: ["ok", "In date"], rule: "Use dosing cup only; track 28–60 day limit after opening.", canPop: false },
+  { id: 8, room: "Travel pouch", cat: "First Aid", ref: "cetirizine", name: "Cetirizine 10mg", salt: "Cetirizine 10 mg", form: "Tablet", qty: 8, unit: "tablets", rx: false, exp: "Dec 2027", tag: ["ok", "In date"], rule: "May cause drowsiness; avoid leaving in warm car travel bags.", canPop: true }
 ];
 const localToday = () => {
   const d = new Date();
@@ -680,95 +683,183 @@ function openAuthModal(mode) {
   openDialog(authMarkup());
 }
 
-function landingView() {
-  const rooms = ["Kitchen cabinet", "Bedroom drawer", "Fridge door"];
-  const roomItems = landItems.filter(x => x.room === landRoom);
-  const active = landItems.find(x => x.id === landSel && x.room === landRoom) || roomItems[0] || landItems[0];
-  return `<div class="land-page">
-    <section class="wrap land-hero-grid" id="top">
+function filteredLandItems() {
+  const s = landQuery.trim().toLowerCase();
+  return landItems.filter(m => {
+    const catOk = landCat === "All" || m.cat === landCat || m.room === landCat;
+    const qOk = !s || [m.name, m.salt, m.room, m.cat, m.rule].some(x => x.toLowerCase().includes(s));
+    return catOk && qOk;
+  });
+}
+
+function renderLandCards() {
+  const items = filteredLandItems();
+  if (!items.length) {
+    return `<div class="land-empty"><p><strong>No matching packs in the sample cabinet.</strong></p><p class="muted">MediShelf never recommends medicines from symptoms — ask a doctor or pharmacist, or <button type="button" class="land-link-inline" data-land-cat="All">reset the room filter</button>.</p></div>`;
+  }
+  return items.map(m => `<article class="pack-card">
+    <div class="pack-thumb">
+      <span class="tag ${m.tag[0]}">${esc(t(m.tag[1]))}</span>
+      ${packArt(m)}
+    </div>
+    <div class="pack-body">
+      <small class="pack-room">${esc(m.room)}</small>
+      <h3>${esc(m.name)}</h3>
+      <p class="pack-salt">${esc(m.salt)}</p>
+      <div class="pack-meta-row">
+        <strong>${m.qty} ${esc(m.unit)}</strong>
+        <span class="muted">${esc(m.exp)}</span>
+      </div>
+      <div class="pack-actions">
+        <button type="button" class="btn quiet sm" data-land-inspect="${m.id}">Inspect</button>
+        ${m.canPop ? `<button type="button" class="btn sm" data-land-pop="${m.id}" ${m.qty <= 0 ? "disabled" : ""}>${m.qty > 0 ? "Take 1 out" : t("Out of stock")}</button>` : ""}
+      </div>
+    </div>
+  </article>`).join("");
+}
+
+function showLandInspect(id) {
+  const m = landItems.find(x => x.id === id);
+  if (!m) return;
+  const r = REFERENCES[m.ref];
+  const info = r ? (r[lang] || r.en) : null;
+  openDialog(`<div class="row between" style="margin-bottom:.6rem">
+      <span class="tag ${m.tag[0]}">${esc(t(m.tag[1]))}</span>
+      <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
+    </div>
+    <div class="pack-hero" style="margin-bottom:.9rem">
+      ${packArt(m)}
       <div>
+        <h2>${esc(m.name)}</h2>
+        <p class="muted" style="margin:.15rem 0">${esc(m.salt)} &bull; ${esc(m.room)}</p>
+        <p style="margin:.25rem 0 0"><strong>${m.qty} ${esc(m.unit)}</strong> &bull; ${esc(m.exp)}</p>
+      </div>
+    </div>
+    <p class="banner ${m.tag[0] === "bad" ? "bad" : "info"}">${esc(m.rule)}</p>
+    ${info ? `<div class="panel" style="margin-top:.85rem">
+      <h3>${t("Uses")}</h3><p>${esc(info.uses)}</p>
+      <h3>${t("Warnings")}</h3><p>${esc(info.warnings)}</p>
+      <h3>${t("Storage guide")}</h3><p>${esc(info.storage)}</p>
+      <p class="muted" style="font-size:.85rem;margin-top:.6rem"><strong>${t("Source")}:</strong> ${esc(r.source)}</p>
+    </div>` : ""}
+    <div class="row between" style="margin-top:1rem">
+      <button type="button" class="btn quiet" data-act="close">${t("Close")}</button>
+      <button type="button" class="btn" data-act="signInDemo">${t("Try demo cabinet")}</button>
+    </div>`);
+}
+
+function landingView() {
+  const cats = [
+    { key: "All", label: "All packs", art: placeArt("Shelf") },
+    { key: "Kitchen cabinet", label: "Kitchen", art: placeArt("Kitchen cabinet") },
+    { key: "Bedroom drawer", label: "Bedroom", art: placeArt("Bedroom drawer") },
+    { key: "Fridge door", label: "Fridge", art: placeArt("Fridge door") },
+    { key: "Tablets", label: "Tablets", art: packArt({ form: "Tablet", qty: 10, pack: 10 }) },
+    { key: "Drops", label: "Drops", art: packArt({ form: "Drops", qty: 6, pack: 10 }) },
+    { key: "First Aid", label: "First Aid", art: packArt({ form: "Sachet", qty: 3, pack: 3 }) }
+  ];
+  const rooms = ["All", "Kitchen cabinet", "Bedroom drawer", "Fridge door", "Travel pouch"];
+  return `<div class="land-page">
+    <section class="land-hero-banner" id="top">
+      <div class="hero-deco left" aria-hidden="true">${packArt({ form: "Tablet", qty: 8, pack: 10 })}</div>
+      <div class="hero-deco right" aria-hidden="true">${packArt({ form: "Drops", qty: 7, pack: 10 })}</div>
+      <div class="wrap land-hero-center">
+        <p class="land-eyebrow">Shared Home Medicine Cabinet</p>
         <h1 class="land-h1">${t("Know where every medicine at home is kept.")}</h1>
-        <p class="land-lead">One shared cabinet across rooms for strips, syrups, and eye drops—tracking box expiry, 28-day opened windows, and sourced salt notes without recommending what to take.</p>
+        <p class="land-lead">Track strips, syrups, and eye drops across rooms—with expiry dates, 28-day opened limits, and MedlinePlus salt guides.</p>
+        <div class="land-search-pill">
+          ${customSelect({ value: landCat, options: rooms.map(r => [r, r === "All" ? t("All places") : r]), extra: 'data-land-room-select="1"' })}
+          <input id="lq" type="search" value="${esc(landQuery)}" placeholder="Search medicine name, salt, or room..." aria-label="Search sample cabinet">
+          <a class="btn sm" href="#sample-packs">Search</a>
+        </div>
         <div class="land-cta">
           <button type="button" class="btn" data-act="signInDemo">${t("Try demo cabinet")}</button>
           <button type="button" class="btn quiet" data-act="openAuth" data-mode="signup">${t("Create household")}</button>
         </div>
-        <p class="land-note">Already have a family code? <button type="button" class="land-link-inline" data-act="openAuth" data-mode="code">${t("Sign in with family code")}</button></p>
-        <dl class="land-meta">
-          <div><dt>Languages</dt><dd>EN · हिन्दी · मराठी</dd></div>
-          <div><dt>References</dt><dd>17 MedlinePlus &amp; MSF salts</dd></div>
-          <div><dt>Storage</dt><dd>Offline-first localStorage</dd></div>
-        </dl>
-      </div>
-
-      <div class="cabinet hero-cab" aria-label="Interactive household cabinet preview">
-        <div class="cab-head">
-          <h2>${esc(landRoom)}</h2>
-          <div class="land-room-tabs" role="tablist" aria-label="Cabinet rooms">
-            ${rooms.map(r => `<button type="button" data-land-room="${esc(r)}" aria-pressed="${r === landRoom}">${esc(r.split(" ")[0])}</button>`).join("")}
-          </div>
-        </div>
-        <div class="inside">
-          <div class="items">
-            ${roomItems.map(m => `<div class="slot"><button type="button" class="item ${m.rx ? "rx" : ""} ${m.tag[0] === "bad" ? "expired" : ""}" data-land-med="${m.id}" aria-current="${m.id === active.id}">
-              ${packArt(m)}
-              <span class="label"><strong>${esc(m.name)}</strong><small>${m.qty} ${esc(m.unit)} • ${esc(m.exp)}</small><span class="tag ${m.tag[0]}">${esc(t(m.tag[1]))}</span></span>
-            </button></div>`).join("")}
-          </div>
-          <div class="land-inspector">
-            <div>
-              <strong>${esc(active.name)}</strong> <span class="muted">(${esc(active.salt)})</span>
-              <p class="muted" style="margin:.2rem 0 0;font-size:.88rem">${esc(active.rule)}</p>
-            </div>
-            ${active.canPop ? `<button type="button" class="btn sm" data-land-pop="${active.id}" ${active.qty <= 0 ? "disabled" : ""}>${active.qty > 0 ? "Take 1 out" : t("Out of stock")}</button>` : ""}
-          </div>
-        </div>
       </div>
     </section>
 
-    <section class="land-band alt" id="why">
-      <div class="wrap land-split">
-        <div>
-          <h2 class="land-h2">What breaks in a household medicine cabinet</h2>
-          <p class="muted">Reminder apps assume one person taking a daily pill. Real households share packs across rooms, forget when bottles were opened, and buy duplicate salts under different brand names.</p>
-          <p class="land-safety"><strong>Safety boundary:</strong> MediShelf never recommends medicines or doses from symptoms. Ask a doctor or pharmacist. Emergency (India): <strong>112</strong>.</p>
-        </div>
-        <ol class="ledger-list">
-          <li><span>01</span><div><strong>Medicines scatter across rooms</strong><p class="muted">Fever strips stay in the kitchen, eye drops in the bedroom, and ORS in a travel pouch.</p></div></li>
-          <li><span>02</span><div><strong>Boxes outlive opened bottles</strong><p class="muted">Eye drops and syrups often expire 28–60 days after opening even when the outer box says 2028.</p></div></li>
-          <li><span>03</span><div><strong>Same active salt, two brand names</strong><p class="muted">Having Dolo 650 and Crocin in separate drawers hides stock and risks double-dosing.</p></div></li>
-          <li><span>04</span><div><strong>Tiny leaflets exclude elderly caregivers</strong><p class="muted">Parents need A++ typography, Easy Mode, and Read Aloud in Hindi or Marathi.</p></div></li>
-        </ol>
-      </div>
-    </section>
-
-    <section class="land-band" id="inside">
+    <section class="land-white" id="features">
       <div class="wrap">
-        <div class="row between" style="margin-bottom:1rem">
-          <div>
-            <h2 class="land-h2">${t("How it works")}</h2>
-            <p class="muted" style="margin:0">Deterministic checks computed locally on your cabinet data—no symptom guessing.</p>
+        <div class="feat-strip">
+          <div class="feat-item">
+            <span class="feat-icon">${placeArt("Kitchen cabinet")}</span>
+            <div><strong>Room Locator</strong><p>Kitchen, bedroom, fridge &amp; travel</p></div>
           </div>
-          <button type="button" class="btn quiet sm" data-act="signInDemo">${t("Try demo cabinet")}</button>
-        </div>
-        <div class="spec-wrap">
-          <table class="spec-table">
-            <thead><tr><th>Check</th><th>Rule</th><th>Cabinet example</th></tr></thead>
-            <tbody>
-              <tr><td><strong>Duplicate salt</strong></td><td>Groups active ingredients across packs regardless of brand name.</td><td><code>Dolo 650</code> + <code>Crocin</code> → Paracetamol</td></tr>
-              <tr><td><strong>Opened window</strong></td><td>Counts days from <code>opened</code> date separately from printed expiry.</td><td><code>Refresh Tears</code> → day 22 of 28</td></tr>
-              <tr><td><strong>Room environment</strong></td><td>Matches pack moisture/temperature rules against room kind.</td><td><code>Kitchen cabinet</code> → warm / steam alert</td></tr>
-              <tr><td><strong>Shelf audit &amp; care</strong></td><td>Offline-ready room count checklist and printable doctor-visit sheet.</td><td>17 MedlinePlus &amp; MSF summaries (EN / HI / MR)</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="land-close-row">
-          <p class="muted" style="margin:0">Start an empty cabinet with a shareable 6-character Family Code, or load the sample household first.</p>
-          <div class="row">
-            <button type="button" class="btn quiet" data-act="openAuth" data-mode="code">${t("Family code")}</button>
-            <button type="button" class="btn" data-act="openAuth" data-mode="signup">${t("Create account")}</button>
+          <div class="feat-item">
+            <span class="feat-icon">${packArt({ form: "Drops", qty: 5, pack: 10 })}</span>
+            <div><strong>28-Day Opened</strong><p>Track bottle opening separately</p></div>
+          </div>
+          <div class="feat-item">
+            <span class="feat-icon">${packArt({ form: "Tablet", qty: 10, pack: 10 })}</span>
+            <div><strong>Verified Salts</strong><p>17 MedlinePlus &amp; MSF summaries</p></div>
+          </div>
+          <div class="feat-item">
+            <span class="feat-icon">${placeArt("Travel pouch")}</span>
+            <div><strong>Family Code</strong><p>One shared household cabinet</p></div>
           </div>
         </div>
+
+        <div class="promo-grid">
+          <div class="promo-card sage">
+            <div>
+              <small>ORGANISED BY ROOM</small>
+              <h3>Every Strip in One Place</h3>
+              <button type="button" class="btn sm" data-act="signInDemo">Open Demo</button>
+            </div>
+            <div class="promo-art" aria-hidden="true">${packArt({ form: "Tablet", qty: 10, pack: 10 })}</div>
+          </div>
+          <div class="promo-card blush">
+            <div>
+              <small>28-DAY OPENED RULE</small>
+              <h3>Spot Opened Drops Early</h3>
+              <button type="button" class="btn sm" data-land-cat="Drops">Filter Drops</button>
+            </div>
+            <div class="promo-art" aria-hidden="true">${packArt({ form: "Drops", qty: 6, pack: 10 })}</div>
+          </div>
+          <div class="promo-card mint">
+            <div>
+              <small>SAME SALT CHECK</small>
+              <h3>Avoid Duplicate Brands</h3>
+              <button type="button" class="btn sm" data-land-cat="Tablets">Check Tablets</button>
+            </div>
+            <div class="promo-art" aria-hidden="true">${packArt({ form: "Capsule", qty: 8, pack: 10 })}</div>
+          </div>
+          <div class="promo-card cream">
+            <div>
+              <small>ELDERLY-FRIENDLY</small>
+              <h3>A++ &amp; Read Aloud</h3>
+              <button type="button" class="btn sm" data-act="openAuth" data-mode="code">Family Code</button>
+            </div>
+            <div class="promo-art" aria-hidden="true">${packArt({ form: "Syrup", qty: 7, pack: 10 })}</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="land-white" id="categories">
+      <div class="wrap">
+        <div class="land-sec-head">
+          <p class="land-kicker">Quick Filters</p>
+          <h2>Browse by Room &amp; Form</h2>
+        </div>
+        <div class="cat-circles">
+          ${cats.map(c => `<button type="button" class="cat-circle" data-land-cat="${esc(c.key)}" aria-pressed="${landCat === c.key}">
+            <span class="cat-ring">${c.art}</span>
+            <span>${esc(c.label)}</span>
+          </button>`).join("")}
+        </div>
+      </div>
+    </section>
+
+    <section class="land-soft" id="sample-packs">
+      <div class="wrap">
+        <div class="land-sec-head">
+          <p class="land-kicker">Live Interactive Sample</p>
+          <h2>Inside the sample cabinet</h2>
+          <p class="muted">Inspect a pack to view MedlinePlus salt info, or tap <strong>Take 1 out</strong> to test live stock updates.</p>
+        </div>
+        <div class="land-grid" id="landGrid">${renderLandCards()}</div>
       </div>
     </section>
 
@@ -776,15 +867,12 @@ function landingView() {
       <div class="wrap land-foot-in">
         <div>
           <strong>MediShelf</strong>
-          <p class="muted" style="margin:.15rem 0 0;font-size:.88rem">Local prototype: accounts and demo data stay in this browser.</p>
+          <p class="muted" style="margin:.15rem 0 0;font-size:.88rem">MediShelf never recommends medicines or doses. Emergency (India): <strong>112</strong>. Local browser prototype.</p>
         </div>
         <div class="land-foot-links">
           <a href="#top">Top</a>
-          <a href="#why">${t("Why MediShelf")}</a>
-          <a href="#inside">${t("How it works")}</a>
-          <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button>
-          <button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
-          <button type="button" data-set-lang="mr" aria-pressed="${lang === "mr"}">मराठी</button>
+          <a href="#features">Features</a>
+          <a href="#sample-packs">Sample Cabinet</a>
         </div>
       </div>
     </footer>
@@ -1415,6 +1503,11 @@ document.addEventListener("click", e => {
       hid.value = d.ddVal;
       hid.dispatchEvent(new Event("change", { bubbles: true }));
     }
+    if (d.landRoomSelect) {
+      landCat = d.ddVal;
+      render();
+      return;
+    }
     if (d.kind && session && state && canEdit()) {
       state.placeKinds[d.kind] = d.ddVal;
       logIt(`updated storage condition for ${d.kind}`);
@@ -1430,8 +1523,13 @@ document.addEventListener("click", e => {
   if (d.act === "openAuth") return actions.openAuth(0, b);
   if (d.act === "close" && (!session || !state)) return dlg.close();
   if (d.act === "signInDemo") return actions.signInDemo();
-  if (d.landRoom) { landRoom = d.landRoom; landSel = landItems.find(x => x.room === landRoom)?.id || 1; return render(); }
-  if (d.landMed) { landSel = +d.landMed; return render(); }
+  if (d.landCat) {
+    landCat = d.landCat;
+    render();
+    $("#sample-packs")?.scrollIntoView?.({ behavior: "smooth" });
+    return;
+  }
+  if (d.landInspect) return showLandInspect(+d.landInspect);
   if (d.landPop) { const item = landItems.find(x => x.id === +d.landPop); if (item && item.qty > 0) { item.qty--; beep(900, 180); } return render(); }
   if (!session || !state) return;
   if (d.quickAdd && canEdit()) {
@@ -1479,6 +1577,12 @@ document.addEventListener("click", e => {
   if (d.act) actions[d.act](+d.id, b);
 });
 document.addEventListener("input", e => {
+  if (e.target.id === "lq") {
+    landQuery = e.target.value;
+    const grid = $("#landGrid");
+    if (grid) grid.innerHTML = renderLandCards();
+    return;
+  }
   if (!session || !state) return;
   if (e.target.id === "q") { query = e.target.value; searchChanged(); }
   if (e.target.id === "iq") {
