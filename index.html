@@ -26,11 +26,14 @@
       <button class="btn quiet" id="easy" aria-pressed="false"></button>
       <button class="btn quiet" id="sound"></button>
       <button class="btn quiet" id="guideBtn" data-act="guide">?</button>
-      <select id="lang" aria-label="Language">
-        <option value="en">English</option>
-        <option value="hi">हिन्दी</option>
-        <option value="mr">मराठी</option>
-      </select>
+      <div class="lang-dd" id="appLangDd">
+        <button type="button" class="btn quiet sm lang-btn" data-lang-toggle aria-expanded="false"></button>
+        <div class="lang-pop" hidden>
+          <button type="button" data-set-lang="en">English</button>
+          <button type="button" data-set-lang="hi">हिन्दी</button>
+          <button type="button" data-set-lang="mr">मराठी</button>
+        </div>
+      </div>
       <button class="btn quiet" id="signOut" hidden></button>
     </div>
   </div>
@@ -46,11 +49,14 @@
     <a href="#concept" data-t="Concept">Concept</a>
     <a href="#purpose" data-t="Purpose">Purpose</a>
     <a href="#solution" data-t="Solution">Solution</a>
-    <select id="landLang" class="land-lang" aria-label="Language">
-      <option value="en">EN</option>
-      <option value="hi">हिन्दी</option>
-      <option value="mr">मराठी</option>
-    </select>
+    <div class="lang-dd" id="landLangDd">
+      <button type="button" class="land-lang lang-btn" data-lang-toggle aria-expanded="false"></button>
+      <div class="lang-pop" hidden>
+        <button type="button" data-set-lang="en">English</button>
+        <button type="button" data-set-lang="hi">हिन्दी</button>
+        <button type="button" data-set-lang="mr">मराठी</button>
+      </div>
+    </div>
     <button type="button" class="land-login-btn" data-act="openAuth" data-mode="login" data-t="Login">Login</button>
   </nav>
 </header>

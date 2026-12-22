@@ -289,7 +289,15 @@ body.landing main{padding-block:0;min-height:auto}
 .land-links{display:flex;align-items:center;gap:.9rem;flex-wrap:wrap}
 .land-links a{color:var(--mute);text-decoration:none;font-family:"Space Mono",monospace;font-size:.75rem;text-transform:uppercase;letter-spacing:.12em;font-weight:700;transition:color .2s}
 .land-links a:hover{color:var(--green)}
-.land-lang{min-height:2.2rem;padding:.2rem .65rem;font-size:.85rem;border-radius:999px;background:var(--inside);color:var(--ink);border:1.5px solid var(--line)}
+.land-lang{cursor:pointer;min-height:2.2rem;padding:.3rem .85rem;font-size:.82rem;font-weight:700;border-radius:999px;background:var(--inside);color:var(--ink);border:1.5px solid var(--line);display:inline-flex;align-items:center;gap:.35rem;transition:border-color .18s,background .18s}
+.land-lang:hover{border-color:var(--green);background:var(--green-soft)}
+.lang-dd{position:relative;display:inline-block}
+.lang-btn::after{content:"";width:.45rem;height:.45rem;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px);margin-left:.25rem;opacity:.75}
+.lang-pop{position:absolute;top:calc(100% + .45rem);right:0;min-width:9.5rem;background:var(--paper);border:1.5px solid var(--line);border-radius:18px;padding:.35rem;box-shadow:var(--shadow-lg);display:grid;gap:.2rem;z-index:70;animation:deal .16s}
+.lang-pop button{cursor:pointer;text-align:left;font:inherit;font-size:.92rem;font-weight:600;color:var(--ink);background:transparent;border:0;border-radius:12px;padding:.5rem .75rem;display:flex;justify-content:space-between;align-items:center;transition:background .15s,color .15s}
+.lang-pop button:hover{background:var(--inside);color:var(--green)}
+.lang-pop button[aria-current="true"]{background:var(--green-soft);color:var(--green);font-weight:800}
+.lang-pop button[aria-current="true"]::after{content:"✓";font-weight:800}
 .land-login-btn{cursor:pointer;padding:.45rem 1.15rem;border-radius:999px;border:1.5px solid var(--green);background:var(--green);color:#fff;font-family:"Space Mono",monospace;font-size:.75rem;text-transform:uppercase;letter-spacing:.12em;font-weight:700;box-shadow:0 3px 10px rgba(11,107,79,.2);transition:all .2s}
 .land-login-btn:hover{background:var(--ink);border-color:var(--ink)}
 

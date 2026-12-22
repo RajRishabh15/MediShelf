@@ -137,7 +137,7 @@ const HI = {
   "MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.":"MediShelf कोई दवा या खुराक नहीं सुझाता। दवा लेने से पहले डॉक्टर या फार्मासिस्ट से पूछें। आपातकाल में 112 पर कॉल करें।",
   "Prototype: data is saved only in this browser.":"प्रोटोटाइप: जानकारी केवल इसी ब्राउज़र में सहेजी जाती है।",
   "Local prototype: accounts and demo data are saved in this browser.":"स्थानीय प्रोटोटाइप: खाते और डेमो जानकारी इसी ब्राउज़र में सहेजी जाती है।",
-  "Sign in":"साइन इन करें", "Create account":"खाता बनाएँ", "Sign out":"साइन आउट", "Sign in as Demo User":"डेमो उपयोगकर्ता के रूप में प्रवेश करें",
+  "Sign in":"साइन इन करें", "Create account":"खाता बनाएँ", "Family code":"परिवार कोड", "Sign in with family code":"परिवार कोड से साइन इन करें", "Your name (optional)":"आपका नाम (वैकल्पिक)", "Copy code":"कोड कॉपी करें", "Sign out":"साइन आउट", "Sign in as Demo User":"डेमो उपयोगकर्ता के रूप में प्रवेश करें",
   "Email or username":"ईमेल या उपयोगकर्ता नाम", "Password":"पासवर्ड", "Your name":"आपका नाम",
   "Household name (optional)":"परिवार का नाम (वैकल्पिक)", "Join household code (optional)":"मौजूदा परिवार कोड (वैकल्पिक)",
   "Reset demo data":"डेमो डेटा रीसेट करें", "Local Demo User":"स्थानीय डेमो उपयोगकर्ता", "Household":"परिवार कोड",
@@ -202,7 +202,7 @@ const MR = {
   "MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.":"MediShelf कोणतेही औषध किंवा डोस सुचवत नाही. औषध घेण्यापूर्वी डॉक्टर किंवा फार्मासिस्टचा सल्ला घ्या. आपत्कालीन परिस्थितीत 112 वर कॉल करा.",
   "Prototype: data is saved only in this browser.":"प्रोटोटाइप: माहिती फक्त या ब्राउझरमध्ये जतन केली जाते.",
   "Local prototype: accounts and demo data are saved in this browser.":"स्थानिक प्रोटोटाइप: खाती आणि डेमो माहिती या ब्राउझरमध्ये जतन केली जाते.",
-  "Sign in":"साइन इन करा", "Create account":"नवीन खाते तयार करा", "Sign out":"साइन आउट", "Sign in as Demo User":"डेमो वापरकर्ता म्हणून प्रवेश करा",
+  "Sign in":"साइन इन करा", "Create account":"नवीन खाते तयार करा", "Family code":"कुटुंब कोड", "Sign in with family code":"कुटुंब कोडने साइन इन करा", "Your name (optional)":"तुमचे नाव (ऐच्छिक)", "Copy code":"कोड कॉपी करा", "Sign out":"साइन आउट", "Sign in as Demo User":"डेमो वापरकर्ता म्हणून प्रवेश करा",
   "Email or username":"ईमेल किंवा वापरकर्ता नाव", "Password":"पासवर्ड", "Your name":"तुमचे नाव",
   "Household name (optional)":"कुटुंबाचे नाव (ऐच्छिक)", "Join household code (optional)":"कुटुंब कोड (ऐच्छिक)",
   "Reset demo data":"डेमो डेटा रीसेट करा", "Local Demo User":"स्थानिक डेमो वापरकर्ता", "Household":"कुटुंब",
@@ -541,7 +541,7 @@ const views = {
     const hh = session?.type === "user" ? auth.households[session.hhId] : null;
     const acctHtml = session?.type === "demo"
       ? `<div class="panel"><div class="row between"><div><h2>${t("Local Demo User")}</h2><p class="muted">You are exploring the sample household cabinet.</p></div><div class="row"><button class="btn quiet" data-act="resetDemo">${t("Reset demo data")}</button><button class="btn danger" data-act="signOut">${t("Sign out")}</button></div></div></div>`
-      : `<div class="panel"><div class="row between"><div><h2>${esc(hh?.name || "Household")}</h2><p class="muted">${t("Household")}: <strong>${esc(hh?.code || "—")}</strong></p></div><button class="btn danger" data-act="signOut">${t("Sign out")}</button></div></div>`;
+      : `<div class="panel"><div class="row between"><div><h2>${esc(hh?.name || "Household")}</h2><p class="muted">${t("Household")}: <strong>${esc(hh?.code || "—")}</strong> ${hh?.code ? `<button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}" style="margin-left:.4rem">${t("Copy code")}</button>` : ""}</p></div><button class="btn danger" data-act="signOut">${t("Sign out")}</button></div></div>`;
     return `<h1>${t("Family")}</h1><p class="subhead">Manage household members, storage room conditions, activity log, and shared backups.</p>${acctHtml}<div class="panel"><h2>${t("Who is using MediShelf?")}</h2><div class="row" style="margin-top:.6rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === me().id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><strong>${esc(m.name)}</strong><span class="muted">${t(m.role === "edit" ? "Can update" : "View only")}</span></button>`).join("")}</div>
         <form id="addMember" class="row" style="margin-top:.8rem"><input name="name" placeholder="Name" aria-label="Name" required maxlength="30" ${lock()}><select name="role" aria-label="Access" ${lock()}><option value="edit">${t("Can update")}</option><option value="view">${t("View only")}</option></select><button class="btn" ${lock()}>${t("Add person")}</button></form>
         <p class="muted">Family members can also create an account on this device using the Household Code above, or you can share a snapshot link below.</p></div><div class="cols">
@@ -559,21 +559,27 @@ const TABS = [["cabinet","Cabinet"],["info","Medicine info"],["alerts","Tidy up"
 const current = () => { const h = location.hash.split("=")[0].slice(1); return views[h] ? h : "cabinet"; };
 
 function authMarkup() {
-  const isLogin = authMode === "login";
+  const titleKey = authMode === "signup" ? "Create account" : authMode === "code" ? "Family code" : "Sign in";
   return `<div class="row between" style="margin-bottom:.65rem">
-      <h2 style="margin:0">${t(isLogin ? "Sign in" : "Create account")}</h2>
+      <h2 style="margin:0">${t(titleKey)}</h2>
       <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
     </div>
     ${pendingShare ? `<div class="banner info">Sign in or use the Demo User below to import the shared household link.</div>` : ""}
     <div class="auth-tabs" role="tablist">
-      <button type="button" class="btn quiet" data-auth-tab="login" aria-pressed="${isLogin}">${t("Sign in")}</button>
-      <button type="button" class="btn quiet" data-auth-tab="signup" aria-pressed="${!isLogin}">${t("Create account")}</button>
+      <button type="button" class="btn quiet sm" data-auth-tab="login" aria-pressed="${authMode === "login"}">${t("Sign in")}</button>
+      <button type="button" class="btn quiet sm" data-auth-tab="code" aria-pressed="${authMode === "code"}">${t("Family code")}</button>
+      <button type="button" class="btn quiet sm" data-auth-tab="signup" aria-pressed="${authMode === "signup"}">${t("Create account")}</button>
     </div>
-    ${isLogin ? `<form id="loginForm" class="auth-form">
+    ${authMode === "login" ? `<form id="loginForm" class="auth-form">
       <label class="full">${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
       <label class="full">${t("Password")}<input name="password" type="password" required minlength="4" maxlength="60" autocomplete="current-password"></label>
       <p class="auth-err" role="alert">${esc(authErr)}</p>
       <button class="btn full">${t("Sign in")}</button>
+    </form>` : authMode === "code" ? `<form id="codeLoginForm" class="auth-form">
+      <label class="full">${t("Family code")}<input name="code" required maxlength="10" placeholder="e.g. AZSH57" style="text-transform:uppercase;letter-spacing:.12em;font-weight:700"></label>
+      <label class="full">${t("Your name (optional)")}<input name="memberName" maxlength="40" placeholder="e.g. Dadaji or Meera"></label>
+      <p class="auth-err" role="alert">${esc(authErr)}</p>
+      <button class="btn full">${t("Sign in with family code")}</button>
     </form>` : `<form id="signupForm" class="auth-form">
       <label>${t("Your name")}<input name="fullName" required maxlength="40" autocomplete="name"></label>
       <label>${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
@@ -737,13 +743,19 @@ function initReveal() {
   nodes.forEach(n => io.observe(n));
 }
 
+function syncLangMenus() {
+  const labels = { en: "EN", hi: "हिन्दी", mr: "मराठी" };
+  $$(".lang-btn").forEach(btn => { btn.textContent = labels[lang] || "EN"; });
+  $$(".lang-pop button").forEach(b => b.setAttribute("aria-current", b.dataset.setLang === lang ? "true" : "false"));
+}
+
 function render() {
   document.documentElement.lang = lang;
   document.documentElement.style.setProperty("--scale", easy === "on" && +size < 1.15 ? "1.15" : size);
   document.body.classList.toggle("easy", easy === "on");
   $$("[data-t]").forEach(el => el.textContent = t(el.dataset.t));
   $$("[data-size]").forEach(b => b.setAttribute("aria-pressed", b.dataset.size === size));
-  $("#lang").value = lang;
+  syncLangMenus();
   $("#easy").textContent = t("Easy mode");
   $("#easy").setAttribute("aria-pressed", easy === "on");
   $("#sound").textContent = t(sound === "on" ? "Sound on" : "Sound off");
@@ -759,11 +771,12 @@ function render() {
     $("#who").innerHTML = "";
     $("#tabs").innerHTML = "";
     $("#view").className = "";
-    $("#landLang").value = lang;
     $("#view").innerHTML = landingView();
     initReveal();
-    if (dlg.open && ($("#loginForm", dlg) || $("#signupForm", dlg))) openDialog(authMarkup());
-    else if (pendingShare && !dlg.open) openAuthModal("login");
+    if ($("#loginForm", dlg) || $("#codeLoginForm", dlg) || $("#signupForm", dlg)) {
+      if (dlg.open) openDialog(authMarkup());
+    }
+    if (pendingShare && !dlg.open) openAuthModal("login");
     return;
   }
   $("#scrollBar").style.width = "0%";
@@ -1234,6 +1247,7 @@ const actions = {
     commit(`removed empty place ${loc}`, () => { state.locations = state.locations.filter(l => l !== loc); delete state.placeKinds[loc]; }, `${loc} removed`);
   },
   copylist: () => copy(buildShoppingText(), "Shopping list copied"),
+  copyCode: (id, b) => copy(b?.dataset.code || "", "Family code copied"),
   sharelist: () => shareText(buildShoppingText()),
   here: () => answerCard("here"), missing: () => answerCard("missing"), skip: () => answerCard("skip"),
   back() {
@@ -1330,8 +1344,29 @@ document.addEventListener("keydown", e => {
 
 /* ---------- events ---------- */
 document.addEventListener("click", e => {
-  const b = e.target.closest("button"); if (!b || ignoreClick) return;
+  const b = e.target.closest("button");
+  if (!e.target.closest(".lang-dd")) {
+    $$(".lang-pop").forEach(p => p.hidden = true);
+    $$("[data-lang-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
+  }
+  if (!b || ignoreClick) return;
   const d = b.dataset;
+  if ("langToggle" in d) {
+    const dd = b.closest(".lang-dd"), pop = $(".lang-pop", dd);
+    const open = pop.hidden;
+    $$(".lang-pop").forEach(p => p.hidden = true);
+    $$("[data-lang-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
+    pop.hidden = !open;
+    b.setAttribute("aria-expanded", String(open));
+    return;
+  }
+  if (d.setLang) {
+    lang = d.setLang;
+    pref("lang", lang);
+    $$(".lang-pop").forEach(p => p.hidden = true);
+    $$("[data-lang-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
+    return render();
+  }
   if (d.authTab) { authMode = d.authTab; authErr = ""; return dlg.open ? openDialog(authMarkup()) : render(); }
   if (b.id === "signOut") return actions.signOut();
   if (b.id === "easy") { easy = easy === "on" ? "off" : "on"; pref("easy", easy); return render(); }
@@ -1395,7 +1430,6 @@ document.addEventListener("input", e => {
   }
 });
 document.addEventListener("change", e => {
-  if (e.target.id === "lang" || e.target.id === "landLang") { lang = e.target.value; pref("lang", lang); return render(); }
   if (!session || !state) return;
   if (e.target.id === "who") { state.me = +e.target.value; run = null; save(); render(); }
   if (e.target.dataset.kind) {
@@ -1409,6 +1443,36 @@ document.addEventListener("change", e => {
 document.addEventListener("submit", async e => {
   e.preventDefault();
   const f = e.target, d = new FormData(f);
+  if (f.id === "codeLoginForm") {
+    const code = (d.get("code") || "").trim().toUpperCase();
+    const memberName = (d.get("memberName") || "").trim();
+    const auth = readAuth();
+    const entry = Object.entries(auth.households).find(([, h]) => h.code === code);
+    if (!entry) { authErr = "Family code not found on this browser."; return render(); }
+    const [hhId, hh] = entry;
+    const sess = { type: "user", userId: "code_" + hhId, hhId };
+    const loaded = loadHousehold(sess);
+    if (!loaded) { authErr = "Household data could not be loaded."; return render(); }
+    if (memberName) {
+      const existing = loaded.members.find(m => m.name.toLowerCase() === memberName.toLowerCase());
+      if (existing) loaded.me = existing.id;
+      else {
+        const nextId = Math.max(0, ...loaded.members.map(m => m.id)) + 1;
+        loaded.members.push({ id: nextId, name: memberName, role: "edit" });
+        loaded.me = nextId;
+      }
+    }
+    authErr = "";
+    if (dlg.open) dlg.close();
+    setSession(sess);
+    state = loaded;
+    save();
+    place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
+    render();
+    toast(`Signed in to ${hh.name}`);
+    if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
+    return;
+  }
   if (f.id === "loginForm") {
     const username = (d.get("username") || "").trim().toLowerCase();
     const password = String(d.get("password") || "");
