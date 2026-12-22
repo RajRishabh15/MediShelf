@@ -560,19 +560,25 @@ const views = {
     const dupList = duplicates();
 
     const rows = [
-      ...gone.map(m => ({ m, kind: "bad", issue: t("Expired") + " — " + fmtExp(m), action: `<button class="btn danger sm" data-act="dispose" data-id="${m.id}" ${lock()}>${t("Set aside for disposal")}</button>` })),
-      ...soon.map(m => ({ m, kind: "warn", issue: t("Expires soon") + " — " + fmtExp(m), action: `<button class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` })),
-      ...stor.map(([m, msg]) => ({ m, kind: "warn", issue: msg, action: `${dryPlace && m.location !== dryPlace && placeKind(m.location) === "humid" ? `<button class="btn quiet sm" data-act="quickDry" data-id="${m.id}" ${lock()}>${t("Move to")} ${esc(dryPlace)}</button> ` : ""}<button class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` }))
+      ...gone.map(m => {
+        const op = openStatus(m);
+        return { m, kind: "bad", tag: t(op?.expiredByOpen ? "Opened expired" : "Expired"), note: op?.expiredByOpen ? `Opened ${op.daysAgo}d ago` : `${t("Exp")}: ${fmtExp(m)}`, action: `<button class="btn danger sm" data-act="dispose" data-id="${m.id}" ${lock()}>${t("Set aside for disposal")}</button>` };
+      }),
+      ...soon.map(m => {
+        const op = openStatus(m);
+        return { m, kind: "warn", tag: t(op?.soonByOpen ? "Opened soon" : "Expires soon"), note: op?.soonByOpen ? `Opened ${op.daysAgo}d (${op.left}d left)` : `${t("Exp")}: ${fmtExp(m)}`, action: `<button class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` };
+      }),
+      ...stor.map(([m, msg]) => ({ m, kind: "warn", tag: t("Storage check"), note: msg, action: `${dryPlace && m.location !== dryPlace && placeKind(m.location) === "humid" ? `<button class="btn quiet sm" data-act="quickDry" data-id="${m.id}" ${lock()}>${t("Move to")} ${esc(dryPlace)}</button> ` : ""}<button class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` }))
     ];
 
     const tableHtml = rows.length
       ? `<div class="panel" style="padding:0;overflow:hidden"><div class="table-wrap"><table class="alerts-table">
           <thead><tr><th>Medicine</th><th>Room</th><th>Issue</th><th>Action</th></tr></thead>
           <tbody>${rows.map(r => `<tr data-row="${r.m.id}">
-            <td><span class="mini">${packArt(r.m)}<span><strong>${esc(r.m.name)}</strong><br><small class="muted">${r.m.qty} ${esc(r.m.unit)}</small></span></span></td>
+            <td><span class="mini">${packArt(r.m)}<span><strong>${esc(r.m.name)}</strong><small class="muted">${r.m.qty} ${esc(r.m.unit)}</small></span></span></td>
             <td>${esc(r.m.location)}</td>
-            <td><span class="tag ${r.kind}">${esc(r.issue)}</span></td>
-            <td><span class="row">${r.action}</span></td>
+            <td><span class="tag ${r.kind}">${esc(r.tag)}</span><p class="issue-note">${esc(r.note)}</p></td>
+            <td><span class="table-actions">${r.action}</span></td>
           </tr>`).join("")}</tbody>
         </table></div></div>`
       : `<div class="panel"><span class="stamp">${t("All clear")}</span><p style="margin-top:.65rem">${t("Nothing is expired or close to expiry.")}</p></div>`;
