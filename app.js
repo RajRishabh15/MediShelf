@@ -613,17 +613,17 @@ function landingView() {
         <p class="land-lead">Families store medicines across kitchen shelves, bedroom drawers, fridges, and travel pouches. When an elderly parent or caregiver needs a pack quickly, nobody remembers where it is or whether it expired months ago.</p>
         <div class="land-cards-3">
           <article class="land-card">
-            <div class="land-icon" aria-hidden="true">⌕</div>
+            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg></div>
             <h3>Stop Guessing Where It Is</h3>
             <p>Search by brand name, active salt, storage room, or family member to jump straight to the exact shelf or drawer.</p>
           </article>
           <article class="land-card">
-            <div class="land-icon" aria-hidden="true">◷</div>
+            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
             <h3>No More Expired Surprises</h3>
             <p>Track both printed box expiry dates and 28-day opened-bottle countdowns for eye drops, syrups, and tubes.</p>
           </article>
           <article class="land-card">
-            <div class="land-icon" aria-hidden="true">⚠</div>
+            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3L2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/></svg></div>
             <h3>Prevent Storage &amp; Salt Mistakes</h3>
             <p>Flag heat or steam risks in kitchens and bathrooms, and catch duplicate active salts before someone double-doses.</p>
           </article>
@@ -639,22 +639,22 @@ function landingView() {
         <p class="land-lead">Built around real Indian households, periodic shelf checks, and verified public references — with zero symptom-based recommendations.</p>
         <div class="land-pillars">
           <div class="land-pillar">
-            <div class="land-icon" aria-hidden="true">▦</div>
+            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 12h18M12 3v18"/></svg></div>
             <h3>Visual Room Cabinet</h3>
             <p>See blister strips, syrups, sachets, and tubes by room, pop tablets as used, or drag packs between places.</p>
           </div>
           <div class="land-pillar">
-            <div class="land-icon" aria-hidden="true">✓</div>
+            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z"/><path d="M9 12l2 2 4-4"/></svg></div>
             <h3>Verified Info Only</h3>
             <p>Read sourced uses, warnings, and storage guides from MedlinePlus &amp; MSF — never prescribes or suggests doses.</p>
           </div>
           <div class="land-pillar">
-            <div class="land-icon" aria-hidden="true">अ</div>
+            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13 13 0 010 18M12 3a13 13 0 000 18"/></svg></div>
             <h3>Elderly-First &amp; Multilingual</h3>
             <p>A+ / A++ scaling, simplified Easy Mode, Read Aloud speech, and full English, हिन्दी &amp; मराठी support.</p>
           </div>
           <div class="land-pillar">
-            <div class="land-icon" aria-hidden="true">⇄</div>
+            <div class="land-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0112 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14a5 5 0 015 5"/></svg></div>
             <h3>Family Coordination</h3>
             <p>Filter by family member, print doctor-visit lists, run swipeable shelf checks, and share restock lists on WhatsApp.</p>
           </div>
@@ -825,10 +825,10 @@ function showMed(id, back = false, flipped = false) {
       <p class="muted">${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}, ${esc(rt.name)}</a>. Revised ${esc(rt.revised)}. Summary not yet reviewed by a pharmacist.</p>`
     : `<p>There is no checked information for this medicine yet. Read the leaflet in the pack or ask a pharmacist.</p>`;
 
-  openDialog(`<h1>${esc(m.name)} <span class="muted">${esc(m.strength)}</span></h1>${tags(m)}
-    <div class="row" style="margin-top:.7rem"><button class="btn" data-act="flip" data-id="${id}" data-back="${back ? 1 : ""}">${t(back ? "Back to the pack" : "Uses and warnings")}</button><button class="btn quiet" data-act="read" data-id="${id}">${t("Read aloud")}</button></div>
+  openDialog(`<div class="row between" style="margin-bottom:.35rem"><h1>${esc(m.name)} <span class="muted">${esc(m.strength)}</span></h1><button class="btn quiet sm" data-act="close">${t("Close")}</button></div>${tags(m)}
+    <div class="row" style="margin-top:.75rem"><button class="btn" data-act="flip" data-id="${id}" data-back="${back ? 1 : ""}">${t(back ? "Back to the pack" : "Uses and warnings")}</button><button class="btn quiet" data-act="read" data-id="${id}">${t("Read aloud")}</button></div>
     <div class="${flipped ? "flip" : ""}">${back ? about : front}</div>
-    <div class="row between" style="margin-top:1.2rem"><span class="row"><button class="btn quiet" data-act="edit" data-id="${id}" ${lock()}>${t("Edit")}</button><button class="btn danger" data-act="del" data-id="${id}" ${lock()}>${t("Delete")}</button></span><button class="btn quiet" data-act="close">${t("Close")}</button></div>`);
+    <div class="row between" style="margin-top:1.25rem;padding-top:.85rem;border-top:1px solid var(--line)"><span class="row"><button class="btn quiet sm" data-act="edit" data-id="${id}" ${lock()}>${t("Edit")}</button><button class="btn danger sm" data-act="del" data-id="${id}" ${lock()}>${t("Delete")}</button></span><button class="btn quiet sm" data-act="close">${t("Close")}</button></div>`);
   if (dlg.contains(document.activeElement) === false) $('[data-act="close"]', dlg)?.focus();
 }
 
@@ -899,7 +899,7 @@ function showForm(id, prefillRef = "") {
   const opt = (list, sel) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === sel ? "selected" : ""}>${esc(l)}</option>`).join("");
   const datalist = `<datalist id="presetList">${PRESETS.map(p => `<option value="${esc(p.name)}">${esc(REFERENCES[p.ref]?.name || "")}</option>`).join("")}</datalist>`;
 
-  openDialog(`<h1>${id ? t("Edit") : t("Add medicine")}</h1>
+  openDialog(`<div class="row between" style="margin-bottom:.75rem"><h1 style="margin:0">${id ? t("Edit") : t("Add medicine")}</h1><button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button></div>
     <form id="medForm" class="form" data-id="${id || ""}">
     ${!id ? `<div class="full chips" aria-label="Quick presets"><span class="muted" style="width:100%;font-size:.88rem">${t("Quick fill common packs:")}</span>${PRESETS.slice(0, 6).map(p => `<button type="button" class="btn quiet sm" data-preset="${esc(p.name)}">${esc(p.name)}</button>`).join("")}</div>` : ""}
     <label class="full">${t("Name on the pack")}<input name="name" list="presetList" required maxlength="60" value="${esc(m.name)}" autocomplete="off"></label>
