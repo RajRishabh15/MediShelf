@@ -9,7 +9,7 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 
 /* ---------- state & auth ---------- */
 let state = null, session = null, authMode = "login", authErr = "", pendingShare = "";
-let lang = "en", size = "1", sound = "on", easy = "off", query = "", infoQuery = "", infoSel = "paracetamol", personFilter = "all", run = null;
+let lang = "en", size = "1", sound = "on", easy = "off", query = "", infoQuery = "", infoSel = "paracetamol", personFilter = "all", cabView = "cards", run = null;
 let place = 0, swing = true, openId = null, bought = new Set(), showSeniorTools = false, speakingBtn = null;
 let landCat = "All", landQuery = "", landStoryIdx = 0;
 const landStories = [
@@ -134,7 +134,7 @@ const HI = {
   "Easy mode":"सरल मोड", "Sound on":"आवाज़ चालू", "Sound off":"आवाज़ बंद",
   "Verified salts":"सत्यापित साल्ट", "Display & accessibility":"प्रदर्शन और पहुँच", "Account & backup":"खाता और बैकअप", "Backup & household data":"बैकअप और परिवार डेटा", "Quick guide":"त्वरित मार्गदर्शन", "Text size":"अक्षर आकार", "Language":"भाषा", "Sound":"आवाज़",
   "Where is it?":"दवा कहाँ रखी है?", "Search by medicine name or salt":"दवा, साल्ट या व्यक्ति का नाम लिखें",
-  "Add medicine":"दवा जोड़ें", "All places":"सभी जगह", "All family":"पूरा परिवार", "Doctor-visit sheet":"डॉक्टर विज़िट सूची",
+  "Add medicine":"दवा जोड़ें", "All places":"सभी जगह", "All family":"पूरा परिवार", "Cards":"कार्ड", "List":"सूची", "need attention":"पर ध्यान दें", "All packs OK":"सभी दवाएँ ठीक हैं",
   "Expired":"एक्सपायर", "Expires soon":"जल्द एक्सपायर", "Opened expired":"खुलने के बाद समय समाप्त", "Opened soon":"जल्द उपयोग करें",
   "Running low":"कम बची है", "Out of stock":"खत्म", "Prescription":"पर्ची वाली दवा", "In date":"ठीक है", "Storage check":"रखने की जाँच",
   "Exp":"एक्सपायरी", "Stored in":"यहाँ रखी है", "Read aloud":"पढ़कर सुनाएँ", "Stop reading":"पढ़ना रोकें",
@@ -196,7 +196,7 @@ const MR = {
   "Easy mode":"सोपा मोड", "Sound on":"आवाज चालू", "Sound off":"आवाज बंद",
   "Verified salts":"पडताळलेले घटक", "Display & accessibility":"प्रदर्शन आणि सुलभता", "Account & backup":"खाते आणि बॅकअप", "Backup & household data":"बॅकअप आणि कुटुंब डेटा", "Quick guide":"थोडक्यात माहिती", "Text size":"अक्षर आकार", "Language":"भाषा", "Sound":"आवाज",
   "Where is it?":"औषध कुठे ठेवले आहे?", "Search by medicine name or salt":"औषध, घटक किंवा व्यक्तीचे नाव लिहा",
-  "Add medicine":"औषध जोडा", "All places":"सर्व जागा", "All family":"संपूर्ण कुटुंब", "Doctor-visit sheet":"डॉक्टर भेट यादी",
+  "Add medicine":"औषध जोडा", "All places":"सर्व जागा", "All family":"संपूर्ण कुटुंब", "Cards":"कार्ड्स", "List":"यादी", "need attention":"तपासावे लागतील", "All packs OK":"सर्व औषधे ठीक आहेत",
   "Expired":"मुदत संपली", "Expires soon":"लवकरच मुदत संपेल", "Opened expired":"उघडल्यानंतर मुदत संपली", "Opened soon":"लवकर वापरा",
   "Running low":"कमी उरले आहे", "Out of stock":"संपले", "Prescription":"प्रिस्क्रिप्शन औषध", "In date":"ठीक आहे", "Storage check":"साठवण तपासणी",
   "Exp":"मुदत", "Stored in":"येथे ठेवले आहे", "Read aloud":"वाचून दाखवा", "Stop reading":"वाचणे थांबवा",
@@ -335,6 +335,16 @@ const matches = m => {
   return [m.name, m.location, m.forWhom, r?.name, rt?.name, m.notes].join(" ").toLowerCase().includes(q());
 };
 
+function priorityTag(m) {
+  const op = openStatus(m);
+  if (isBoxExpired(m)) return `<span class="tag bad">${t("Expired")}</span>`;
+  if (op?.expiredByOpen) return `<span class="tag bad">${t("Opened expired")}</span>`;
+  if (isSoon(m)) return `<span class="tag warn">${op?.soonByOpen ? `${t("Opened soon")} (${op.left}d)` : t("Expires soon")}</span>`;
+  if (m.qty <= 0) return `<span class="tag bad">${t("Out of stock")}</span>`;
+  if (storageIssue(m)) return `<span class="tag warn">${t("Storage check")}</span>`;
+  if (isLow(m)) return `<span class="tag warn">${t("Running low")}</span>`;
+  return "";
+}
 function tags(m) {
   let h = "";
   const op = openStatus(m);
@@ -404,18 +414,34 @@ function setField(form, name, val) {
 function item(m) {
   const hasFilter = q() || personFilter !== "all";
   const found = hasFilter ? (matches(m) ? "found" : "dim") : "";
-  const op = openStatus(m);
+  const canTake = !isExpired(m) && m.qty > 0 && canEdit();
+  const pTag = priorityTag(m);
   const sub = easy === "on"
     ? `${m.qty} ${esc(m.unit)}`
-    : `${m.qty} ${esc(m.unit)} &bull; ${t("Exp")} ${fmtExp(m)}${op ? ` &bull; ${op.daysAgo}d` : ""}`;
-  return `<div class="slot"><button class="item pack-card ${m.rx ? "rx" : ""} ${isExpired(m) ? "expired" : ""} ${found}" data-open="${m.id}" data-drag="${m.id}">
-    <span class="pack-thumb">${tags(m)}${packArt(m)}</span>
-    <span class="pack-body">
-      <span class="pack-top-meta"><small class="pack-room">${esc(m.forWhom && m.forWhom !== "Everyone" ? m.forWhom : m.form)}</small>${m.rx ? `<span class="rx-stamp">Schedule H &bull; Rx</span>` : ""}</span>
-      <strong>${esc(m.name)}</strong>
-      <span class="pack-meta">${sub}</span>
-    </span>
-  </button></div>`;
+    : `${m.qty} ${esc(m.unit)} &bull; ${fmtExp(m)}`;
+  return `<div class="slot">
+    <div class="item pack-card ${m.rx ? "rx" : ""} ${isExpired(m) ? "expired" : ""} ${found}" data-drag="${m.id}">
+      <button type="button" class="pack-open-btn" data-open="${m.id}">
+        <span class="pack-thumb">${pTag}${m.rx ? `<span class="rx-stamp">Rx</span>` : ""}${packArt(m)}</span>
+        <span class="pack-body">
+          <strong>${esc(m.name)}</strong>
+          <span class="pack-meta">${sub}</span>
+        </span>
+      </button>
+      ${canTake ? `<button type="button" class="quick-use-btn" data-quick-use="${m.id}" title="${t("Used 1")}" aria-label="Take 1 of ${esc(m.name)}">&minus;1</button>` : ""}
+    </div>
+  </div>`;
+}
+function listRow(m) {
+  const hasFilter = q() || personFilter !== "all";
+  const found = hasFilter ? (matches(m) ? "found" : "dim") : "";
+  const canTake = !isExpired(m) && m.qty > 0 && canEdit();
+  const pTag = priorityTag(m) || `<span class="tag ok">${t("In date")}</span>`;
+  return `<tr class="${found}" data-drag="${m.id}">
+    <td><button type="button" class="list-pack-btn" data-open="${m.id}"><span class="mini">${packArt(m)}<span><strong>${esc(m.name)}${m.rx ? ` <span class="rx-stamp">Rx</span>` : ""}</strong><small class="muted">${esc(m.location)} &bull; ${fmtExp(m)}</small></span></span></button></td>
+    <td>${pTag}</td>
+    <td><span class="row" style="justify-content:flex-end;gap:.45rem"><strong>${m.qty} ${esc(m.unit)}</strong>${canTake ? `<button type="button" class="btn quiet sm" data-quick-use="${m.id}" title="${t("Used 1")}">&minus;1</button>` : ""}</span></td>
+  </tr>`;
 }
 function placeRow() {
   const hasFilter = q() || personFilter !== "all";
@@ -423,18 +449,28 @@ function placeRow() {
     const list = state.meds.filter(m => m.location === loc);
     const bad = list.filter(m => isExpired(m) || isSoon(m) || isLow(m) || !!storageIssue(m)).length;
     const cls = hasFilter ? (list.some(matches) ? "hit" : "dim") : "";
-    return `<button class="place place-pill ${cls}" data-place="${i}" aria-pressed="${place === i}">${placeArt(loc)}<span><strong>${esc(loc)}</strong><small class="muted">${list.length} &bull; ${t(kindLabels[placeKind(loc)])}</small></span>${bad ? `<span class="dot" title="${bad} need attention">${bad}</span>` : ""}</button>`;
-  }).join("") + `<button class="place place-pill" data-place="all" aria-pressed="${place === "all"}">${placeArt("shelves")}<span><strong>${t("All places")}</strong><small class="muted">${state.meds.length} ${t(state.meds.length === 1 ? "item" : "items")}</small></span></button>`;
+    return `<button type="button" class="room-tab ${cls}" data-place="${i}" aria-pressed="${place === i}">${placeArt(loc)}<span>${esc(loc)}</span><small class="room-cnt">${list.length}</small>${bad ? `<span class="dot" title="${bad} need attention">${bad}</span>` : ""}</button>`;
+  }).join("") + `<button type="button" class="room-tab" data-place="all" aria-pressed="${place === "all"}">${placeArt("shelves")}<span>${t("All places")}</span><small class="room-cnt">${state.meds.length}</small></button>` + (canEdit() ? `<button type="button" class="room-tab add-room" data-act="addPlaceDlg">+ ${t("Add place")}</button>` : "");
 }
 function cabinet(loc) {
   const list = state.meds.filter(m => m.location === loc && (easy !== "on" || matchesPerson(m)));
   const last = state.checks[loc];
-  return `<section class="cabinet"><div class="cab-head"><div><h2>${esc(loc)}</h2><span class="tag info">${t(kindLabels[placeKind(loc)])}</span></div><span class="muted">${last ? `${t("Checked")} ${fmtDay(last.at)} — ${esc(last.who)}` : t("Not checked yet")}</span></div>
-    <div class="inside">${list.length ? `<div class="items">${list.map(item).join("")}</div>` : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`}</div>
-    </section>`;
+  const metaHeader = place === "all"
+    ? `<div class="cab-head"><div><h2>${esc(loc)}</h2><span class="tag info">${t(kindLabels[placeKind(loc)])}</span></div><span class="muted">${last ? `${t("Checked")} ${fmtDay(last.at)}` : t("Not checked yet")}</span></div>`
+    : `<div class="cab-subhead"><span class="tag info">${t(kindLabels[placeKind(loc)])}</span><span class="muted">${last ? `${t("Checked")} ${fmtDay(last.at)} — ${esc(last.who)}` : t("Not checked yet")}</span></div>`;
+  const body = list.length
+    ? (cabView === "list"
+      ? `<div class="table-wrap"><table class="alerts-table cab-table"><tbody>${list.map(listRow).join("")}</tbody></table></div>`
+      : `<div class="items">${list.map(item).join("")}</div>`)
+    : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`;
+  return `<section class="cabinet">${metaHeader}<div class="inside">${body}</div></section>`;
 }
 function stage() {
   const all = places();
+  if (place === "all" && cabView === "list") {
+    const allList = state.meds.filter(m => easy !== "on" || matchesPerson(m));
+    return `<section class="cabinet"><div class="inside">${allList.length ? `<div class="table-wrap"><table class="alerts-table cab-table"><tbody>${allList.map(listRow).join("")}</tbody></table></div>` : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`}</div></section>`;
+  }
   return place === "all" ? all.map(cabinet).join("") : cabinet(all[place] ?? all[0] ?? "Cabinet");
 }
 function answer() {
@@ -458,18 +494,7 @@ function searchChanged() {
 /* ---------- views ---------- */
 const views = {
   cabinet() {
-    const total = state.meds.length, ok = state.meds.filter(m => !isExpired(m) && !isLow(m) && !storageIssue(m)).length, pct = total ? Math.round(ok / total * 100) : 0;
-    const ppl = peopleList();
-    const toolbar = `<div class="cab-toolbar">
-      <div class="row"><span class="muted">${t("For")}:</span>
-        <button class="chip" data-person="all" aria-pressed="${personFilter === "all"}">${t("All family")}</button>
-        ${ppl.map(p => `<button class="chip" data-person="${esc(p)}" aria-pressed="${personFilter === p}">${esc(p)}</button>`).join("")}
-      </div>
-      <div class="row">
-        <button class="btn quiet sm" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
-        <button class="btn sm" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
-      </div>
-    </div>`;
+    const total = state.meds.length, iss = issues().length, ppl = peopleList();
     const emptyStarter = !total && canEdit() ? `<div class="empty-start">
       <div><strong>Start your household cabinet in 30 seconds</strong><p class="muted" style="margin:.2rem 0 0">Add a common pack in one tap, or use + Add medicine above.</p></div>
       <div class="row">
@@ -478,15 +503,26 @@ const views = {
         <button class="btn quiet sm" data-quick-add="Cetzine">+ Cetzine</button>
       </div>
     </div>` : "";
-    return `<div class="page-top">
-      <div class="hero"><div class="hero-search"><span class="land-pill-tag">${t("Cabinet")}</span><h1>${t("Where is it?")}</h1>
-        <div class="inner-search-box"><input class="search" id="q" type="search" placeholder="${t("Search by medicine name or salt")}" aria-label="${t("Search by medicine name or salt")}" value="${esc(query)}"></div>
-        <p class="answer" id="answer" role="status">${answer()}</p></div>
-        <a class="ready" href="#alerts"><span class="ring" style="--p:${pct}"><b>${pct}%</b></span><span><strong>${t("Cabinet readiness")}</strong><br><span class="muted">${ok} / ${total} ${t("in date and stocked")}</span></span></a></div>
+    const statusChip = iss
+      ? `<a class="status-link warn" href="#alerts">${iss} ${t("need attention")} &rarr;</a>`
+      : `<a class="status-link ok" href="#alerts">${t("All packs OK")}</a>`;
+    return `<div class="cab-bar">
+        <input class="cab-search" id="q" type="search" placeholder="${t("Search by medicine name or salt")}" aria-label="${t("Search by medicine name or salt")}" value="${esc(query)}">
+        ${statusChip}
+        <button class="btn sm" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
       </div>
+      <p class="answer" id="answer" role="status">${answer()}</p>
       ${emptyStarter}
-      <div class="places" id="places">${placeRow()}</div>
-      ${toolbar}
+      <div class="room-tabs" id="places">${placeRow()}</div>
+      <div class="cab-toolbar">
+        <div class="row"><span class="muted">${t("For")}:</span>
+          <button class="chip" data-person="all" aria-pressed="${personFilter === "all"}">${t("All family")}</button>
+          ${ppl.map(p => `<button class="chip" data-person="${esc(p)}" aria-pressed="${personFilter === p}">${esc(p)}</button>`).join("")}
+        </div>
+        <div class="seg cab-view-seg" role="group" aria-label="View mode">
+          <button type="button" data-cab-view="cards" aria-pressed="${cabView === "cards"}">${t("Cards")}</button><button type="button" data-cab-view="list" aria-pressed="${cabView === "list"}">${t("List")}</button>
+        </div>
+      </div>
       <div id="stage">${stage()}</div>`;
   },
 
@@ -1077,7 +1113,7 @@ function showMed(id, back = false, flipped = false) {
   if (dlg.contains(document.activeElement) === false) $('[data-act="close"]', dlg)?.focus();
 }
 
-function takeOne(id, index) {
+function takeOne(id, index, openModal = true) {
   const m = byId(id);
   if (!m || !canEdit() || isExpired(m) || m.qty <= 0) return;
   commit(`used 1 of ${m.name}`, () => {
@@ -1085,7 +1121,7 @@ function takeOne(id, index) {
     if (cap <= 30) { const e = holes(m, cap); if (index !== undefined) e.add(index); m.holes = [...e]; }
     m.pack = cap; m.qty -= 1;
   }, `Took out 1. ${m.qty - 1} left.`);
-  showMed(id);
+  if (openModal) showMed(id);
 }
 function move(id, loc) {
   const m = byId(id);
@@ -1635,6 +1671,8 @@ document.addEventListener("click", e => {
     if (grid) grid.innerHTML = views.infoCards();
     return;
   }
+  if (d.quickUse) { beep(900, 180); return takeOne(+d.quickUse, undefined, false); }
+  if (d.cabView) { cabView = d.cabView; return render(); }
   if (d.open) { beep(600, 760, .06); return showMed(+d.open); }
   if (d.place) { place = d.place === "all" ? "all" : +d.place; swing = true; beep(180, 320, .2); return render(); }
   if (d.person !== undefined) {
