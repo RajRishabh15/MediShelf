@@ -15,7 +15,7 @@ let landCat = "All", landQuery = "", landStoryIdx = 0;
 const landStories = [
   { name: "Multi-Room Homes", role: "Kitchen, bedroom & fridge tracking", quote: "Instead of opening three cupboards at night, anyone at home can check where strips are kept and whether moisture-sensitive tablets sit near kitchen steam." },
   { name: "Elderly Parents", role: "Easy Mode • EN, हिन्दी & मराठी", quote: "With A++ typography and Read Aloud in Hindi or Marathi, parents never squint at small leaflet print—and can spot when eye drops pass their 28-day limit." },
-  { name: "Family Caregivers", role: "Shared Family Code & Doctor Sheet", quote: "A 6-character Family Code lets relatives share one live inventory, avoid buying duplicate salts at the chemist, and print a Doctor-visit summary before clinic visits." }
+  { name: "Family Caregivers", role: "Shared Family Code & Custom Rooms", quote: "A 6-character Family Code lets relatives share one live inventory, organise custom shelves or drawers, and avoid buying duplicate salts at the chemist." }
 ];
 const landItems = [
   { id: 1, room: "Kitchen cabinet", cat: "Tablets", ref: "paracetamol", name: "Dolo 650", salt: "Paracetamol 650 mg", form: "Tablet", qty: 5, unit: "tablets", rx: false, exp: "Sep 2027", tag: ["warn", "Warm / steam risk"], rule: "Store cool & dry — kitchen steam degrades strips faster.", canPop: true },
@@ -466,7 +466,7 @@ const views = {
         ${ppl.map(p => `<button class="chip" data-person="${esc(p)}" aria-pressed="${personFilter === p}">${esc(p)}</button>`).join("")}
       </div>
       <div class="row">
-        <button class="btn quiet sm" data-act="docSheet">${t("Doctor-visit sheet")}</button>
+        <button class="btn quiet sm" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
         <button class="btn sm" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
       </div>
     </div>`;
@@ -591,14 +591,14 @@ const views = {
       ? `<div class="panel"><h2>${t("Disposal bag")} (${state.disposal.length})</h2><p class="muted">${t("Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.")}</p><ul class="lines">${state.disposal.map(d => `<li><span><strong>${esc(d.name)}</strong> (${esc(d.strength)}) — ${fmtDay(d.at)}</span><button class="btn quiet sm" data-act="confirmDispose" data-id="${d.id}" ${lock()}>${t("Confirm disposed")}</button></li>`).join("")}</ul></div>`
       : "";
 
+    const shoppingHtml = `<div class="panel"><h2>${t("Shopping list")}</h2><p class="muted">${t("Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.")}</p>
+      ${buy.length ? `<ul class="lines">${buy.map(m => `<li class="${bought.has(m.id) ? "done" : ""}"><label class="row"><input type="checkbox" class="tick" data-buy="${m.id}" ${bought.has(m.id) ? "checked" : ""}><span>${esc(m.name)} ${esc(m.strength)}${m.rx ? ` (${t("Prescription")})` : ""}</span></label><button class="btn quiet sm" data-act="edit" data-id="${m.id}" ${lock()}>${t("Restocked")}</button></li>`).join("")}</ul><div class="row" style="margin-top:.8rem"><button class="btn sm" data-act="copylist">${t("Copy list")}</button><button class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : `<p>${t("Nothing to buy.")}</p>`}</div>`;
+
     return `<div class="page-top"><span class="land-pill-tag">${t("Cabinet readiness")}</span><h1>${t("Tidy up")}</h1>
       <p class="subhead" style="margin:0">Review expired strips, opened-bottle deadlines, unsafe storage rooms, duplicate salts, and what to restock.</p></div>
       ${dupHtml}
-      <div class="cols alerts-cols">
-        <div>${tableHtml}${disposalHtml}</div>
-        <div class="panel"><h2>${t("Shopping list")}</h2><p class="muted">${t("Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.")}</p>
-        ${buy.length ? `<ul class="lines">${buy.map(m => `<li class="${bought.has(m.id) ? "done" : ""}"><label class="row"><input type="checkbox" class="tick" data-buy="${m.id}" ${bought.has(m.id) ? "checked" : ""}><span>${esc(m.name)} ${esc(m.strength)}${m.rx ? ` (${t("Prescription")})` : ""}</span></label><button class="btn quiet sm" data-act="edit" data-id="${m.id}" ${lock()}>${t("Restocked")}</button></li>`).join("")}</ul><div class="row" style="margin-top:.8rem"><button class="btn sm" data-act="copylist">${t("Copy list")}</button><button class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : `<p>${t("Nothing to buy.")}</p>`}</div>
-      </div>`;
+      ${tableHtml}
+      ${disposalHtml ? `<div class="cols">${shoppingHtml}${disposalHtml}</div>` : shoppingHtml}`;
   },
 
   check() {
@@ -889,7 +889,7 @@ function landingView() {
           </div>
           <div class="about-pt">
             <span class="pt-icon">${placeArt("Shelf")}</span>
-            <div><strong>Printable Doctor Sheet</strong><small>One-tap active medicine list for clinic visits</small></div>
+            <div><strong>Custom Room Places</strong><small>Add shelves, drawers, or travel kits with storage alerts</small></div>
           </div>
         </div>
       </div>
@@ -1103,27 +1103,23 @@ function dispose(id) {
   beep(420, 120, .22);
 }
 
-/* ---------- Doctor-visit sheet ---------- */
-function showDoctorSheet() {
-  const label = personFilter === "all" ? t("All family") : personFilter;
-  const list = state.meds.filter(m => !isExpired(m) && (personFilter === "all" || matchesPerson(m) || (m.forWhom || "").toLowerCase() === "everyone"));
-  const plain = `MediShelf — ${t("Doctor-visit sheet")} (${label})\nGenerated: ${new Date().toLocaleDateString("en-IN")}\n\n` +
-    (list.length ? list.map(m => `- ${m.name} ${m.strength} (${ref(m)?.name || "salt not listed"}) — ${m.qty} ${m.unit}, exp ${fmtExp(m)}${m.rx ? " [Rx]" : ""}${m.notes ? " | Note: " + m.notes : ""}`).join("\n") : "No active medicines listed.") +
-    "\n\nNote: Verify all strips and doses with your doctor.";
-
-  openDialog(`<div class="doc-sheet">
-    <h1>${t("Doctor-visit sheet")}: ${esc(label)}</h1>
-    <p class="muted">Active household medicines on record (non-expired). Show this to your doctor or pharmacist during visits.</p>
-    ${list.length ? `<table><thead><tr><th>Medicine</th><th>Salt</th><th>Status</th><th>Rx / Notes</th></tr></thead><tbody>
-      ${list.map(m => `<tr><td><strong>${esc(m.name)}</strong><br><small>${esc(m.strength)} • ${m.qty} ${esc(m.unit)}</small></td><td>${esc(ref(m)?.name || "—")}</td><td>${t("Exp")}: ${fmtExp(m)}<br><small>${esc(m.location)}</small></td><td>${m.rx ? `<strong>${t("Prescription")}</strong> ` : ""}${esc(m.notes || "—")}</td></tr>`).join("")}
-    </tbody></table>` : "<p>No active medicines found for this selection.</p>"}
-    <div class="row between no-print" style="margin-top:1rem">
-      <div class="row"><button class="btn" onclick="window.print()">${t("Print")}</button><button class="btn quiet" id="copyDoc">${t("Copy list")}</button><button class="btn quiet" id="waDoc">${t("Share / WhatsApp")}</button></div>
-      <button class="btn quiet" data-act="close">${t("Close")}</button>
+/* ---------- Add storage place dialog ---------- */
+function showAddPlaceModal() {
+  if (!canEdit()) return;
+  openDialog(`<div class="row between" style="margin-bottom:.65rem">
+      <h2>${t("Add place")}</h2>
+      <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
     </div>
-  </div>`);
-  $("#copyDoc").onclick = () => copy(plain, "Summary copied");
-  $("#waDoc").onclick = () => shareText(plain);
+    <p class="muted" style="margin-bottom:.85rem">Add a room, drawer, shelf, or bag where household medicines are kept.</p>
+    <form id="addPlaceModal" class="form">
+      <label class="full">Storage place name<input name="place" placeholder="e.g. Pooja room shelf" required maxlength="40"></label>
+      <label class="full">Room condition${customSelect({ name: "kind", value: "dry", options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]) })}</label>
+      <div class="row between full" style="margin-top:.5rem">
+        <button type="button" class="btn quiet" data-act="close">${t("Cancel")}</button>
+        <button class="btn">${t("Add place")}</button>
+      </div>
+    </form>`);
+  $("input[name=place]", dlg)?.focus();
 }
 
 /* ---------- Add / Edit form with presets, dup check, photo scan ---------- */
@@ -1434,7 +1430,7 @@ const actions = {
     showMed(id);
   },
   toggleSeniorTools() { showSeniorTools = !showSeniorTools; if (openId) showMed(openId); },
-  docSheet: () => showDoctorSheet(),
+  addPlaceDlg: () => showAddPlaceModal(),
   quickDry(id) {
     const dryPlace = state.locations.find(l => placeKind(l) === "dry");
     if (dryPlace) move(id, dryPlace);
@@ -1800,11 +1796,12 @@ document.addEventListener("submit", async e => {
   }
   if (!session || !state || !canEdit()) return;
   if (f.id === "addMember") { const name = d.get("name").trim(); if (!name) return; state.members.push({ id: Date.now(), name, role: d.get("role") }); logIt(`added ${name}`); }
-  if (f.id === "addPlace") {
+  if (f.id === "addPlace" || f.id === "addPlaceModal") {
     const p = d.get("place").trim();
     if (!p || state.locations.includes(p)) return toast("That place is already listed.");
     state.locations.push(p);
     state.placeKinds[p] = d.get("kind") || "dry";
+    if (f.id === "addPlaceModal") { place = places().indexOf(p); dlg.close(); }
     logIt(`added the storage place ${p}`);
   }
   if (f.id === "medForm") {
