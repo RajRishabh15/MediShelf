@@ -1,35 +1,113 @@
 "use strict";
 const KEY = "medishelf.v1";
+const AUTH_KEY = "medishelf.auth.v1";
+const SESSION_KEY = "medishelf.session.v1";
+const HH_PREFIX = "medishelf.hh.";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-/* ---------- state ---------- */
-let state, lang = "en", size = "1", sound = "on", easy = "off", query = "", infoQuery = "", personFilter = "all", run = null;
+/* ---------- state & auth ---------- */
+let state = null, session = null, authMode = "login", authErr = "", pendingShare = "";
+let lang = "en", size = "1", sound = "on", easy = "off", query = "", infoQuery = "", personFilter = "all", run = null;
 let place = 0, swing = true, openId = null, bought = new Set(), showSeniorTools = false, speakingBtn = null;
 const localToday = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
+
+function readAuth() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(AUTH_KEY));
+    if (raw && Array.isArray(raw.users) && raw.households) return raw;
+  } catch (e) {}
+  return { users: [], households: {} };
+}
+function writeAuth(a) {
+  try { localStorage.setItem(AUTH_KEY, JSON.stringify(a)); }
+  catch (e) { toast(t("Could not save. Browser storage is full or blocked.")); }
+}
+async function hashSecret(str) {
+  if (globalThis.crypto?.subtle) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("medishelf:" + str));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return "fnv-" + (h >>> 0).toString(16);
+}
+function emptyHousehold(ownerName) {
+  return {
+    sample: false,
+    locations: ["Kitchen cabinet", "Bedroom drawer", "Fridge door", "Travel pouch"],
+    placeKinds: {
+      "Kitchen cabinet": "humid",
+      "Bedroom drawer": "dry",
+      "Fridge door": "fridge",
+      "Travel pouch": "travel"
+    },
+    members: [{ id: 1, name: ownerName, role: "edit" }],
+    me: 1,
+    meds: [],
+    disposal: [],
+    checks: {},
+    log: []
+  };
+}
+function normalizeState(s) {
+  if (!s || !Array.isArray(s.meds)) return null;
+  if (!Array.isArray(s.disposal)) s.disposal = [];
+  if (!s.placeKinds || typeof s.placeKinds !== "object") s.placeKinds = {};
+  if (!Array.isArray(s.locations) || !s.locations.length) s.locations = ["Kitchen cabinet", "Bedroom drawer", "Fridge door", "Travel pouch"];
+  if (!Array.isArray(s.members) || !s.members.length) s.members = [{ id: 1, name: "Member", role: "edit" }];
+  if (!s.checks) s.checks = {};
+  if (!Array.isArray(s.log)) s.log = [];
+  return s;
+}
+function hhStorageKey(sess = session) {
+  if (!sess) return null;
+  return HH_PREFIX + (sess.type === "demo" ? "demo" : sess.hhId);
+}
+function loadHousehold(sess) {
+  const k = hhStorageKey(sess);
+  if (!k) return null;
+  try {
+    const saved = normalizeState(JSON.parse(localStorage.getItem(k)));
+    if (saved) return saved;
+  } catch (e) {}
+  if (sess.type === "demo") {
+    const d = normalizeState(sampleData());
+    try { localStorage.setItem(k, JSON.stringify(d)); } catch (e) {}
+    return d;
+  }
+  return null;
+}
+function setSession(sess) {
+  session = sess;
+  try {
+    if (sess) localStorage.setItem(SESSION_KEY, JSON.stringify(sess));
+    else localStorage.removeItem(SESSION_KEY);
+  } catch (e) {}
+}
+
 try {
-  state = JSON.parse(localStorage.getItem(KEY));
   lang = localStorage.getItem(KEY + ".lang") || "en";
   size = localStorage.getItem(KEY + ".size") || "1";
   sound = localStorage.getItem(KEY + ".sound") || "on";
   easy = localStorage.getItem(KEY + ".easy") || "off";
+  const savedSess = JSON.parse(localStorage.getItem(SESSION_KEY));
+  if (savedSess && (savedSess.type === "demo" || (savedSess.type === "user" && savedSess.hhId))) {
+    const loaded = loadHousehold(savedSess);
+    if (loaded) { session = savedSess; state = loaded; }
+  }
 } catch (e) { /* storage unavailable */ }
-if (!state || !Array.isArray(state.meds)) state = sampleData();
-if (!Array.isArray(state.disposal)) state.disposal = [];
-if (!state.placeKinds || typeof state.placeKinds !== "object") state.placeKinds = {};
-if (!Array.isArray(state.locations)) state.locations = ["Kitchen cabinet", "Bedroom drawer", "Fridge door", "Travel pouch"];
-if (!Array.isArray(state.members) || !state.members.length) state.members = [{ id: 1, name: "Asha", role: "edit" }];
-if (!state.checks) state.checks = {};
-if (!Array.isArray(state.log)) state.log = [];
 
 const toastEl = $("#toast");
 function save() {
   $("button", toastEl)?.remove();
-  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  const k = hhStorageKey();
+  if (!k || !state) return;
+  try { localStorage.setItem(k, JSON.stringify(state)); }
   catch (e) { toast(t("Could not save. Browser storage is full or blocked.")); }
 }
 function pref(k, v) { try { localStorage.setItem(KEY + "." + k, v); } catch (e) {} }
@@ -58,6 +136,12 @@ const HI = {
   "Cool & dry":"ठंडी व सूखी जगह", "Warm / steam risk":"गर्मी / भाप का जोखिम", "Fridge (2-8°C)":"फ्रिज (2-8°C)", "Travel / heat risk":"यात्रा / गर्मी का जोखिम",
   "MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.":"MediShelf कोई दवा या खुराक नहीं सुझाता। दवा लेने से पहले डॉक्टर या फार्मासिस्ट से पूछें। आपातकाल में 112 पर कॉल करें।",
   "Prototype: data is saved only in this browser.":"प्रोटोटाइप: जानकारी केवल इसी ब्राउज़र में सहेजी जाती है।",
+  "Local prototype: accounts and demo data are saved in this browser.":"स्थानीय प्रोटोटाइप: खाते और डेमो जानकारी इसी ब्राउज़र में सहेजी जाती है।",
+  "Sign in":"साइन इन करें", "Create account":"खाता बनाएँ", "Sign out":"साइन आउट", "Sign in as Demo User":"डेमो उपयोगकर्ता के रूप में प्रवेश करें",
+  "Email or username":"ईमेल या उपयोगकर्ता नाम", "Password":"पासवर्ड", "Your name":"आपका नाम",
+  "Household name (optional)":"परिवार का नाम (वैकल्पिक)", "Join household code (optional)":"मौजूदा परिवार कोड (वैकल्पिक)",
+  "Reset demo data":"डेमो डेटा रीसेट करें", "Local Demo User":"स्थानीय डेमो उपयोगकर्ता", "Household":"परिवार कोड",
+  "Organise medicines across your home":"घर की सभी दवाओं को व्यवस्थित रखें",
   "in date and stocked":"ठीक और स्टॉक में", "item":"दवा", "items":"दवाएँ", "Checked":"जाँचा गया", "Not checked yet":"अभी नहीं जाँचा गया",
   "Everything looks good":"सब ठीक है", "Nothing to buy.":"खरीदने के लिए कुछ नहीं है।", "All clear":"सब साफ़ है",
   "Nothing is expired or close to expiry.":"कोई भी दवा एक्सपायर या एक्सपायरी के करीब नहीं है।",
@@ -110,6 +194,12 @@ const MR = {
   "Cool & dry":"थंड व कोरडी जागा", "Warm / steam risk":"उष्णता / वाफेचा धोका", "Fridge (2-8°C)":"फ्रिज (2-8°C)", "Travel / heat risk":"प्रवास / उष्णतेचा धोका",
   "MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.":"MediShelf कोणतेही औषध किंवा डोस सुचवत नाही. औषध घेण्यापूर्वी डॉक्टर किंवा फार्मासिस्टचा सल्ला घ्या. आपत्कालीन परिस्थितीत 112 वर कॉल करा.",
   "Prototype: data is saved only in this browser.":"प्रोटोटाइप: माहिती फक्त या ब्राउझरमध्ये जतन केली जाते.",
+  "Local prototype: accounts and demo data are saved in this browser.":"स्थानिक प्रोटोटाइप: खाती आणि डेमो माहिती या ब्राउझरमध्ये जतन केली जाते.",
+  "Sign in":"साइन इन करा", "Create account":"नवीन खाते तयार करा", "Sign out":"साइन आउट", "Sign in as Demo User":"डेमो वापरकर्ता म्हणून प्रवेश करा",
+  "Email or username":"ईमेल किंवा वापरकर्ता नाव", "Password":"पासवर्ड", "Your name":"तुमचे नाव",
+  "Household name (optional)":"कुटुंबाचे नाव (ऐच्छिक)", "Join household code (optional)":"कुटुंब कोड (ऐच्छिक)",
+  "Reset demo data":"डेमो डेटा रीसेट करा", "Local Demo User":"स्थानिक डेमो वापरकर्ता", "Household":"कुटुंब",
+  "Organise medicines across your home":"घरातील सर्व औषधे एकाच ठिकाणी व्यवस्थित ठेवा",
   "in date and stocked":"मुदतीत आणि साठ्यात", "item":"औषध", "items":"औषधे", "Checked":"तपासले", "Not checked yet":"अद्याप तपासले नाही",
   "Everything looks good":"सर्व काही ठीक आहे", "Nothing to buy.":"खरेदीसाठी काही नाही.", "All clear":"सर्व व्यवस्थित",
   "Nothing is expired or close to expiry.":"कोणतेही औषध मुदतबाह्य किंवा मुदतीजवळ नाही.",
@@ -420,9 +510,14 @@ const views = {
 
   family() {
     const colour = i => ["#0b6b4f","#8b522c","#2f5d9e","#6a4c93","#a5333b"][i % 5];
-    return `<h1>${t("Family")}</h1><div class="panel"><h2>${t("Who is using MediShelf?")}</h2><div class="row" style="margin-top:.6rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === me().id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><strong>${esc(m.name)}</strong><span class="muted">${t(m.role === "edit" ? "Can update" : "View only")}</span></button>`).join("")}</div>
+    const auth = readAuth();
+    const hh = session?.type === "user" ? auth.households[session.hhId] : null;
+    const acctHtml = session?.type === "demo"
+      ? `<div class="panel"><div class="row between"><div><h2>${t("Local Demo User")}</h2><p class="muted">You are exploring the sample household cabinet.</p></div><div class="row"><button class="btn quiet" data-act="resetDemo">${t("Reset demo data")}</button><button class="btn danger" data-act="signOut">${t("Sign out")}</button></div></div></div>`
+      : `<div class="panel"><div class="row between"><div><h2>${esc(hh?.name || "Household")}</h2><p class="muted">${t("Household")}: <strong>${esc(hh?.code || "—")}</strong></p></div><button class="btn danger" data-act="signOut">${t("Sign out")}</button></div></div>`;
+    return `<h1>${t("Family")}</h1>${acctHtml}<div class="panel"><h2>${t("Who is using MediShelf?")}</h2><div class="row" style="margin-top:.6rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === me().id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><strong>${esc(m.name)}</strong><span class="muted">${t(m.role === "edit" ? "Can update" : "View only")}</span></button>`).join("")}</div>
         <form id="addMember" class="row" style="margin-top:.8rem"><input name="name" placeholder="Name" aria-label="Name" required maxlength="30" ${lock()}><select name="role" aria-label="Access" ${lock()}><option value="edit">${t("Can update")}</option><option value="view">${t("View only")}</option></select><button class="btn" ${lock()}>${t("Add person")}</button></form>
-        <p class="muted">This prototype stores data locally in your browser. Use Share Household Link or Backup below to move the inventory to another family device.</p></div><div class="cols">
+        <p class="muted">Family members can also create an account on this device using the Household Code above, or you can share a snapshot link below.</p></div><div class="cols">
       <div class="panel"><h2>${t("Recent changes")}</h2>${state.log.length ? `<ul class="lines">${state.log.slice(0, 12).map(e => `<li><span><strong>${esc(e.who)}</strong> ${esc(e.text)}</span><span class="muted">${new Date(e.at).toLocaleString(locale(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span></li>`).join("")}</ul>` : "<p>Changes made by anyone will appear here.</p>"}</div>
       <div><div class="panel"><h2>${t("Storage places")}</h2>
         <ul class="lines">${places().map(loc => {
@@ -436,10 +531,47 @@ const views = {
 const TABS = [["cabinet","Cabinet"],["info","Medicine info"],["alerts","Tidy up"],["check","Shelf check"],["family","Family"]];
 const current = () => { const h = location.hash.split("=")[0].slice(1); return views[h] ? h : "cabinet"; };
 
+function authView() {
+  const isLogin = authMode === "login";
+  return `<div class="auth-wrap">
+    <div class="auth-intro">
+      <h1>${t("Organise medicines across your home")}</h1>
+      <p>Track where every medicine is stored, monitor printed and opened-bottle expiry dates, share a verified household cabinet with family, and stay safe without symptom-based guesswork.</p>
+      ${pendingShare ? `<div class="banner info">Sign in or use the Demo User below to import the shared household link.</div>` : ""}
+      <div class="auth-feature"><strong>Household Cabinet &amp; Storage Checks</strong><p class="muted">Find packs across rooms and spot heat, steam, or duplicate-salt risks.</p></div>
+      <div class="auth-feature"><strong>Elderly-Friendly &amp; Multilingual</strong><p class="muted">Large text, Easy mode, Read aloud, and full English, हिन्दी &amp; मराठी support.</p></div>
+      <div class="auth-feature"><strong>Safe Information Only</strong><p class="muted">Verified general facts from MedlinePlus &amp; MSF — never recommends medicines or doses.</p></div>
+    </div>
+    <div class="auth-card">
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="btn quiet" data-auth-tab="login" aria-pressed="${isLogin}">${t("Sign in")}</button>
+        <button type="button" class="btn quiet" data-auth-tab="signup" aria-pressed="${!isLogin}">${t("Create account")}</button>
+      </div>
+      ${isLogin ? `<form id="loginForm" class="auth-form">
+        <label>${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
+        <label>${t("Password")}<input name="password" type="password" required minlength="4" maxlength="60" autocomplete="current-password"></label>
+        <p class="auth-err" role="alert">${esc(authErr)}</p>
+        <button class="btn">${t("Sign in")}</button>
+      </form>` : `<form id="signupForm" class="auth-form">
+        <label>${t("Your name")}<input name="fullName" required maxlength="40" autocomplete="name"></label>
+        <label>${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
+        <label>${t("Password")}<input name="password" type="password" required minlength="4" maxlength="60" autocomplete="new-password"></label>
+        <label>${t("Household name (optional)")}<input name="householdName" maxlength="40" placeholder="e.g. Sharma Home"></label>
+        <label>${t("Join household code (optional)")}<input name="joinCode" maxlength="10" placeholder="6-char code"></label>
+        <p class="auth-err" role="alert">${esc(authErr)}</p>
+        <button class="btn">${t("Create account")}</button>
+      </form>`}
+      <div class="auth-divider">or</div>
+      <div class="demo-box">
+        <strong>${t("Local Demo User")}</strong>
+        <p class="muted" style="margin:0;font-size:.92rem">Explore a pre-filled sample household cabinet (Asha, Ravi &amp; Meera) without creating an account.</p>
+        <button type="button" class="btn quiet" data-act="signInDemo">${t("Sign in as Demo User")}</button>
+      </div>
+    </div>
+  </div>`;
+}
+
 function render() {
-  if (personFilter !== "all" && !peopleList().some(p => p.toLowerCase() === personFilter.toLowerCase())) personFilter = "all";
-  if (place !== "all" && place >= places().length) place = 0;
-  const v = current(), n = issues().length;
   document.documentElement.lang = lang;
   document.documentElement.style.setProperty("--scale", easy === "on" && +size < 1.15 ? "1.15" : size);
   document.body.classList.toggle("easy", easy === "on");
@@ -449,6 +581,18 @@ function render() {
   $("#easy").textContent = t("Easy mode");
   $("#easy").setAttribute("aria-pressed", easy === "on");
   $("#sound").textContent = t(sound === "on" ? "Sound on" : "Sound off");
+  const signedIn = !!(session && state);
+  $("#whoWrap").hidden = !signedIn;
+  $("#signOut").hidden = !signedIn;
+  $("#signOut").textContent = t("Sign out");
+  if (!signedIn) {
+    $("#tabs").innerHTML = "";
+    $("#view").innerHTML = authView();
+    return;
+  }
+  if (personFilter !== "all" && !peopleList().some(p => p.toLowerCase() === personFilter.toLowerCase())) personFilter = "all";
+  if (place !== "all" && place >= places().length) place = 0;
+  const v = current(), n = issues().length;
   $("#who").innerHTML = state.members.map(m => `<option value="${m.id}" ${m.id === me().id ? "selected" : ""}>${esc(m.name)}${m.role === "view" ? ` (${t("View only")})` : ""}</option>`).join("");
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ""}>${t(l)}${k === "alerts" && n ? `<span class="count">${n}</span>` : ""}</a>`).join("");
   $("#view").innerHTML = views[v]();
@@ -815,16 +959,19 @@ function decodeShare(b64) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-function checkIncomingShare() {
-  const h = location.hash;
+function checkIncomingShare(hashOverride = "") {
+  const h = hashOverride || location.hash;
   if (!h.startsWith("#share=")) return;
+  if (!session || !state) {
+    pendingShare = h;
+    if (history.replaceState) history.replaceState(null, "", "#cabinet");
+    return;
+  }
   try {
     const d = decodeShare(decodeURIComponent(h.slice(7)));
     if (!validateState(d)) throw new Error("invalid");
     confirmBox("Import shared household?", `Replace current cabinet with ${d.meds.length} shared medicines from ${d.members.map(m => esc(m.name)).join(", ")}?`, "Import", () => {
-      state = d;
-      if (!Array.isArray(state.disposal)) state.disposal = [];
-      if (!state.placeKinds) state.placeKinds = {};
+      state = normalizeState(d);
       location.hash = "#cabinet";
       save(); render(); toast("Shared cabinet loaded");
     });
@@ -837,6 +984,33 @@ function checkIncomingShare() {
 
 /* ---------- actions ---------- */
 const actions = {
+  signInDemo() {
+    authErr = "";
+    const sess = { type: "demo" };
+    const loaded = loadHousehold(sess);
+    setSession(sess);
+    state = loaded;
+    place = 0; personFilter = "all"; run = null; bought.clear();
+    swing = true;
+    render();
+    toast("Signed in as Local Demo User");
+    if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
+  },
+  resetDemo() {
+    if (session?.type !== "demo") return;
+    confirmBox("Reset demo cabinet?", "Restores the original sample medicines and locations.", "Reset", () => {
+      state = normalizeState(sampleData());
+      place = 0; personFilter = "all"; run = null; bought.clear();
+      save(); render(); toast("Demo data reset");
+    });
+  },
+  signOut() {
+    window.speechSynthesis?.cancel(); speakingBtn = null;
+    if (dlg.open) dlg.close();
+    setSession(null);
+    state = null; run = null; query = ""; infoQuery = ""; personFilter = "all"; place = 0; bought.clear(); authErr = "";
+    render();
+  },
   add: () => canEdit() && showForm(),
   addRef: (id, b) => canEdit() && showForm(null, b.dataset.ref),
   edit: id => showForm(id),
@@ -926,6 +1100,7 @@ function endDrag(dropped) {
   if (d.over.dataset.bin) dispose(d.id); else move(d.id, places()[+d.over.dataset.loc]);
 }
 document.addEventListener("pointerdown", e => {
+  if (!session || !state) return;
   const el = e.target.closest("[data-drag]");
   if (el && e.button === 0 && canEdit() && easy !== "on") {
     drag = { id: +el.dataset.drag, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, touch: e.pointerType === "touch", on: false };
@@ -957,7 +1132,7 @@ document.addEventListener("touchmove", e => { if (drag?.on) e.preventDefault(); 
 document.addEventListener("contextmenu", e => { if (e.target.closest("[data-drag]")) e.preventDefault(); });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") endDrag(false);
-  if (current() === "check" && run && !dlg.open && canEdit() && !e.target.closest("input,select")) {
+  if (session && state && current() === "check" && run && !dlg.open && canEdit() && !e.target.closest("input,select")) {
     if (e.key === "ArrowRight") answerCard("here");
     if (e.key === "ArrowLeft") answerCard("missing");
   }
@@ -967,6 +1142,13 @@ document.addEventListener("keydown", e => {
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b || ignoreClick) return;
   const d = b.dataset;
+  if (d.authTab) { authMode = d.authTab; authErr = ""; return render(); }
+  if (b.id === "signOut") return actions.signOut();
+  if (b.id === "easy") { easy = easy === "on" ? "off" : "on"; pref("easy", easy); return render(); }
+  if (b.id === "sound") { sound = sound === "on" ? "off" : "on"; pref("sound", sound); beep(660); return render(); }
+  if (d.size) { size = d.size; pref("size", size); return render(); }
+  if (d.act === "signInDemo") return actions.signInDemo();
+  if (!session || !state) return;
   if (d.open) { beep(600, 760, .06); return showMed(+d.open); }
   if (d.place) { place = d.place === "all" ? "all" : +d.place; swing = true; beep(180, 320, .2); return render(); }
   if (d.person !== undefined) {
@@ -998,14 +1180,12 @@ document.addEventListener("click", e => {
   if (d.pop) { b.classList.add("popping"); b.disabled = true; beep(900, 180); const id = openId; return void setTimeout(() => takeOne(id, +d.pop), 230); }
   if (d.move) { const id = openId; move(id, places()[+d.move]); return showMed(id); }
   if (d.step) { run.count = Math.max(0, run.count + +d.step); $("#count").value = run.count; return beep(500 + 100 * +d.step, 500, .05); }
-  if (d.size) { size = d.size; pref("size", size); return render(); }
   if (d.member) { state.me = +d.member; save(); return render(); }
-  if (b.id === "easy") { easy = easy === "on" ? "off" : "on"; pref("easy", easy); return render(); }
-  if (b.id === "sound") { sound = sound === "on" ? "off" : "on"; pref("sound", sound); beep(660); return render(); }
   if (d.check) return startCheck(places()[+d.check]);
   if (d.act) actions[d.act](+d.id, b);
 });
 document.addEventListener("input", e => {
+  if (!session || !state) return;
   if (e.target.id === "q") { query = e.target.value; searchChanged(); }
   if (e.target.id === "iq") {
     infoQuery = e.target.value;
@@ -1015,6 +1195,7 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("change", e => {
   if (e.target.id === "lang") { lang = e.target.value; pref("lang", lang); return render(); }
+  if (!session || !state) return;
   if (e.target.id === "who") { state.me = +e.target.value; run = null; save(); render(); }
   if (e.target.dataset.kind) {
     if (!canEdit()) return;
@@ -1027,7 +1208,70 @@ document.addEventListener("change", e => {
 document.addEventListener("submit", async e => {
   e.preventDefault();
   const f = e.target, d = new FormData(f);
-  if (!canEdit()) return;
+  if (f.id === "loginForm") {
+    const username = (d.get("username") || "").trim().toLowerCase();
+    const password = String(d.get("password") || "");
+    const auth = readAuth();
+    const passHash = await hashSecret(password);
+    const user = auth.users.find(u => u.username === username && u.passHash === passHash);
+    if (!user) { authErr = "Invalid username or password."; return render(); }
+    const sess = { type: "user", userId: user.id, hhId: user.hhId };
+    const loaded = loadHousehold(sess);
+    if (!loaded) { authErr = "Household data for this account could not be found."; return render(); }
+    const memberMatch = loaded.members.find(m => m.name.toLowerCase() === user.name.toLowerCase());
+    if (memberMatch) loaded.me = memberMatch.id;
+    authErr = "";
+    setSession(sess);
+    state = loaded;
+    place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
+    render();
+    toast(`Welcome back, ${user.name}`);
+    if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
+    return;
+  }
+  if (f.id === "signupForm") {
+    const fullName = (d.get("fullName") || "").trim();
+    const username = (d.get("username") || "").trim().toLowerCase();
+    const password = String(d.get("password") || "");
+    const hhName = (d.get("householdName") || "").trim() || `${fullName}'s Home`;
+    const joinCode = (d.get("joinCode") || "").trim().toUpperCase();
+    if (!fullName || !username || password.length < 4) { authErr = "Enter name, username, and a 4+ character password."; return render(); }
+    const auth = readAuth();
+    if (auth.users.some(u => u.username === username)) { authErr = "An account with that email or username already exists."; return render(); }
+    let hhId = "";
+    let hhState = null;
+    if (joinCode) {
+      const entry = Object.entries(auth.households).find(([, h]) => h.code === joinCode);
+      if (!entry) { authErr = "Household code not found on this browser."; return render(); }
+      hhId = entry[0];
+      hhState = loadHousehold({ type: "user", hhId }) || emptyHousehold(fullName);
+      if (!hhState.members.some(m => m.name.toLowerCase() === fullName.toLowerCase())) {
+        const nextId = Math.max(0, ...hhState.members.map(m => m.id)) + 1;
+        hhState.members.push({ id: nextId, name: fullName, role: "edit" });
+        hhState.me = nextId;
+      }
+    } else {
+      hhId = "hh_" + Date.now();
+      const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+      auth.households[hhId] = { name: hhName, code };
+      hhState = emptyHousehold(fullName);
+    }
+    const userId = "u_" + Date.now();
+    const passHash = await hashSecret(password);
+    auth.users.push({ id: userId, name: fullName, username, passHash, hhId });
+    writeAuth(auth);
+    const sess = { type: "user", userId, hhId };
+    setSession(sess);
+    state = hhState;
+    save();
+    authErr = "";
+    place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
+    render();
+    toast(`Account created for ${fullName}`);
+    if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
+    return;
+  }
+  if (!session || !state || !canEdit()) return;
   if (f.id === "addMember") { const name = d.get("name").trim(); if (!name) return; state.members.push({ id: Date.now(), name, role: d.get("role") }); logIt(`added ${name}`); }
   if (f.id === "addPlace") {
     const p = d.get("place").trim();
@@ -1067,7 +1311,9 @@ document.addEventListener("submit", async e => {
 window.addEventListener("hashchange", () => {
   if (location.hash.startsWith("#share=")) return checkIncomingShare();
   window.speechSynthesis?.cancel(); speakingBtn = null;
-  endDrag(false); if (dlg.open) dlg.close(); if (current() !== "check") run = null; swing = current() === "cabinet"; render();
+  endDrag(false); if (dlg.open) dlg.close();
+  if (!session || !state) return render();
+  if (current() !== "check") run = null; swing = current() === "cabinet"; render();
 });
 checkIncomingShare();
 render();
