@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MediShelf</title>
+<meta name="claude:search" content="MediShelf is a prototype household medicine cabinet. Open storage places around a home, see drawn pill strips and bottles, pop a tablet, drag packs between places, swipe through shelf checks and read sourced medicine information. It has a wooden cabinet with swinging doors and English and Hindi controls.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;800&family=Noto+Sans+Devanagari:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="#cabinet">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="3" width="28" height="26" rx="3"/><path d="M2 20h28"/><path class="plus" d="M16 7v9M11.5 11.5h9"/></svg>
+      MediShelf
+    </a>
+    <div class="tools">
+      <label><span data-t="Using as"></span> <select id="who"></select></label>
+      <div class="seg" role="group" aria-label="Text size">
+        <button data-size="1" aria-label="Normal text">A</button><button data-size="1.15" aria-label="Large text">A+</button><button data-size="1.3" aria-label="Extra large text">A++</button>
+      </div>
+      <button class="btn quiet" id="sound"></button>
+      <button class="btn quiet" id="lang"></button>
+    </div>
+  </div>
+  <nav class="wrap tabs" id="tabs"></nav>
+</header>
+<main class="wrap" id="view"></main>
+<footer class="wrap foot">
+  <p data-t="MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112."></p>
+  <p data-t="Prototype: data is saved only in this browser."></p>
+</footer>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="data.js"></script>
+<script src="art.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
