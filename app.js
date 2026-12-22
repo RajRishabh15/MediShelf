@@ -142,6 +142,13 @@ const HI = {
   "Household name (optional)":"परिवार का नाम (वैकल्पिक)", "Join household code (optional)":"मौजूदा परिवार कोड (वैकल्पिक)",
   "Reset demo data":"डेमो डेटा रीसेट करें", "Local Demo User":"स्थानीय डेमो उपयोगकर्ता", "Household":"परिवार कोड",
   "Organise medicines across your home":"घर की सभी दवाओं को व्यवस्थित रखें",
+  "Concept":"अवधारणा", "Purpose":"उद्देश्य", "Solution":"समाधान", "Login":"लॉग इन",
+  "Know every medicine in your home. Even when they are scattered across drawers.":"घर की हर दवा की जानकारी एक जगह रखें — चाहे वह किसी भी दराज या अलमारी में रखी हो।",
+  "HOUSEHOLD MEDICINE READINESS":"घरेलू दवा सुरक्षा और तैयारी", "Scroll to Explore":"नीचे स्क्रॉल करें",
+  "What is MediShelf?":"MediShelf क्या है?",
+  "The Household Medicine Gap.":"घरेलू दवाओं की अनदेखी समस्या।",
+  "MediShelf: Readiness, Not Guesswork.":"MediShelf: अंदाज़ा नहीं, पूरी तैयारी।",
+  "Try Demo User":"डेमो उपयोगकर्ता आज़माएँ", "Create Free Household":"मुफ़्त परिवार खाता बनाएँ",
   "in date and stocked":"ठीक और स्टॉक में", "item":"दवा", "items":"दवाएँ", "Checked":"जाँचा गया", "Not checked yet":"अभी नहीं जाँचा गया",
   "Everything looks good":"सब ठीक है", "Nothing to buy.":"खरीदने के लिए कुछ नहीं है।", "All clear":"सब साफ़ है",
   "Nothing is expired or close to expiry.":"कोई भी दवा एक्सपायर या एक्सपायरी के करीब नहीं है।",
@@ -200,6 +207,13 @@ const MR = {
   "Household name (optional)":"कुटुंबाचे नाव (ऐच्छिक)", "Join household code (optional)":"कुटुंब कोड (ऐच्छिक)",
   "Reset demo data":"डेमो डेटा रीसेट करा", "Local Demo User":"स्थानिक डेमो वापरकर्ता", "Household":"कुटुंब",
   "Organise medicines across your home":"घरातील सर्व औषधे एकाच ठिकाणी व्यवस्थित ठेवा",
+  "Concept":"संकल्पना", "Purpose":"उद्देश्य", "Solution":"उपाय", "Login":"लॉग इन",
+  "Know every medicine in your home. Even when they are scattered across drawers.":"घरातील प्रत्येक औषधाची माहिती एका ठिकाणी ठेवा — मग ते कोणत्याही कपाटात किंवा ड्रॉवरमध्ये असो.",
+  "HOUSEHOLD MEDICINE READINESS":"घरगुती औषध सज्जता", "Scroll to Explore":"खाली स्क्रॉल करा",
+  "What is MediShelf?":"MediShelf म्हणजे काय?",
+  "The Household Medicine Gap.":"घरगुती औषध व्यवस्थापनातील खरी अडचण.",
+  "MediShelf: Readiness, Not Guesswork.":"MediShelf: अंदाज नाही, अचूक सज्जता.",
+  "Try Demo User":"डेमो वापरकर्ता पहा", "Create Free Household":"मोफत कुटुंब खाते तयार करा",
   "in date and stocked":"मुदतीत आणि साठ्यात", "item":"औषध", "items":"औषधे", "Checked":"तपासले", "Not checked yet":"अद्याप तपासले नाही",
   "Everything looks good":"सर्व काही ठीक आहे", "Nothing to buy.":"खरेदीसाठी काही नाही.", "All clear":"सर्व व्यवस्थित",
   "Nothing is expired or close to expiry.":"कोणतेही औषध मुदतबाह्य किंवा मुदतीजवळ नाही.",
@@ -531,44 +545,179 @@ const views = {
 const TABS = [["cabinet","Cabinet"],["info","Medicine info"],["alerts","Tidy up"],["check","Shelf check"],["family","Family"]];
 const current = () => { const h = location.hash.split("=")[0].slice(1); return views[h] ? h : "cabinet"; };
 
-function authView() {
+function authMarkup() {
   const isLogin = authMode === "login";
-  return `<div class="auth-wrap">
-    <div class="auth-intro">
-      <h1>${t("Organise medicines across your home")}</h1>
-      <p>Track where every medicine is stored, monitor printed and opened-bottle expiry dates, share a verified household cabinet with family, and stay safe without symptom-based guesswork.</p>
-      ${pendingShare ? `<div class="banner info">Sign in or use the Demo User below to import the shared household link.</div>` : ""}
-      <div class="auth-feature"><strong>Household Cabinet &amp; Storage Checks</strong><p class="muted">Find packs across rooms and spot heat, steam, or duplicate-salt risks.</p></div>
-      <div class="auth-feature"><strong>Elderly-Friendly &amp; Multilingual</strong><p class="muted">Large text, Easy mode, Read aloud, and full English, हिन्दी &amp; मराठी support.</p></div>
-      <div class="auth-feature"><strong>Safe Information Only</strong><p class="muted">Verified general facts from MedlinePlus &amp; MSF — never recommends medicines or doses.</p></div>
+  return `<div class="row between" style="margin-bottom:.75rem">
+      <h2 style="margin:0">${t(isLogin ? "Sign in" : "Create account")}</h2>
+      <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
     </div>
-    <div class="auth-card">
-      <div class="auth-tabs" role="tablist">
-        <button type="button" class="btn quiet" data-auth-tab="login" aria-pressed="${isLogin}">${t("Sign in")}</button>
-        <button type="button" class="btn quiet" data-auth-tab="signup" aria-pressed="${!isLogin}">${t("Create account")}</button>
-      </div>
-      ${isLogin ? `<form id="loginForm" class="auth-form">
-        <label>${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
-        <label>${t("Password")}<input name="password" type="password" required minlength="4" maxlength="60" autocomplete="current-password"></label>
-        <p class="auth-err" role="alert">${esc(authErr)}</p>
-        <button class="btn">${t("Sign in")}</button>
-      </form>` : `<form id="signupForm" class="auth-form">
-        <label>${t("Your name")}<input name="fullName" required maxlength="40" autocomplete="name"></label>
-        <label>${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
-        <label>${t("Password")}<input name="password" type="password" required minlength="4" maxlength="60" autocomplete="new-password"></label>
-        <label>${t("Household name (optional)")}<input name="householdName" maxlength="40" placeholder="e.g. Sharma Home"></label>
-        <label>${t("Join household code (optional)")}<input name="joinCode" maxlength="10" placeholder="6-char code"></label>
-        <p class="auth-err" role="alert">${esc(authErr)}</p>
-        <button class="btn">${t("Create account")}</button>
-      </form>`}
-      <div class="auth-divider">or</div>
-      <div class="demo-box">
-        <strong>${t("Local Demo User")}</strong>
-        <p class="muted" style="margin:0;font-size:.92rem">Explore a pre-filled sample household cabinet (Asha, Ravi &amp; Meera) without creating an account.</p>
-        <button type="button" class="btn quiet" data-act="signInDemo">${t("Sign in as Demo User")}</button>
-      </div>
+    ${pendingShare ? `<div class="banner info">Sign in or use the Demo User below to import the shared household link.</div>` : ""}
+    <div class="auth-tabs" role="tablist">
+      <button type="button" class="btn quiet" data-auth-tab="login" aria-pressed="${isLogin}">${t("Sign in")}</button>
+      <button type="button" class="btn quiet" data-auth-tab="signup" aria-pressed="${!isLogin}">${t("Create account")}</button>
     </div>
+    ${isLogin ? `<form id="loginForm" class="auth-form">
+      <label>${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
+      <label>${t("Password")}<input name="password" type="password" required minlength="4" maxlength="60" autocomplete="current-password"></label>
+      <p class="auth-err" role="alert">${esc(authErr)}</p>
+      <button class="btn">${t("Sign in")}</button>
+    </form>` : `<form id="signupForm" class="auth-form">
+      <label>${t("Your name")}<input name="fullName" required maxlength="40" autocomplete="name"></label>
+      <label>${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
+      <label>${t("Password")}<input name="password" type="password" required minlength="4" maxlength="60" autocomplete="new-password"></label>
+      <label>${t("Household name (optional)")}<input name="householdName" maxlength="40" placeholder="e.g. Sharma Home"></label>
+      <label>${t("Join household code (optional)")}<input name="joinCode" maxlength="10" placeholder="6-char code"></label>
+      <p class="auth-err" role="alert">${esc(authErr)}</p>
+      <button class="btn">${t("Create account")}</button>
+    </form>`}
+    <div class="auth-divider">or</div>
+    <div class="demo-box">
+      <strong>${t("Local Demo User")}</strong>
+      <p class="muted" style="margin:0;font-size:.92rem">Explore the pre-filled sample household cabinet (Asha, Ravi &amp; Meera) without creating an account.</p>
+      <button type="button" class="btn quiet" data-act="signInDemo">${t("Sign in as Demo User")}</button>
+    </div>`;
+}
+
+function openAuthModal(mode) {
+  if (mode) authMode = mode;
+  openDialog(authMarkup());
+}
+
+function landingView() {
+  return `<div class="land-bg" aria-hidden="true"></div>
+  <div class="land-page">
+    <section class="land-hero" id="top">
+      <h1 class="land-title">MediShelf</h1>
+      <p class="land-sub">${t("Know every medicine in your home. Even when they are scattered across drawers.")}</p>
+      <span class="land-badge">${t("HOUSEHOLD MEDICINE READINESS")}</span>
+      <div class="land-cta">
+        <button type="button" class="land-btn-primary" data-act="openAuth" data-mode="signup">${t("Create Free Household")}</button>
+        <button type="button" class="land-btn-ghost" data-act="signInDemo">${t("Try Demo User")}</button>
+      </div>
+      <a class="land-scroll-cue" href="#concept">
+        <span>${t("Scroll to Explore")}</span>
+        <span class="mouse-icon"><span class="mouse-wheel"></span></span>
+      </a>
+    </section>
+
+    <div class="land-sections">
+      <section class="land-sec reveal" id="concept">
+        <span class="eyebrow">THE CONCEPT</span>
+        <h2 class="land-h2">${t("What is MediShelf?")}</h2>
+        <p class="land-lead">MediShelf is a centralized household medicine cabinet and readiness platform. Instead of nagging pill reminders, it gives families and caregivers one clear map of <strong>what medicines are at home, where they are kept, whether they are safe to use, and what needs restocking</strong>.</p>
+      </section>
+
+      <section class="land-sec reveal" id="purpose">
+        <span class="eyebrow">THE PURPOSE</span>
+        <h2 class="land-h2">${t("The Household Medicine Gap.")}</h2>
+        <p class="land-lead">Families store medicines across kitchen shelves, bedroom drawers, fridges, and travel pouches. When an elderly parent or caregiver needs a pack quickly, nobody remembers where it is or whether it expired months ago.</p>
+        <div class="land-cards-3">
+          <article class="land-card">
+            <div class="land-icon" aria-hidden="true">⌕</div>
+            <h3>Stop Guessing Where It Is</h3>
+            <p>Search by brand name, active salt, storage room, or family member to jump straight to the exact shelf or drawer.</p>
+          </article>
+          <article class="land-card">
+            <div class="land-icon" aria-hidden="true">◷</div>
+            <h3>No More Expired Surprises</h3>
+            <p>Track both printed box expiry dates and 28-day opened-bottle countdowns for eye drops, syrups, and tubes.</p>
+          </article>
+          <article class="land-card">
+            <div class="land-icon" aria-hidden="true">⚠</div>
+            <h3>Prevent Storage &amp; Salt Mistakes</h3>
+            <p>Flag heat or steam risks in kitchens and bathrooms, and catch duplicate active salts before someone double-doses.</p>
+          </article>
+        </div>
+        <div class="land-callout">
+          Right now, most households rely on one fragile thing: <strong>One Person's Memory</strong>. When they are away, caregivers are left opening expired strips or buying duplicates of medicines already at home.
+        </div>
+      </section>
+
+      <section class="land-sec reveal" id="solution">
+        <span class="eyebrow">THE SOLUTION</span>
+        <h2 class="land-h2">${t("MediShelf: Readiness, Not Guesswork.")}</h2>
+        <p class="land-lead">Built around real Indian households, periodic shelf checks, and verified public references — with zero symptom-based recommendations.</p>
+        <div class="land-pillars">
+          <div class="land-pillar">
+            <div class="land-icon" aria-hidden="true">▦</div>
+            <h3>Visual Room Cabinet</h3>
+            <p>See blister strips, syrups, sachets, and tubes by room, pop tablets as used, or drag packs between places.</p>
+          </div>
+          <div class="land-pillar">
+            <div class="land-icon" aria-hidden="true">✓</div>
+            <h3>Verified Info Only</h3>
+            <p>Read sourced uses, warnings, and storage guides from MedlinePlus &amp; MSF — never prescribes or suggests doses.</p>
+          </div>
+          <div class="land-pillar">
+            <div class="land-icon" aria-hidden="true">अ</div>
+            <h3>Elderly-First &amp; Multilingual</h3>
+            <p>A+ / A++ scaling, simplified Easy Mode, Read Aloud speech, and full English, हिन्दी &amp; मराठी support.</p>
+          </div>
+          <div class="land-pillar">
+            <div class="land-icon" aria-hidden="true">⇄</div>
+            <h3>Family Coordination</h3>
+            <p>Filter by family member, print doctor-visit lists, run swipeable shelf checks, and share restock lists on WhatsApp.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="reveal">
+        <div class="land-glass">
+          <span class="eyebrow">SAFETY &amp; ACCESS</span>
+          <h2 class="land-h2" style="margin-inline:0">Ready for Your Household.</h2>
+          <div class="land-stats">
+            <div><small>SAFETY BOUNDARY</small><strong class="accent">Info Only — Never Prescribes</strong></div>
+            <div><small>LANGUAGES</small><strong>English, हिन्दी, मराठी</strong></div>
+            <div><small>ACCESS</small><strong>Free Account + Local Demo</strong></div>
+          </div>
+          <div class="row">
+            <button type="button" class="land-btn-primary" data-act="openAuth" data-mode="signup">${t("Create account")}</button>
+            <button type="button" class="land-btn-ghost" data-act="openAuth" data-mode="login">${t("Sign in")}</button>
+            <button type="button" class="land-btn-ghost" data-act="signInDemo">${t("Sign in as Demo User")}</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="land-foot">
+      <div class="land-foot-in">
+        <div class="land-foot-top">
+          <div style="max-width:20rem">
+            <strong class="land-brand" style="font-size:1.3rem">MediShelf</strong>
+            <p class="land-foot-desc">Smart household medicine management and family readiness. Organise what is at home and stay safe.</p>
+          </div>
+          <div class="land-foot-cols">
+            <div>
+              <span>NAVIGATE</span>
+              <a href="#top">Home</a>
+              <a href="#concept">${t("Concept")}</a>
+              <a href="#purpose">${t("Purpose")}</a>
+              <button type="button" data-act="openAuth" data-mode="login">${t("Login")}</button>
+            </div>
+            <div>
+              <span>ACCESS &amp; SAFETY</span>
+              <button type="button" data-act="signInDemo">${t("Sign in as Demo User")}</button>
+              <a href="#solution">${t("Solution")}</a>
+              <p class="land-foot-em" style="margin:0">Emergency (India): 112</p>
+            </div>
+          </div>
+        </div>
+        <div class="land-foot-bot">
+          <span>MediShelf does not suggest medicines or doses. Always consult a doctor or pharmacist.</span>
+          <span>Local prototype: accounts and demo data stay in this browser.</span>
+        </div>
+      </div>
+    </footer>
   </div>`;
+}
+
+function initReveal() {
+  const nodes = $$(".reveal");
+  if (!("IntersectionObserver" in window)) { nodes.forEach(n => n.classList.add("active")); return; }
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(en => { if (en.isIntersecting) en.target.classList.add("active"); });
+  }, { threshold: 0.12 });
+  nodes.forEach(n => io.observe(n));
 }
 
 function render() {
@@ -582,14 +731,26 @@ function render() {
   $("#easy").setAttribute("aria-pressed", easy === "on");
   $("#sound").textContent = t(sound === "on" ? "Sound on" : "Sound off");
   const signedIn = !!(session && state);
+  document.body.classList.toggle("landing", !signedIn);
+  $("#appHeader").hidden = !signedIn;
+  $("#appFoot").hidden = !signedIn;
+  $("#landNav").hidden = signedIn;
   $("#whoWrap").hidden = !signedIn;
   $("#signOut").hidden = !signedIn;
   $("#signOut").textContent = t("Sign out");
   if (!signedIn) {
+    $("#who").innerHTML = "";
     $("#tabs").innerHTML = "";
-    $("#view").innerHTML = authView();
+    $("#view").className = "";
+    $("#landLang").value = lang;
+    $("#view").innerHTML = landingView();
+    initReveal();
+    if (dlg.open && ($("#loginForm", dlg) || $("#signupForm", dlg))) openDialog(authMarkup());
+    else if (pendingShare && !dlg.open) openAuthModal("login");
     return;
   }
+  $("#scrollBar").style.width = "0%";
+  $("#view").className = "wrap";
   if (personFilter !== "all" && !peopleList().some(p => p.toLowerCase() === personFilter.toLowerCase())) personFilter = "all";
   if (place !== "all" && place >= places().length) place = 0;
   const v = current(), n = issues().length;
@@ -984,8 +1145,10 @@ function checkIncomingShare(hashOverride = "") {
 
 /* ---------- actions ---------- */
 const actions = {
+  openAuth(id, b) { authErr = ""; openAuthModal(b?.dataset.mode || "login"); },
   signInDemo() {
     authErr = "";
+    if (dlg.open) dlg.close();
     const sess = { type: "demo" };
     const loaded = loadHousehold(sess);
     setSession(sess);
@@ -1142,11 +1305,13 @@ document.addEventListener("keydown", e => {
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b || ignoreClick) return;
   const d = b.dataset;
-  if (d.authTab) { authMode = d.authTab; authErr = ""; return render(); }
+  if (d.authTab) { authMode = d.authTab; authErr = ""; return dlg.open ? openDialog(authMarkup()) : render(); }
   if (b.id === "signOut") return actions.signOut();
   if (b.id === "easy") { easy = easy === "on" ? "off" : "on"; pref("easy", easy); return render(); }
   if (b.id === "sound") { sound = sound === "on" ? "off" : "on"; pref("sound", sound); beep(660); return render(); }
   if (d.size) { size = d.size; pref("size", size); return render(); }
+  if (d.act === "openAuth") return actions.openAuth(0, b);
+  if (d.act === "close" && (!session || !state)) return dlg.close();
   if (d.act === "signInDemo") return actions.signInDemo();
   if (!session || !state) return;
   if (d.open) { beep(600, 760, .06); return showMed(+d.open); }
@@ -1194,7 +1359,7 @@ document.addEventListener("input", e => {
   }
 });
 document.addEventListener("change", e => {
-  if (e.target.id === "lang") { lang = e.target.value; pref("lang", lang); return render(); }
+  if (e.target.id === "lang" || e.target.id === "landLang") { lang = e.target.value; pref("lang", lang); return render(); }
   if (!session || !state) return;
   if (e.target.id === "who") { state.me = +e.target.value; run = null; save(); render(); }
   if (e.target.dataset.kind) {
@@ -1221,6 +1386,7 @@ document.addEventListener("submit", async e => {
     const memberMatch = loaded.members.find(m => m.name.toLowerCase() === user.name.toLowerCase());
     if (memberMatch) loaded.me = memberMatch.id;
     authErr = "";
+    if (dlg.open) dlg.close();
     setSession(sess);
     state = loaded;
     place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
@@ -1265,6 +1431,7 @@ document.addEventListener("submit", async e => {
     state = hhState;
     save();
     authErr = "";
+    if (dlg.open) dlg.close();
     place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
     render();
     toast(`Account created for ${fullName}`);
@@ -1308,11 +1475,19 @@ document.addEventListener("submit", async e => {
   }
   save(); render();
 });
+window.addEventListener("scroll", () => {
+  const bar = $("#scrollBar");
+  if (bar && !session && !state) {
+    const h = document.documentElement;
+    const max = h.scrollHeight - h.clientHeight;
+    bar.style.width = (max > 0 ? (h.scrollTop || document.body.scrollTop) / max * 100 : 0) + "%";
+  }
+});
 window.addEventListener("hashchange", () => {
   if (location.hash.startsWith("#share=")) return checkIncomingShare();
+  if (!session || !state) return;
   window.speechSynthesis?.cancel(); speakingBtn = null;
   endDrag(false); if (dlg.open) dlg.close();
-  if (!session || !state) return render();
   if (current() !== "check") run = null; swing = current() === "cabinet"; render();
 });
 checkIncomingShare();

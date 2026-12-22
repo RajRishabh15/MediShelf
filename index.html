@@ -3,14 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MediShelf</title>
+<title>MediShelf | Household Medicine Readiness</title>
 <meta name="description" content="MediShelf is a smart household medicine management and readiness platform for organising family medicines, storage locations, expiry checks, and verified medicine information.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;800&family=Noto+Sans+Devanagari:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;800&family=Noto+Sans+Devanagari:wght@400;600;800&family=Sora:wght@400;600;800&family=Space+Mono:wght@500&display=swap">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<header class="top">
+<div id="scrollBar" aria-hidden="true"></div>
+
+<header class="top" id="appHeader">
   <div class="wrap bar">
     <a class="brand" href="#cabinet">
       <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="3" width="28" height="26" rx="3"/><path d="M2 20h28"/><path class="plus" d="M16 7v9M11.5 11.5h9"/></svg>
@@ -33,11 +35,32 @@
   </div>
   <nav class="wrap tabs" id="tabs"></nav>
 </header>
-<main class="wrap" id="view"></main>
-<footer class="wrap foot">
+
+<header class="land-nav" id="landNav" hidden>
+  <a class="land-brand" href="#top">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="3" width="28" height="26" rx="3"/><path d="M2 20h28"/><path class="plus" d="M16 7v9M11.5 11.5h9"/></svg>
+    <span>MediShelf</span>
+  </a>
+  <nav class="land-links">
+    <a href="#concept" data-t="Concept">Concept</a>
+    <a href="#purpose" data-t="Purpose">Purpose</a>
+    <a href="#solution" data-t="Solution">Solution</a>
+    <select id="landLang" class="land-lang" aria-label="Language">
+      <option value="en">EN</option>
+      <option value="hi">हिन्दी</option>
+      <option value="mr">मराठी</option>
+    </select>
+    <button type="button" class="land-login-btn" data-act="openAuth" data-mode="login" data-t="Login">Login</button>
+  </nav>
+</header>
+
+<main id="view"></main>
+
+<footer class="wrap foot" id="appFoot">
   <p data-t="MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112."></p>
   <p data-t="Local prototype: accounts and demo data are saved in this browser."></p>
 </footer>
+
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="data.js"></script>
