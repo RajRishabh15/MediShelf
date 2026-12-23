@@ -476,7 +476,7 @@ const HI = {
   "Search online":"ऑनलाइन खोजें", "Total packs":"कुल दवाएँ", "Storage places":"रखने की जगहें",
   "Welcome back.":"वापस स्वागत है।", "Review":"देखें", "View":"देखें", "packs OK":"दवाएँ ठीक", "flagged":"पर ध्यान दें",
   "Opened bottle clocks":"खुलने के बाद की समय-सीमा", "Household safety snapshot":"घर की सुरक्षा झलक",
-  "Everyday OTC":"सामान्य दवाएँ", "Emergency (India): 112":"इमरजेंसी (भारत): 112",
+  "Doctor's prescription":"डॉक्टर की पर्ची वाली", "General (no prescription)":"सामान्य (बिना पर्ची)", "Emergency (India): 112":"इमरजेंसी (भारत): 112",
   "No duplicate salts across rooms.":"एक ही साल्ट की दो दवाएँ नहीं मिलीं।",
   "No drops or syrups marked opened yet.":"अभी कोई ड्रॉप या सिरप खुली हुई दर्ज नहीं है।",
   "Add medicine to buy...":"खरीदने वाली दवा जोड़ें...", "Add":"जोड़ें", "Remove":"हटाएँ",
@@ -949,7 +949,7 @@ function parseOpenFdaResults(results, rawQuery, brandHit) {
     const slug = generic.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     if (!slug || seen.has(slug)) continue;
     seen.add(slug);
-    const uses = cleanFdaText(doc.indications_and_usage || doc.purpose, 420) || "Official FDA drug label entry. Check the full DailyMed summary for full indications.";
+    const uses = summarizeMedicineUses(cleanFdaText(doc.indications_and_usage || doc.purpose, 420), 210) || "General medicine summary on DailyMed. Ask a doctor or pharmacist before use.";
     const storageNote = cleanFdaText(doc.storage_and_handling || doc.how_supplied, 260) || "Store in a cool, dry place away from heat and moisture unless stated otherwise on the label.";
     const storageRule = /refrigerat|2°?\s*c\s*(to|-|–)\s*8°?\s*c|36°?\s*f/i.test(storageNote) ? "fridge" : "dry";
     const rev = doc.effective_time && /^\d{8}$/.test(doc.effective_time) ? `${doc.effective_time.slice(0, 4)}-${doc.effective_time.slice(4, 6)}` : "FDA Label";
@@ -1003,6 +1003,69 @@ function parseRxTermsFallback(data, rawQuery, brandHit) {
   });
   return out;
 }
+function summarizeMedicineUses(rawText, maxLen = 210) {
+  const clean = String(rawText || "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  const isJargon = s => /\b(monocarboxylic|carboxylic|ester of|enantiomer|conjugate (acid|base)|it has a role as|ec \d+\.\d+|molecular (weight|formula)|iupac|derivative of|member of the class)\b/i.test(s);
+  const isUse = s => /\b(used (to|for|in)|indicated for|treats?|treating|reliev(e|es|ing)|reduces?|manag(e|es|ing|ement)|pain|fever|allergy|inflammation|swelling|infection|acidity|ulcer|nausea|vomiting|cough|blood pressure|sugar|diabetes|diarrhea|constipation)\b/i.test(s);
+  const sents = clean.split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
+  const useful = sents.filter(s => !isJargon(s) && isUse(s));
+  const picked = useful.length ? useful : sents.filter(s => !isJargon(s));
+  let out = (picked.slice(0, 2).join(" ") || sents[0] || clean).trim();
+  if (out.length > maxLen) {
+    const cut = out.slice(0, maxLen);
+    const dot = cut.lastIndexOf(". ");
+    out = (dot > maxLen * 0.45 ? cut.slice(0, dot + 1) : cut.replace(/\s+\S*$/, "") + "...").trim();
+  }
+  return out;
+}
+function findExactLocalRefKey(rawQuery, brandHit) {
+  const qLower = String(rawQuery || "").trim().toLowerCase();
+  if (brandHit?.ref && Object.hasOwn(REFERENCES, brandHit.ref)) return brandHit.ref;
+  if (Object.hasOwn(REFERENCES, qLower)) return qLower;
+  const hit = Object.entries(REFERENCES).find(([, r]) => r.name.toLowerCase() === qLower);
+  return hit ? hit[0] : "";
+}
+function parseGlobalDrugFallback(pubDesc, wikiSummary, searchTerm, rawQuery, brandHit) {
+  const infos = Array.isArray(pubDesc?.InformationList?.Information) ? pubDesc.InformationList.Information : [];
+  const pubCid = infos.find(x => x?.CID)?.CID || "";
+  const pubTexts = infos
+    .map(x => String(x?.Description || "").trim())
+    .filter(s => s.length > 32);
+  const pubUseText = pubTexts.map(s => summarizeMedicineUses(s, 220)).find(Boolean) || pubTexts.sort((a, b) => b.length - a.length)[0] || "";
+  const wikiOk = wikiSummary && wikiSummary.type === "standard" && typeof wikiSummary.extract === "string" &&
+    /\b(medication|medicine|drug|nsaid|anti-inflammatory|analgesic|antibiotic|antihistamine|proton[- ]pump|antidiabetic|antihypertensive|pain|fever|acid|treat|pharmacology|pharmaceutical|tablet|capsule)\b/i.test(`${wikiSummary.description || ""} ${wikiSummary.extract}`);
+  const wikiUseText = wikiOk ? summarizeMedicineUses(wikiSummary.extract, 220) : "";
+  const uses = wikiUseText || pubUseText;
+  if (!uses) return [];
+  const titleBase = toTitleCase((wikiOk && wikiSummary.title) || searchTerm || rawQuery);
+  const labelTitle = brandHit && brandHit.brand.toLowerCase() !== titleBase.toLowerCase() ? `${titleBase} (${brandHit.brand})` : titleBase;
+  const slug = titleBase.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "global";
+  const hasPub = !!pubTexts.length;
+  const liveTag = wikiUseText ? (hasPub ? "PubChem + Wiki" : "Wikipedia INN") : "NIH PubChem";
+  const source = wikiUseText && hasPub ? "NIH PubChem + Wikipedia" : wikiUseText ? "Wikipedia Pharmacology" : "NIH PubChem";
+  const url = pubCid
+    ? `https://pubchem.ncbi.nlm.nih.gov/compound/${pubCid}`
+    : (wikiSummary?.content_urls?.desktop?.page || `https://pubchem.ncbi.nlm.nih.gov/#query=${encodeURIComponent(titleBase)}`);
+  return [[`live:global-${slug}`, {
+    key: `live:global-${slug}`,
+    isLive: true,
+    liveTag,
+    name: labelTitle,
+    generic: titleBase,
+    brandHint: brandHit ? brandHit.brand : "",
+    uses,
+    warnings: [
+      "Read the printed pack leaflet for exact local instructions.",
+      "Ask a doctor or pharmacist before starting, combining medicines, or taking during pregnancy."
+    ],
+    storageNote: "Follow the temperature and moisture instructions printed on the pack.",
+    storageRule: "dry",
+    source,
+    url,
+    revised: "Global"
+  }]];
+}
 async function searchLiveInfo(force = false) {
   const raw = infoQuery.trim();
   if (raw.length < 2) {
@@ -1016,6 +1079,13 @@ async function searchLiveInfo(force = false) {
     return;
   }
   const brandHit = resolveBrandEntry(raw);
+  const localRefKey = findExactLocalRefKey(raw, brandHit);
+  if (localRefKey) {
+    infoSel = localRefKey;
+    liveInfoResults = []; liveInfoLoading = false; liveInfoErr = ""; liveInfoQueryDone = raw;
+    refreshInfoGrid(true);
+    return;
+  }
   const searchTerm = (brandHit ? brandHit.salt : raw).trim();
   const cacheKey = searchTerm.toLowerCase();
   if (!force && liveInfoCache.has(cacheKey)) {
@@ -1044,6 +1114,17 @@ async function searchLiveInfo(force = false) {
         const d2 = await r2.json();
         items = parseRxTermsFallback(d2, raw, brandHit);
       }
+    }
+    if (!items.length) {
+      const termCap = encodeURIComponent(toTitleCase(safeTerm));
+      const termRaw = encodeURIComponent(safeTerm);
+      const [rPub, rWiki] = await Promise.allSettled([
+        fetch(`https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${termRaw}/description/JSON`),
+        fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${termCap}`)
+      ]);
+      const pubDesc = rPub.status === "fulfilled" && rPub.value.ok ? await rPub.value.json().catch(() => null) : null;
+      const wikiSummary = rWiki.status === "fulfilled" && rWiki.value.ok ? await rWiki.value.json().catch(() => null) : null;
+      items = parseGlobalDrugFallback(pubDesc, wikiSummary, searchTerm, raw, brandHit);
     }
     if (infoQuery.trim() !== raw) return;
     liveInfoCache.set(cacheKey, items);
@@ -1104,8 +1185,8 @@ const views = {
         ? `<div class="banner warn" style="margin:.65rem 0 0"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. ${t("Taking both together can mean a double dose.")}</div>`
         : `<p class="muted" style="margin:.6rem 0 0">${t("No duplicate salts across rooms.")}</p>`}
       <div class="safety-split">
-        <div class="safety-stat"><strong>${rxCount}</strong><small>${t("Prescription")}</small></div>
-        <div class="safety-stat"><strong>${otcCount}</strong><small>${t("Everyday OTC")}</small></div>
+        <div class="safety-stat"><strong>${rxCount}</strong><small>${t("Doctor's prescription")}</small></div>
+        <div class="safety-stat"><strong>${otcCount}</strong><small>${t("General (no prescription)")}</small></div>
       </div>
       ${memberStripHtml}
       ${(state.careContact?.doctor || state.careContact?.phone) ? `<div class="code-line" style="margin-top:.65rem"><span><strong>${esc(state.careContact.doctor || t("Emergency & doctor contact"))}</strong></span>${state.careContact.phone ? `<a class="btn quiet sm" href="tel:${esc(state.careContact.phone)}">${esc(state.careContact.phone)}</a>` : ""}</div>` : ""}`;
@@ -1257,7 +1338,7 @@ const views = {
     const statusBanner = liveInfoLoading
       ? `<div class="banner info" style="margin:0 0 .85rem;display:flex;align-items:center;gap:.55rem"><span class="btn-spin" aria-hidden="true"></span><span>${lang === "hi" ? `OpenFDA और NLM पर "${esc(infoQuery.trim())}" खोजा जा रहा है...` : `Searching OpenFDA &amp; NLM for "${esc(infoQuery.trim())}"...`}</span></div>${skeletonHtml}`
       : liveInfoErr === "offline"
-        ? `<div class="banner warn" style="margin:0 0 .85rem">${lang === "hi" ? "ऑनलाइन मेडिकल डेटाबेस अभी उपलब्ध नहीं है। नीचे ऑफलाइन जानकारी देखें या इंटरनेट जाँचें।" : "Could not reach OpenFDA/NLM right now. Check your connection or browse the 17 offline guides below."}</div>`
+        ? `<div class="banner warn" style="margin:0 0 .85rem">${lang === "hi" ? "ऑनलाइन मेडिकल डेटाबेस अभी उपलब्ध नहीं है। नीचे ऑफलाइन जानकारी देखें या इंटरनेट जाँचें।" : `Could not reach OpenFDA/NLM right now. Check your connection or browse the ${Object.keys(REFERENCES).length} offline guides below.`}</div>`
         : "";
     if (!entries.length) {
       if (liveInfoLoading) return statusBanner;
@@ -1557,8 +1638,8 @@ function landingView() {
           <p class="land-note"><span>${hi ? "क्या आपके पास पहले से फैमिली कोड है?" : "Already have a family code?"}</span><button type="button" class="land-link-inline" data-act="openAuth" data-mode="code">${hi ? "कोड से खोलें" : "Join with your code"}</button></p>
         </div>
         <div class="hero-facts" ${ac({ trigger: "mount", distance: 26, duration: 0.6, stagger: 0.06, delay: 0.18 })}>
-          <div class="hero-fact"><strong>17 ${hi ? "घरेलू साल्ट" : "common salts"}</strong><span>${hi ? "ऑफलाइन हिंदी व अंग्रेज़ी में" : "Saved offline in EN & हिन्दी"}</span></div>
-          <div class="hero-fact"><strong>OpenFDA + NLM</strong><span>${hi ? "किसी भी दवा की लाइव जानकारी" : "Live lookup for extra brands"}</span></div>
+          <div class="hero-fact"><strong>${Object.keys(REFERENCES).length} ${hi ? "घरेलू साल्ट" : "common salts"}</strong><span>${hi ? "ऑफलाइन हिंदी व अंग्रेज़ी में" : "Saved offline in EN & हिन्दी"}</span></div>
+          <div class="hero-fact"><strong>OpenFDA + PubChem</strong><span>${hi ? "किसी भी दवा की लाइव जानकारी" : "US & global live medicine lookup"}</span></div>
           <div class="hero-fact"><strong>${hi ? "28-दिन टाइमर" : "28-day bottle clock"}</strong><span>${hi ? "खुली आई ड्रॉप्स व सिरप पर नज़र" : "Tracks opened drops & syrups"}</span></div>
           <div class="hero-fact"><strong>${hi ? "कोई डोज़ सलाह नहीं" : "Zero dose advice"}</strong><span>${hi ? "सिर्फ पैक पर लिखी जानकारी" : "Always refers you to a doctor"}</span></div>
         </div>
