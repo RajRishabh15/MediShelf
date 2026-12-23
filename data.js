@@ -409,6 +409,126 @@ const REFERENCES = {
         "आँख में दर्द, धुंधला दिखना या 3 दिन से ज़्यादा लाली रहे तो डॉक्टर को दिखाएँ।"
       ]
     }
+  },
+  aceclofenac: {
+    name: "Aceclofenac",
+    source: "CDSCO / PubChem",
+    url: "https://pubchem.ncbi.nlm.nih.gov/compound/Aceclofenac",
+    revised: "Global INN",
+    storageRule: "dry",
+    storageNote: "Store in original blister strip below 30°C away from heat and moisture.",
+    uses: "NSAID pain reliever used for joint pain, arthritis, dental pain, and swelling.",
+    warnings: [
+      "Take after food to lower the risk of stomach irritation or ulcers.",
+      "Avoid combining with other NSAIDs such as ibuprofen or diclofenac.",
+      "Ask a doctor first if you have stomach ulcers, kidney, liver, or heart disease, or are pregnant."
+    ],
+    hi: {
+      name: "एसेक्लोफेनाक (Aceclofenac)",
+      storageNote: "असली पत्ते में 30°C से कम तापमान पर सूखी जगह रखें।",
+      uses: "जोड़ों के दर्द, सूजन, दाँत दर्द और गठिया में दर्द कम करने के लिए।",
+      warnings: [
+        "पेट में जलन या गैस से बचने के लिए खाना खाने के बाद लें।",
+        "इसे इबुप्रोफेन या डिक्लोफेनाक जैसी दूसरी दर्द निवारक दवाओं के साथ न लें।",
+        "पेट के छाले, किडनी, लिवर, दिल की बीमारी या गर्भावस्था में पहले डॉक्टर से पूछें।"
+      ]
+    }
+  },
+  domperidone: {
+    name: "Domperidone",
+    source: "NHS / PubChem",
+    url: "https://pubchem.ncbi.nlm.nih.gov/compound/Domperidone",
+    revised: "Global INN",
+    storageRule: "dry",
+    storageNote: "Keep tablets in a cool, dry place away from bathroom or kitchen steam.",
+    uses: "Relieving nausea and vomiting, often paired with acidity medicines such as pantoprazole (Pan-D).",
+    warnings: [
+      "Use the lowest effective dose for the shortest needed duration.",
+      "Can rarely affect heart rhythm — ask a doctor if you have heart trouble or take other rhythm medicines.",
+      "Report dizziness, fainting, or irregular heartbeat straight away."
+    ],
+    hi: {
+      name: "डोमपेरिडोन (Domperidone)",
+      storageNote: "नमी और भाप से दूर ठंडी, सूखी जगह रखें।",
+      uses: "उल्टी और जी मिचलाने से आराम के लिए (अक्सर गैस की दवा Pan-D आदि में साथ होती है)।",
+      warnings: [
+        "जितने कम समय ज़रूरत हो, उतने ही समय लें।",
+        "बहुत कम मामलों में दिल की धड़कन पर असर डाल सकती है — दिल की समस्या हो तो डॉक्टर से पूछें।",
+        "चक्कर आने, बेहोशी या धड़कन तेज़ होने पर तुरंत डॉक्टर को बताएँ।"
+      ]
+    }
+  },
+  nimesulide: {
+    name: "Nimesulide",
+    source: "CDSCO / PubChem",
+    url: "https://pubchem.ncbi.nlm.nih.gov/compound/Nimesulide",
+    revised: "Global INN",
+    storageRule: "dry",
+    storageNote: "Keep in a cool, dry place away from sunlight and moisture.",
+    uses: "Short-term relief of acute pain (such as dental or sprain pain) when advised by a doctor.",
+    warnings: [
+      "Not recommended for children under 12 years.",
+      "Rarely associated with serious liver reactions — stop immediately and see a doctor if eyes/skin yellow or urine darkens.",
+      "Avoid prolonged use and do not mix with other painkillers or alcohol."
+    ],
+    hi: {
+      name: "निमेसुलाइड (Nimesulide)",
+      storageNote: "तेज़ धूप और नमी से दूर ठंडी, सूखी जगह रखें।",
+      uses: "डॉक्टर की सलाह पर कुछ दिनों के तेज़ दर्द (जैसे दाँत या मोच का दर्द) में आराम के लिए।",
+      warnings: [
+        "12 साल से कम उम्र के बच्चों को यह दवा नहीं दी जाती।",
+        "कभी-कभी लिवर पर असर डाल सकती है — आँखें पीली पड़ें या गहरे रंग का पेशाब आए तो तुरंत बंद करके डॉक्टर को दिखाएँ।",
+        "लंबे समय तक न लें और दूसरी दर्द की दवा या शराब के साथ न मिलाएँ।"
+      ]
+    }
+  },
+  levocetirizine: {
+    name: "Levocetirizine",
+    source: "MedlinePlus",
+    url: ML("a607056"),
+    revised: "Global INN",
+    storageRule: "dry",
+    storageNote: "Store tightly sealed in a cool, dry cabinet away from moisture.",
+    uses: "Relief of allergy sneezing, runny nose, itchy eyes, and skin hives.",
+    warnings: [
+      "May cause mild drowsiness — be cautious while driving or operating machinery.",
+      "Check labels of cold or cough medicines so you do not double up with cetirizine.",
+      "Ask a doctor before use if you have kidney disease, are pregnant, or are breastfeeding."
+    ],
+    hi: {
+      name: "लेवोसेटिरिज़ीन (Levocetirizine)",
+      storageNote: "नमी से दूर ठंडी, सूखी अलमारी में बंद रखें।",
+      uses: "एलर्जी, छींक, बहती नाक, आँखों की खुजली और पित्ती से आराम के लिए।",
+      warnings: [
+        "हल्की नींद या सुस्ती आ सकती है — गाड़ी चलाते समय सावधानी रखें।",
+        "सर्दी-खांसी की अन्य दवाओं के लेबल जाँचें ताकि सेटिरिज़ीन के साथ डबल न हो जाए।",
+        "किडनी की दिक्कत, गर्भावस्था या स्तनपान में डॉक्टर से पूछकर लें।"
+      ]
+    }
+  },
+  rabeprazole: {
+    name: "Rabeprazole",
+    source: "MedlinePlus",
+    url: ML("a699060"),
+    revised: "Global INN",
+    storageRule: "dry",
+    storageNote: "Keep tablets in the original foil strip; swallow whole without crushing.",
+    uses: "Reducing stomach acid in acidity, heartburn, GERD, and stomach ulcers.",
+    warnings: [
+      "Usually taken before breakfast; do not crush or chew enteric-coated tablets.",
+      "Long-term use can lower vitamin B12 or magnesium levels — review periodic use with a doctor.",
+      "Seek medical care for trouble swallowing, black stools, or persistent stomach pain."
+    ],
+    hi: {
+      name: "रैबेप्राज़ोल (Rabeprazole)",
+      storageNote: "असली फॉइल पत्ते में रखें; गोली को तोड़ें या चबाएँ नहीं, साबुत निगलें।",
+      uses: "पेट में तेज़ाब बनना, सीने में जलन (एसिडिटी) और छालों के इलाज में।",
+      warnings: [
+        "आमतौर पर सुबह नाश्ते से पहले साबुत निगली जाती है; गोली चबाएँ नहीं।",
+        "लंबे समय तक लेने से विटामिन B12 या मैग्नीशियम कम हो सकता है — डॉक्टर से जाँच करवाएँ।",
+        "निगलने में दिक्कत, काला मल या लगातार पेट दर्द हो तो डॉक्टर को दिखाएँ।"
+      ]
+    }
   }
 };
 
@@ -428,6 +548,11 @@ const PRESETS = [
   { name: "Voveran Emulgel", ref: "diclofenac", strength: "1% w/w", form: "Ointment", qty: 1, unit: "tube", low: 1, rx: false },
   { name: "Vomikind 4", ref: "ondansetron", strength: "4 mg", form: "Tablet", qty: 10, unit: "tablets", low: 3, rx: true },
   { name: "Roko", ref: "loperamide", strength: "2 mg", form: "Capsule", qty: 10, unit: "capsules", low: 3, rx: false },
+  { name: "Zerodol", ref: "aceclofenac", strength: "100 mg", form: "Tablet", qty: 10, unit: "tablets", low: 3, rx: true },
+  { name: "Domstal 10", ref: "domperidone", strength: "10 mg", form: "Tablet", qty: 10, unit: "tablets", low: 3, rx: true },
+  { name: "Razo 20", ref: "rabeprazole", strength: "20 mg", form: "Tablet", qty: 15, unit: "tablets", low: 4, rx: true },
+  { name: "Levocet 5", ref: "levocetirizine", strength: "5 mg", form: "Tablet", qty: 10, unit: "tablets", low: 3, rx: false },
+  { name: "Nicip", ref: "nimesulide", strength: "100 mg", form: "Tablet", qty: 10, unit: "tablets", low: 3, rx: true },
   { name: "Benadryl DR", ref: "dextromethorphan", strength: "100 ml", form: "Syrup", qty: 1, unit: "bottle", low: 1, rx: false },
   { name: "Refresh Tears", ref: "artificial_tears", strength: "10 ml", form: "Drops", qty: 1, unit: "bottle", low: 1, rx: false },
   { name: "ORS sachets", ref: "ors", strength: "21.8 g", form: "Sachet", qty: 4, unit: "sachets", low: 3, rx: false }
@@ -494,8 +619,11 @@ const BRAND_SALTS = {
   "pan d": { salt: "pantoprazole", label: "Pantoprazole + Domperidone", ref: "pantoprazole" },
   "pantocid": { salt: "pantoprazole", label: "Pantoprazole", ref: "pantoprazole" },
   "omez": { salt: "omeprazole", label: "Omeprazole", ref: "omeprazole" },
-  "rabicip": { salt: "rabeprazole", label: "Rabeprazole" },
-  "razo": { salt: "rabeprazole", label: "Rabeprazole" },
+  "rabicip": { salt: "rabeprazole", label: "Rabeprazole", ref: "rabeprazole" },
+  "razo": { salt: "rabeprazole", label: "Rabeprazole", ref: "rabeprazole" },
+  "domstal": { salt: "domperidone", label: "Domperidone", ref: "domperidone" },
+  "vomistop": { salt: "domperidone", label: "Domperidone", ref: "domperidone" },
+  "domperidone": { salt: "domperidone", label: "Domperidone", ref: "domperidone" },
   "gelusil": { salt: "magnesium hydroxide", label: "Aluminum Hydroxide + Magnesium Hydroxide + Simethicone" },
   "digene": { salt: "magnesium hydroxide", label: "Antacid (Magnesium Hydroxide + Simethicone)" },
   "ecosprin": { salt: "aspirin", label: "Aspirin (Acetylsalicylic Acid)" },
@@ -505,13 +633,19 @@ const BRAND_SALTS = {
   "montek": { salt: "montelukast", label: "Montelukast + Levocetirizine" },
   "sinarest": { salt: "chlorpheniramine", label: "Paracetamol + Phenylephrine + Chlorpheniramine" },
   "cheston": { salt: "cetirizine", label: "Cetirizine + Phenylephrine + Paracetamol", ref: "cetirizine" },
-  "levocet": { salt: "levocetirizine", label: "Levocetirizine" },
+  "levocet": { salt: "levocetirizine", label: "Levocetirizine", ref: "levocetirizine" },
+  "levocetirizine": { salt: "levocetirizine", label: "Levocetirizine", ref: "levocetirizine" },
   "zyrtec": { salt: "cetirizine", label: "Cetirizine", ref: "cetirizine" },
   "avil": { salt: "pheniramine", label: "Pheniramine Maleate" },
   "meftal": { salt: "mefenamic acid", label: "Mefenamic Acid" },
   "cyclopam": { salt: "dicyclomine", label: "Dicyclomine + Paracetamol" },
-  "zerodol": { salt: "aceclofenac", label: "Aceclofenac" },
-  "nicip": { salt: "nimesulide", label: "Nimesulide" },
+  "zerodol": { salt: "aceclofenac", label: "Aceclofenac", ref: "aceclofenac" },
+  "hifenac": { salt: "aceclofenac", label: "Aceclofenac", ref: "aceclofenac" },
+  "aceclo": { salt: "aceclofenac", label: "Aceclofenac", ref: "aceclofenac" },
+  "aceclofenac": { salt: "aceclofenac", label: "Aceclofenac", ref: "aceclofenac" },
+  "nicip": { salt: "nimesulide", label: "Nimesulide", ref: "nimesulide" },
+  "nimulid": { salt: "nimesulide", label: "Nimesulide", ref: "nimesulide" },
+  "nimesulide": { salt: "nimesulide", label: "Nimesulide", ref: "nimesulide" },
   "telma": { salt: "telmisartan", label: "Telmisartan" },
   "thyronorm": { salt: "levothyroxine", label: "Levothyroxine Sodium" },
   "eltroxin": { salt: "levothyroxine", label: "Levothyroxine Sodium" },
