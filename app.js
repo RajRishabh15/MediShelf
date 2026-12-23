@@ -3,6 +3,7 @@ const KEY = "medishelf.v1";
 const AUTH_KEY = "medishelf.auth.v1";
 const SESSION_KEY = "medishelf.session.v1";
 const HH_PREFIX = "medishelf.hh.";
+const DEMO_CODE = "AZSH57";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -89,6 +90,7 @@ function emptyHousehold(ownerName) {
     disposal: [],
     shopExtra: [],
     shopHide: [],
+    barcodeMap: {},
     checks: {},
     log: []
   };
@@ -99,11 +101,17 @@ function normalizeState(s) {
   if (!Array.isArray(s.shopExtra)) s.shopExtra = [];
   if (!Array.isArray(s.shopHide)) s.shopHide = [];
   if (!s.placeKinds || typeof s.placeKinds !== "object") s.placeKinds = {};
+  if (!s.barcodeMap || typeof s.barcodeMap !== "object") s.barcodeMap = {};
   if (!Array.isArray(s.locations) || !s.locations.length) s.locations = ["Kitchen cabinet", "Bedroom drawer", "Fridge door", "Travel pouch"];
   if (!Array.isArray(s.members) || !s.members.length) s.members = [{ id: 1, name: "Member", role: "edit" }];
   if (!s.checks) s.checks = {};
   if (!Array.isArray(s.log)) s.log = [];
   return s;
+}
+function currentHousehold() {
+  if (session?.type === "demo") return { name: "Demo Home", code: DEMO_CODE };
+  if (session?.type === "user") return readAuth().households[session.hhId] || null;
+  return null;
 }
 function hhStorageKey(sess = session) {
   if (!sess) return null;
@@ -252,7 +260,10 @@ const HI = {
   "Add medicine to buy...":"खरीदने वाली दवा जोड़ें...", "Add":"जोड़ें", "Remove":"हटाएँ",
   "In list":"लिस्ट में है", "+ List":"+ लिस्ट", "Added to shopping list":"खरीदने की लिस्ट में जोड़ा गया",
   "Removed from shopping list":"लिस्ट से हटाया गया", "Edit item":"लिस्ट की दवा बदलें",
-  "Note (optional, e.g. 2 strips)":"नोट (जैसे: 2 पत्ते)", "Future buy":"बाद में खरीदनी है"
+  "Note (optional, e.g. 2 strips)":"नोट (जैसे: 2 पत्ते)", "Future buy":"बाद में खरीदनी है",
+  "Barcode (optional)":"बारकोड नंबर (ज़रूरी नहीं)", "Scan barcode":"बारकोड स्कैन करें", "Stop camera":"कैमरा बंद करें",
+  "Look up":"खोजें", "Point camera at box barcode":"दवा के डिब्बे का बारकोड कैमरे के सामने रखें",
+  "Demo family code":"डेमो फैमिली कोड", "(or use a code created on this browser)":"(या इसी ब्राउज़र पर बना कोड डालें)"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -801,8 +812,7 @@ function getInfoEntry(key) {
 /* ---------- views ---------- */
 const views = {
   home() {
-    const auth = readAuth();
-    const hh = session?.type === "user" ? auth.households[session.hhId] : null;
+    const hh = currentHousehold();
     const allPlaces = places(), total = state.meds.length, iss = issues();
     const urgent = [
       ...state.meds.filter(isExpired),
@@ -1094,8 +1104,7 @@ const views = {
 
   settings() {
     const colour = i => ["#0b6b4f","#8b522c","#2f5d9e","#6a4c93","#a5333b"][i % 5];
-    const auth = readAuth();
-    const hh = session?.type === "user" ? auth.households[session.hhId] : null;
+    const hh = currentHousehold();
     return `<div class="home-head" style="margin-bottom:1rem" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 3 })}>
         <div>
           <h1 data-rb="blur-text">${t("Settings")}</h1>
@@ -1106,7 +1115,7 @@ const views = {
         <div class="panel" style="margin-top:0">
           <h2>${t("Household")}</h2>
           ${session?.type === "demo"
-            ? `<div class="code-line"><span>${t("Signed in as")} <strong>${t("Local Demo User")}</strong></span><button type="button" class="quiet-link-btn" data-act="resetDemo">${t("Reset demo data")}</button></div>`
+            ? `<div class="code-line"><span>${t("Signed in as")} <strong>${t("Local Demo User")}</strong> &bull; ${t("Family code")}: <strong>${DEMO_CODE}</strong></span><span class="row" style="gap:.4rem"><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${DEMO_CODE}">${t("Copy code")}</button><button type="button" class="quiet-link-btn" data-act="resetDemo">${t("Reset demo data")}</button></span></div>`
             : hh?.code ? `<div class="code-line"><span>${esc(hh.name)} &bull; ${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
           <div class="setting-row">
             <div style="width:100%">
@@ -1189,6 +1198,7 @@ function authMarkup() {
       <button class="btn full">${t("Sign in")}</button>
     </form>` : authMode === "code" ? `<form id="codeLoginForm" class="auth-form">
       <label class="full">${t("Family code")}<input name="code" required maxlength="10" placeholder="e.g. AZSH57" style="text-transform:uppercase;letter-spacing:.12em;font-weight:700"></label>
+      <p class="muted full" style="margin:-.15rem 0 .2rem;font-size:.82rem">${t("Demo family code")}: <strong>${DEMO_CODE}</strong> ${t("(or use a code created on this browser)")}</p>
       <label class="full">${t("Your name (optional)")}<input name="memberName" maxlength="40" placeholder="${t("e.g. Dadaji or Meera")}"></label>
       <p class="auth-err" role="alert">${esc(authErr)}</p>
       <button class="btn full">${t("Sign in with family code")}</button>
@@ -1721,7 +1731,7 @@ function openDialog(html) {
   if (keep) dlg.appendChild(toastEl);
   if (!dlg.open) dlg.showModal();
 }
-dlg.addEventListener("close", () => { window.speechSynthesis?.cancel(); speakingBtn = null; openId = null; showSeniorTools = false; document.body.appendChild(toastEl); });
+dlg.addEventListener("close", () => { stopBarcodeScanner(); window.speechSynthesis?.cancel(); speakingBtn = null; openId = null; showSeniorTools = false; document.body.appendChild(toastEl); });
 
 function holes(m, cap) {
   const set = new Set((Array.isArray(m.holes) ? m.holes : []).filter(i => Number.isInteger(i) && i < cap));
@@ -1847,15 +1857,25 @@ function checkDupWarning(refKey, editingId) {
 }
 
 function showForm(id, prefillRef = "", prefillLoc = "", prefillName = "", prefillNote = "") {
+  stopBarcodeScanner();
   openId = null;
   const all = places(), here = prefillLoc || (current() === "cabinet" && place !== "all" ? all[place] : all[0]);
-  const m = byId(id) || { name: prefillName || "", ref: prefillRef || "", strength: "", form: "Tablet", qty: 10, unit: "tablets", low: 4, expiry: "", opened: "", location: here || "Cabinet", rx: false, forWhom: personFilter !== "all" ? personFilter : "Everyone", notes: prefillNote || "", photo: "" };
+  const m = byId(id) || { name: prefillName || "", ref: prefillRef || "", barcode: "", strength: "", form: "Tablet", qty: 10, unit: "tablets", low: 4, expiry: "", opened: "", location: here || "Cabinet", rx: false, forWhom: personFilter !== "all" ? personFilter : "Everyone", notes: prefillNote || "", photo: "" };
   const opt = (list, sel) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === sel ? "selected" : ""}>${esc(l)}</option>`).join("");
   const datalist = `<datalist id="presetList">${PRESETS.map(p => `<option value="${esc(p.name)}">${esc(refText(REFERENCES[p.ref])?.name || "")}</option>`).join("")}</datalist>`;
 
   openDialog(`<div class="row between" style="margin-bottom:.75rem"><h1 style="margin:0">${id ? t("Edit") : t("Add medicine")}</h1><button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button></div>
     <form id="medForm" class="form" data-id="${id || ""}">
     ${!id ? `<div class="full chips" aria-label="Quick presets"><span class="muted" style="width:100%;font-size:.88rem">${t("Quick fill common packs:")}</span>${PRESETS.slice(0, 6).map(p => `<button type="button" class="btn quiet sm" data-preset="${esc(p.name)}">${esc(p.name)}</button>`).join("")}</div>` : ""}
+    ${!id ? `<div class="full barcode-bar">
+      <label>${t("Barcode (optional)")}<input name="barcode" maxlength="48" placeholder="8901148000650" value="${esc(m.barcode || "")}" autocomplete="off"></label>
+      <div class="barcode-actions">
+        <button type="button" class="btn quiet sm" id="scanBarcodeBtn">${t("Scan barcode")}</button>
+        <button type="button" class="btn quiet sm" id="lookupBarcodeBtn">${t("Look up")}</button>
+      </div>
+      <div id="camWrap" class="cam-viewfinder" style="display:none;flex-basis:100%"><video id="camVideo" playsinline muted></video><div class="scan-laser" aria-hidden="true"></div><span class="cam-hint">${t("Point camera at box barcode")}</span></div>
+      <div id="barcodeStatus" class="muted" style="flex-basis:100%;font-size:.85rem"></div>
+    </div>` : `<input type="hidden" name="barcode" value="${esc(m.barcode || "")}">`}
     <label class="full">${t("Name on the pack")}<input name="name" list="presetList" required maxlength="60" value="${esc(m.name)}" autocomplete="off"></label>
     ${datalist}
     <label class="full">${t("Salt printed on the pack")}${customSelect({ name: "ref", value: m.ref, options: [["", t("Not listed, or a combination")], ...Object.entries(REFERENCES).map(([k, r]) => [k, refText(r).name])] })}</label>
@@ -1892,6 +1912,11 @@ function showForm(id, prefillRef = "", prefillLoc = "", prefillName = "", prefil
       const p = PRESETS.find(x => x.name.toLowerCase() === form.name.value.trim().toLowerCase());
       if (p) applyPreset(form, p, 0);
     });
+    const scanBtn = $("#scanBarcodeBtn", form);
+    const lookupBtn = $("#lookupBarcodeBtn", form);
+    if (scanBtn) scanBtn.onclick = () => (barcodeStream ? stopBarcodeScanner(form) : startBarcodeScanner(form, 0));
+    if (lookupBtn) lookupBtn.onclick = () => applyBarcodeLookup(form, form.barcode.value, 0);
+    form.barcode?.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); applyBarcodeLookup(form, form.barcode.value, 0); } });
   }
   const rmBtn = $("#rmPhotoBtn", form);
   if (rmBtn) rmBtn.onclick = () => { form.removePhoto.value = "1"; $("#scanPrev", form).style.display = "none"; rmBtn.remove(); };
@@ -1903,6 +1928,8 @@ function showForm(id, prefillRef = "", prefillLoc = "", prefillName = "", prefil
       const dataUrl = await shrink(f);
       const img = $("#scanPrev", form);
       img.src = dataUrl; img.style.display = "block";
+      const decoded = await detectBarcodeFromImage(img);
+      if (decoded && form.barcode) await applyBarcodeLookup(form, decoded, id || 0);
       await tryStripScan(img, form, id || 0);
     } catch (e) { /* ignore preview error */ }
   });
@@ -1918,6 +1945,201 @@ function applyPreset(form, p, editingId) {
   setField(form, "low", p.low);
   form.rx.checked = p.rx;
   checkDupWarning(p.ref, editingId);
+}
+
+let barcodeStream = null, barcodeRaf = 0, barcodeZxing = null;
+function stopBarcodeScanner(formEl) {
+  globalThis.cancelAnimationFrame?.(barcodeRaf); barcodeRaf = 0;
+  if (barcodeZxing) { try { barcodeZxing.reset(); } catch (e) {} barcodeZxing = null; }
+  if (barcodeStream) {
+    barcodeStream.getTracks().forEach(tr => tr.stop());
+    barcodeStream = null;
+  }
+  const root = formEl || dlg;
+  const wrap = $("#camWrap", root);
+  if (wrap) wrap.style.display = "none";
+  const btn = $("#scanBarcodeBtn", root);
+  if (btn) btn.textContent = t("Scan barcode");
+}
+
+function parseGs1Barcode(raw) {
+  const clean = String(raw || "").trim();
+  const norm = clean.replace(/[\x1d()]/g, "");
+  let gtin = clean.replace(/\D/g, "");
+  let expiry = "";
+  const gtinM = norm.match(/^01(\d{14})/);
+  if (gtinM) gtin = gtinM[1];
+  const tail = gtinM ? norm.slice(gtinM[0].length) : norm;
+  const expParen = clean.match(/\(17\)(\d{2})(0[1-9]|1[0-2])(\d{2})/);
+  const expTail = gtinM ? tail.match(/^17(\d{2})(0[1-9]|1[0-2])(\d{2})/) : null;
+  const expPlain = norm.match(/(?:^|\D)17(\d{2})(0[1-9]|1[0-2])(\d{2})/);
+  const em = expParen || expTail || expPlain;
+  if (em) expiry = `20${em[1]}-${em[2]}`;
+  const digits = gtin.length >= 14 && gtin.startsWith("0") ? gtin.slice(1) : gtin;
+  return { raw: clean, digits: digits || clean, gtin, expiry };
+}
+
+function mapFdaDosageForm(rawForm) {
+  const s = String(rawForm || "").toLowerCase();
+  if (/tablet/.test(s)) return ["Tablet", "tablets"];
+  if (/capsule/.test(s)) return ["Capsule", "capsules"];
+  if (/syrup|solution|suspension|liquid|elixir/.test(s)) return ["Syrup", "bottle"];
+  if (/drop|ophthalmic|otic/.test(s)) return ["Drops", "bottle"];
+  if (/ointment|cream|gel|lotion/.test(s)) return ["Ointment", "tube"];
+  if (/powder|granule|sachet/.test(s)) return ["Sachet", "sachets"];
+  return ["Other", "packs"];
+}
+
+function findLocalRef(text) {
+  const s = String(text || "").trim().toLowerCase();
+  if (!s) return "";
+  const brand = typeof resolveBrandEntry === "function" ? resolveBrandEntry(s) : null;
+  if (brand?.ref && Object.hasOwn(REFERENCES, brand.ref)) return brand.ref;
+  if (s.includes("acetaminophen") || s.includes("paracetamol")) return "paracetamol";
+  for (const [k, r] of Object.entries(REFERENCES)) {
+    if (s.includes(k) || s.includes(String(r.name || "").toLowerCase())) return k;
+  }
+  return "";
+}
+
+async function lookupBarcode(rawCode) {
+  const parsed = parseGs1Barcode(rawCode);
+  const keys = [...new Set([
+    parsed.raw,
+    parsed.digits,
+    parsed.gtin,
+    parsed.digits.replace(/^0+/, ""),
+    parsed.digits.length === 12 ? "0" + parsed.digits : ""
+  ].filter(Boolean))];
+  const savedMap = state?.barcodeMap || {};
+  for (const k of keys) {
+    if (savedMap[k]) return { source: "Household memory", ...parsed, hit: savedMap[k] };
+  }
+  const demoMap = typeof DEMO_BARCODES !== "undefined" ? DEMO_BARCODES : {};
+  for (const k of keys) {
+    if (demoMap[k]) return { source: "Pack database", ...parsed, hit: demoMap[k] };
+  }
+  const upcDigits = parsed.digits.replace(/\D/g, "");
+  if (upcDigits.length >= 8 && typeof fetch === "function") {
+    try {
+      const candidates = [upcDigits, upcDigits.slice(-12), upcDigits.length === 12 ? "0" + upcDigits : ""].filter(Boolean);
+      const q = candidates.map(c => `openfda.upc:"${c}"`).join("+OR+");
+      const res = await fetch(`https://api.fda.gov/drug/label.json?search=${encodeURIComponent(q)}&limit=1`);
+      if (res.ok) {
+        const json = await res.json();
+        const doc = json?.results?.[0];
+        if (doc) {
+          const brand = doc.openfda?.brand_name?.[0] || doc.openfda?.generic_name?.[0] || "";
+          const generic = doc.openfda?.generic_name?.[0] || doc.openfda?.substance_name?.[0] || "";
+          const refKey = findLocalRef(generic) || findLocalRef(brand);
+          const [form, unit] = mapFdaDosageForm(doc.openfda?.dosage_form?.[0]);
+          const rx = /PRESCRIPTION/i.test(doc.openfda?.product_type?.[0] || "");
+          return {
+            source: "OpenFDA",
+            ...parsed,
+            hit: { name: toTitleCase(brand).slice(0, 60), ref: refKey || "", strength: "", form, qty: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 10, unit, low: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 4, rx, notes: generic && !refKey ? `Salt: ${toTitleCase(generic)}` : "" }
+          };
+        }
+      }
+    } catch (e) { /* offline or not indexed on OpenFDA */ }
+  }
+  return { source: "none", ...parsed, hit: null };
+}
+
+async function applyBarcodeLookup(form, rawCode, editingId) {
+  const clean = String(rawCode || "").trim();
+  const status = $("#barcodeStatus", form);
+  if (!clean) {
+    if (status) status.textContent = "Enter or scan a barcode number first.";
+    return null;
+  }
+  if (form.barcode) form.barcode.value = clean;
+  if (status) status.textContent = "Checking barcode...";
+  const res = await lookupBarcode(clean);
+  if (res.expiry && form.expiry && !form.expiry.value) form.expiry.value = res.expiry;
+  if (res.hit) {
+    applyPreset(form, res.hit, editingId);
+    if (res.hit.notes && form.notes && !form.notes.value.trim()) setField(form, "notes", res.hit.notes);
+    if (status) status.textContent = `Matched "${res.hit.name}" (${res.source})${res.expiry ? ` • Expiry ${res.expiry}` : ""}. Verify strength & expiry on the pack.`;
+  } else {
+    if (status) status.textContent = `Barcode ${res.digits} captured${res.expiry ? ` (Expiry ${res.expiry})` : ""} — not in local/OpenFDA directory yet. Save once and this household will remember it next time.`;
+  }
+  return res;
+}
+
+async function detectBarcodeFromImage(imgEl) {
+  if ("BarcodeDetector" in window) {
+    try {
+      const det = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code", "data_matrix"] });
+      const hits = await det.detect(imgEl);
+      if (hits?.[0]?.rawValue) return hits[0].rawValue;
+    } catch (e) {}
+  }
+  if (globalThis.ZXing?.BrowserMultiFormatReader) {
+    try {
+      const reader = new globalThis.ZXing.BrowserMultiFormatReader();
+      const res = await reader.decodeFromImageElement(imgEl);
+      if (res?.getText?.()) return res.getText();
+    } catch (e) {}
+  }
+  return "";
+}
+
+async function startBarcodeScanner(form, editingId) {
+  const status = $("#barcodeStatus", form);
+  const wrap = $("#camWrap", form);
+  const video = $("#camVideo", form);
+  const btn = $("#scanBarcodeBtn", form);
+  if (!navigator.mediaDevices?.getUserMedia) {
+    if (status) status.textContent = "Live camera is unavailable in this browser. Type the barcode number or upload a photo below.";
+    return;
+  }
+  try {
+    if (status) status.textContent = "Starting rear camera...";
+    barcodeStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+    video.srcObject = barcodeStream;
+    await video.play();
+    if (wrap) wrap.style.display = "block";
+    if (btn) btn.textContent = t("Stop camera");
+    if (status) status.textContent = "Hold the box barcode steady inside the green frame.";
+    if ("BarcodeDetector" in window) {
+      const det = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code", "data_matrix"] });
+      let lastTick = 0;
+      const tick = async ts => {
+        if (!barcodeStream) return;
+        if (ts - lastTick > 150 && video.readyState >= 2) {
+          lastTick = ts;
+          try {
+            const hits = await det.detect(video);
+            if (hits?.[0]?.rawValue) {
+              beep(760, 980, .08);
+              stopBarcodeScanner(form);
+              await applyBarcodeLookup(form, hits[0].rawValue, editingId);
+              return;
+            }
+          } catch (e) {}
+        }
+        barcodeRaf = requestAnimationFrame(tick);
+      };
+      barcodeRaf = requestAnimationFrame(tick);
+    } else if (globalThis.ZXing?.BrowserMultiFormatReader) {
+      barcodeZxing = new globalThis.ZXing.BrowserMultiFormatReader();
+      barcodeZxing.decodeFromVideoElement(video, (result) => {
+        if (result?.getText?.() && barcodeStream) {
+          const val = result.getText();
+          beep(760, 980, .08);
+          stopBarcodeScanner(form);
+          applyBarcodeLookup(form, val, editingId);
+        }
+      });
+    } else {
+      stopBarcodeScanner(form);
+      if (status) status.textContent = "Barcode decoder library could not load offline — enter the barcode digits or upload a photo.";
+    }
+  } catch (e) {
+    stopBarcodeScanner(form);
+    if (status) status.textContent = "Camera permission blocked or no camera found — enter the barcode number or upload a photo.";
+  }
 }
 
 async function tryStripScan(imgEl, form, editingId) {
@@ -2146,6 +2368,7 @@ const actions = {
     });
   },
   signOut() {
+    stopBarcodeScanner();
     window.speechSynthesis?.cancel(); speakingBtn = null;
     if (dlg.open) dlg.close();
     setSession(null);
@@ -2544,10 +2767,20 @@ document.addEventListener("submit", async e => {
     const memberName = (d.get("memberName") || "").trim();
     const auth = readAuth();
     const entry = Object.entries(auth.households).find(([, h]) => h.code === code);
-    if (!entry) { authErr = "Family code not found on this browser."; return render(); }
-    const [hhId, hh] = entry;
-    const sess = { type: "user", userId: "code_" + hhId, hhId };
-    const loaded = loadHousehold(sess);
+    let sess, hh, loaded;
+    if (entry) {
+      const [hhId, foundHh] = entry;
+      hh = foundHh;
+      sess = { type: "user", userId: "code_" + hhId, hhId };
+      loaded = loadHousehold(sess);
+    } else if (code === DEMO_CODE) {
+      hh = { name: "Demo Home", code: DEMO_CODE };
+      sess = { type: "demo" };
+      loaded = loadHousehold(sess);
+    } else {
+      authErr = "Family code not found on this browser. Try demo code AZSH57.";
+      return render();
+    }
     if (!loaded) { authErr = "Household data could not be loaded."; return render(); }
     if (memberName) {
       const existing = loaded.members.find(m => m.name.toLowerCase() === memberName.toLowerCase());
@@ -2679,9 +2912,17 @@ document.addEventListener("submit", async e => {
       rx: d.has("rx"),
       qty: Math.max(0, parseInt(d.get("qty"), 10) || 0),
       low: Math.max(0, parseInt(d.get("low"), 10) || 0),
-      opened: (d.get("opened") || "").trim()
+      opened: (d.get("opened") || "").trim(),
+      barcode: (d.get("barcode") || "").trim()
     };
     ["name","ref","strength","form","unit","expiry","location","forWhom","notes"].forEach(k => med[k] = d.get(k).trim());
+    if (med.barcode) {
+      state.barcodeMap = state.barcodeMap || {};
+      const parsedBc = parseGs1Barcode(med.barcode);
+      const entry = { name: med.name, ref: med.ref, strength: med.strength, form: med.form, qty: med.qty || 10, unit: med.unit, low: med.low, rx: med.rx };
+      state.barcodeMap[med.barcode] = entry;
+      if (parsedBc.digits) state.barcodeMap[parsedBc.digits] = entry;
+    }
     if (!state.locations.includes(med.location)) state.locations.push(med.location);
     if (old) {
       if (med.qty > old.qty || med.form !== old.form) { delete old.pack; delete old.holes; }

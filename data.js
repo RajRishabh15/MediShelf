@@ -542,3 +542,13 @@ const BRAND_SALTS = {
   "becosules": { salt: "ascorbic acid", label: "B-Complex + Vitamin C" },
   "paracetamol": { salt: "acetaminophen", label: "Paracetamol (Acetaminophen)", ref: "paracetamol" }
 };
+
+const DEMO_BARCODES = {
+  "8901148000650": { name: "Dolo 650", ref: "paracetamol", strength: "650 mg", form: "Tablet", qty: 15, unit: "tablets", low: 4, rx: false },
+  "8901058000405": { name: "Pan 40", ref: "pantoprazole", strength: "40 mg", form: "Tablet", qty: 15, unit: "tablets", low: 4, rx: true },
+  "8901425000102": { name: "Cetzine", ref: "cetirizine", strength: "10 mg", form: "Tablet", qty: 10, unit: "tablets", low: 3, rx: false },
+  "8901030801020": { name: "Crocin", ref: "paracetamol", strength: "500 mg", form: "Tablet", qty: 15, unit: "tablets", low: 4, rx: false },
+  "8901491100120": { name: "ORS sachets", ref: "ors", strength: "21.8 g", form: "Sachet", qty: 5, unit: "sachets", low: 2, rx: false },
+  "0305730150205": { name: "Ibuprofen 200", ref: "ibuprofen", strength: "200 mg", form: "Tablet", qty: 24, unit: "tablets", low: 6, rx: false },
+  "305730150205": { name: "Ibuprofen 200", ref: "ibuprofen", strength: "200 mg", form: "Tablet", qty: 24, unit: "tablets", low: 6, rx: false }
+};
