@@ -10,7 +10,7 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 
 /* ---------- state & auth ---------- */
 let state = null, session = null, authMode = "login", authErr = "", authBusy = "", pendingShare = "", pendingJoinCode = "", pendingJoinName = "";
-let lang = "en", size = "1", sound = "on", easy = "off", warnDays = 60, query = "", infoQuery = "", infoSel = "paracetamol", personFilter = "all", cabView = "cards", run = null;
+let lang = "en", size = "1", sound = "on", easy = "off", warnDays = 60, query = "", infoQuery = "", infoSel = "paracetamol", personFilter = "all", statusFilter = "all", homeFilter = "all", homeQuery = "", homeSearchOpen = false, cabView = "cards", run = null;
 let place = 0, swing = true, openId = null, bought = new Set(), showSeniorTools = false, speakingBtn = null;
 let landStoryIdx = 0, lastRoute = "", revealIO = null;
 const liveInfoCache = new Map();
@@ -502,7 +502,14 @@ const HI = {
   "Keep at least one storage place": "कम से कम एक जगह रखना ज़रूरी है",
   "View-only members cannot delete places": "सिर्फ देखने वाले सदस्य जगह नहीं हटा सकते",
   "e.g. Dr. Mehta Clinic": "जैसे: डॉ. मेहता क्लिनिक",
-  "e.g. 98765 43210": "जैसे: 98765 43210"
+  "e.g. 98765 43210": "जैसे: 98765 43210",
+  "Low stock": "कम स्टॉक", "Low stocks": "कम स्टॉक", "Expiring soon": "जल्द एक्सपायर", "All stocked": "पूरा स्टॉक",
+  "Critical": "ज़रूरी", "Healthy": "पर्याप्त", "Stock": "स्टॉक", "Alert at": "अलर्ट",
+  "Ready for your first pack": "पहली दवा जोड़ने के लिए तैयार", "Tap + above to stock your cabinet": "शुरू करने के लिए ऊपर + दबाएँ",
+  "Hello,": "नमस्ते,", "Good morning!": "सुप्रभात!", "Good afternoon!": "नमस्कार!", "Good evening!": "शुभ संध्या!",
+  "Prescriptions": "पर्ची वाली", "All packs": "सभी दवाएँ", "Matching packs": "चुनी हुई दवाएँ",
+  "Search medicines or salts...": "दवा या साल्ट का नाम लिखें...", "No packs match this filter": "इस श्रेणी में अभी कोई दवा नहीं है",
+  "Scan": "स्कैन"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -615,8 +622,12 @@ const places = () => [...new Set([...state.locations, ...state.meds.map(m => m.l
 const peopleList = () => [...new Set(state.meds.map(m => (m.forWhom || "").trim()).filter(Boolean))];
 const q = () => query.trim().toLowerCase();
 const matchesPerson = m => personFilter === "all" || (m.forWhom || "").trim().toLowerCase() === personFilter.toLowerCase();
+const matchesStatus = m => statusFilter === "all"
+  || (statusFilter === "rx" && !!m.rx)
+  || (statusFilter === "low" && (isLow(m) || m.qty <= 0))
+  || (statusFilter === "soon" && (isSoon(m) || isExpired(m)));
 const matches = m => {
-  if (!matchesPerson(m)) return false;
+  if (!matchesPerson(m) || !matchesStatus(m)) return false;
   if (!q()) return true;
   const r = ref(m), rt = refText(r);
   return [m.name, m.location, m.forWhom, r?.name, rt?.name, m.notes].join(" ").toLowerCase().includes(q());
@@ -772,19 +783,76 @@ function renderShoppingPanel(inSidebar = false) {
   </aside>`;
 }
 
+function cardStudioImg(m) {
+  if (m.photo) return m.photo;
+  const f = (m.form || "").toLowerCase();
+  if (f === "syrup") return "assets/med-syrup.jpg";
+  if (f === "drops" || f === "ointment" || f === "other") return "assets/med-drops.jpg";
+  return "assets/med-tablets.jpg";
+}
+function featuredStockCard(compact = false) {
+  const lowMeds = state.meds.filter(m => isLow(m) || isExpired(m) || isSoon(m));
+  const lowOnlyCount = state.meds.filter(m => isLow(m) || m.qty <= 0).length;
+  const ranked = [...state.meds].sort((a, b) => {
+    const score = x => (isExpired(x) ? 4 : isLow(x) ? 3 : isSoon(x) ? 2 : 0) + (1 - Math.min(1, x.qty / capOf(x)));
+    return score(b) - score(a);
+  });
+  const focus = ranked[0] || null;
+  const badgeTone = !focus ? "ok" : isExpired(focus) || isLow(focus) ? "bad" : isSoon(focus) ? "warn" : "ok";
+  const badgeLabel = !focus ? "Healthy" : isExpired(focus) ? "Expired" : isLow(focus) ? "Critical" : isSoon(focus) ? "Expiring" : "Healthy";
+  const cap = focus ? capOf(focus) : 10;
+  const pct = focus ? Math.max(8, Math.min(100, Math.round((focus.qty / cap) * 100))) : 100;
+  const pillLabel = lowOnlyCount
+    ? (lang === "hi" ? `${lowOnlyCount} ${t("Low stock")}` : `${lowOnlyCount} ${t(lowOnlyCount === 1 ? "Low stock" : "Low stocks")}`)
+    : lowMeds.length
+      ? (lang === "hi" ? `${lowMeds.length} ${t("flagged")}` : `${lowMeds.length} ${t("flagged")}`)
+      : t("All stocked");
+  return `<section class="stock-spotlight ${compact ? "is-compact" : ""} rb-spotlight" data-rb="tilt-card" data-tilt-max="4" ${ac({ trigger: "mount", distance: 30, duration: 0.58 })}>
+    <img src="assets/med-jar-hero.jpg" alt="" class="stock-spot-bg" aria-hidden="true">
+    <div class="stock-spot-scrim" aria-hidden="true"></div>
+    <div class="stock-spot-top">
+      <span class="spot-pill"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 2a10 10 0 1 0 10 10H12V2Z" opacity=".92"/></svg><span>${esc(pillLabel)}</span></span>
+      ${canEdit() ? `<button type="button" class="spot-add-btn" data-act="add" aria-label="${t("Add medicine")}" title="${t("Add medicine")}">+</button>` : ""}
+    </div>
+    ${focus ? `<button type="button" class="spot-glass" data-open="${focus.id}">
+      <div class="spot-glass-head">
+        <div class="spot-glass-title">
+          <strong>${esc(focus.name)}${focus.strength ? ` <span>${esc(focus.strength)}</span>` : ""}</strong>
+          <small>${t("Stock")}: ${focus.qty} ${esc(unitLabel(focus.unit))} &bull; ${t("Alert at")}: ${focus.low}</small>
+        </div>
+        <span class="spot-badge ${badgeTone}">${t(badgeLabel)}</span>
+      </div>
+      <div class="spot-meter"><i class="${badgeTone}" style="width:${pct}%"></i></div>
+    </button>` : `<div class="spot-glass static"><div class="spot-glass-title"><strong>${t("Ready for your first pack")}</strong><small>${t("Tap + above to stock your cabinet")}</small></div></div>`}
+  </section>`;
+}
 function item(m) {
-  const hasFilter = q() || personFilter !== "all";
+  const hasFilter = q() || personFilter !== "all" || statusFilter !== "all";
   const found = hasFilter ? (matches(m) ? "found" : "dim") : "";
   const canTake = !isExpired(m) && m.qty > 0 && canEdit();
   const inShop = inShoppingList(m);
   const pTag = priorityTag(m);
+  const cap = capOf(m);
+  const pct = Math.max(8, Math.min(100, Math.round((m.qty / cap) * 100)));
+  const meterTone = isExpired(m) || isLow(m) ? "bad" : isSoon(m) ? "warn" : "ok";
   const sub = easy === "on"
     ? `${m.qty} ${esc(unitLabel(m.unit))}`
-    : `${m.qty} ${esc(unitLabel(m.unit))} &bull; ${fmtExp(m)}`;
+    : `${esc(m.strength || m.form)} &bull; ${fmtExp(m)}`;
   return `<div class="slot rb-anim-item">
     <div class="item pack-card ${m.rx ? "rx" : ""} ${isExpired(m) ? "expired" : ""} ${found}" data-drag="${m.id}" data-rb="tilt-card" data-tilt-max="7">
       <button type="button" class="pack-open-btn" data-open="${m.id}">
-        <span class="pack-thumb">${pTag}${m.rx ? `<span class="rx-stamp">Rx</span>` : ""}${packArt(m)}</span>
+        <span class="pack-thumb">
+          <span class="pack-desktop-art"><span class="art">${packArt(m)}</span></span>
+          <span class="pack-mob-studio">
+            <img class="pack-studio-img" src="${esc(cardStudioImg(m))}" alt="" loading="lazy" draggable="false">
+            <span class="pack-thumb-scrim" aria-hidden="true"></span>
+            <span class="pack-stock-glass">
+              <span class="pack-stock-row"><span>${m.qty} ${esc(unitLabel(m.unit))}</span><small>${m.low ? `${t("Alert at")} ${m.low}` : esc(formLabel(m.form))}</small></span>
+              <span class="pack-meter"><i class="${meterTone}" style="width:${pct}%"></i></span>
+            </span>
+          </span>
+          ${pTag}${m.rx ? `<span class="rx-stamp">Rx</span>` : ""}
+        </span>
         <span class="pack-body">
           <strong>${esc(m.name)}</strong>
           <span class="pack-meta">${sub}</span>
@@ -810,7 +878,7 @@ function listRow(m) {
   </tr>`;
 }
 function placeRow() {
-  const hasFilter = q() || personFilter !== "all";
+  const hasFilter = q() || personFilter !== "all" || statusFilter !== "all";
   const iss = issues();
   const warnIco = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>`;
   return `<button type="button" class="room-tab" data-place="all" aria-pressed="${place === "all"}">${placeArt("shelves")}<span>${t("All places")}</span><small class="room-cnt">${state.meds.length}</small></button>` +
@@ -824,7 +892,8 @@ function placeRow() {
     (canEdit() ? `<button type="button" class="btn quiet sm add-room-btn" data-act="addPlaceDlg">+ ${t("Add place")}</button>` : "");
 }
 function cabinet(loc) {
-  const list = state.meds.filter(m => m.location === loc && (easy !== "on" || matchesPerson(m)));
+  const list = state.meds.filter(m => m.location === loc && (easy !== "on" || matchesPerson(m)) && (statusFilter === "all" || matchesStatus(m)));
+  if (statusFilter !== "all" && place === "all" && !list.length) return "";
   const last = state.checks[loc];
   const metaHeader = place === "all"
     ? `<div class="cab-head"><div><h2>${esc(placeLabel(loc))}</h2><span class="tag info">${t(kindLabels[placeKind(loc)])}</span></div><span class="muted">${last ? `${t("Checked")} ${fmtDay(last.at)}` : t("Not checked yet")}</span></div>`
@@ -867,25 +936,27 @@ function stage() {
   return place === "all" ? all.map(cabinet).join("") : cabinet(all[place] ?? all[0] ?? "Cabinet");
 }
 function answer() {
-  if (!q() && personFilter === "all") return "";
+  if (!q() && personFilter === "all" && statusFilter === "all") return "";
   const hits = state.meds.filter(matches);
   if (!hits.length) {
     return q()
       ? (lang === "hi"
         ? "घर में इस नाम की कोई दवा नहीं मिली। यहाँ सिर्फ दवा, साल्ट, जगह या व्यक्ति के नाम से खोजा जाता है, लक्षण से नहीं।"
         : "No medicine by that name at home. Search uses names, salts, places and people, not symptoms.")
-      : (lang === "hi"
-        ? `${esc(personLabel(personFilter))} के लिए कोई दवा नहीं मिली।`
-        : `No medicines assigned to ${esc(personFilter)}.`);
+      : statusFilter !== "all"
+        ? (lang === "hi" ? "इस श्रेणी में अभी कोई दवा नहीं है।" : "No medicines match this filter right now.")
+        : (lang === "hi"
+          ? `${esc(personLabel(personFilter))} के लिए कोई दवा नहीं मिली।`
+          : `No medicines assigned to ${esc(personFilter)}.`);
   }
   return hits.length === 1
     ? `${esc(hits[0].name)} → ${esc(placeLabel(hits[0].location))}`
     : (lang === "hi"
-      ? `${hits.length} दवाएँ मिलीं। ऊपर रोशन जगहों पर देखें।`
-      : `${hits.length} packs found. Look for the glowing places.`);
+      ? `${hits.length} दवाएँ मिलीं।`
+      : `${hits.length} packs shown.`);
 }
 function searchChanged() {
-  if ((q() || personFilter !== "all") && place !== "all") {
+  if ((q() || personFilter !== "all" || statusFilter !== "all") && place !== "all") {
     const all = places(), here = state.meds.some(m => m.location === all[place] && matches(m)), hit = state.meds.find(matches);
     swing = !here && !!hit; if (swing) place = all.indexOf(hit.location);
   } else swing = false;
@@ -992,7 +1063,8 @@ function parseRxTermsFallback(data, rawQuery, brandHit) {
       name: brandHit ? `${cleanName} (${brandHit.brand})` : cleanName,
       generic: cleanName,
       brandHint: brandHit ? brandHit.brand : "",
-      uses: `Verified NLM RxTerms entry${strengthList ? ` — available forms/strengths: ${strengthList}` : ""}.`,
+      uses: "",
+      strengthList,
       warnings: ["Ask a doctor or pharmacist before starting or combining medicines.", "Check full precautions and drug interactions on DailyMed or MedlinePlus."],
       storageNote: "Follow the temperature and moisture instructions printed on the pack.",
       storageRule: "dry",
@@ -1007,7 +1079,7 @@ function summarizeMedicineUses(rawText, maxLen = 210) {
   const clean = String(rawText || "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
   if (!clean) return "";
   const isJargon = s => /\b(monocarboxylic|carboxylic|ester of|enantiomer|conjugate (acid|base)|it has a role as|ec \d+\.\d+|molecular (weight|formula)|iupac|derivative of|member of the class)\b/i.test(s);
-  const isUse = s => /\b(used (to|for|in)|indicated for|treats?|treating|reliev(e|es|ing)|reduces?|manag(e|es|ing|ement)|pain|fever|allergy|inflammation|swelling|infection|acidity|ulcer|nausea|vomiting|cough|blood pressure|sugar|diabetes|diarrhea|constipation)\b/i.test(s);
+  const isUse = s => /\b(used (to|for|in)|indicated for|treats?|treating|reliev(e|es|ing)|reduces?|manag(e|es|ing|ement)|pain|fever|allergy|inflammation|swelling|infection|acidity|ulcer|nausea|vomiting|cough|blood pressure|sugar|diabetes|diarrhea|constipation|disorder|atrophy|disease|symptom)\b/i.test(s);
   const sents = clean.split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
   const useful = sents.filter(s => !isJargon(s) && isUse(s));
   const picked = useful.length ? useful : sents.filter(s => !isJargon(s));
@@ -1034,7 +1106,7 @@ function parseGlobalDrugFallback(pubDesc, wikiSummary, searchTerm, rawQuery, bra
     .filter(s => s.length > 32);
   const pubUseText = pubTexts.map(s => summarizeMedicineUses(s, 220)).find(Boolean) || pubTexts.sort((a, b) => b.length - a.length)[0] || "";
   const wikiOk = wikiSummary && wikiSummary.type === "standard" && typeof wikiSummary.extract === "string" &&
-    /\b(medication|medicine|drug|nsaid|anti-inflammatory|analgesic|antibiotic|antihistamine|proton[- ]pump|antidiabetic|antihypertensive|pain|fever|acid|treat|pharmacology|pharmaceutical|tablet|capsule)\b/i.test(`${wikiSummary.description || ""} ${wikiSummary.extract}`);
+    /\b(medication|medicine|drug|nsaid|anti-inflammatory|analgesic|antibiotic|antihistamine|proton[- ]pump|antidiabetic|antihypertensive|pain|fever|acid|treat|pharmacology|pharmaceutical|tablet|capsule|injection|therapy|disorder|disease|atrophy)\b/i.test(`${wikiSummary.description || ""} ${wikiSummary.extract}`);
   const wikiUseText = wikiOk ? summarizeMedicineUses(wikiSummary.extract, 220) : "";
   const uses = wikiUseText || pubUseText;
   if (!uses) return [];
@@ -1065,6 +1137,19 @@ function parseGlobalDrugFallback(pubDesc, wikiSummary, searchTerm, rawQuery, bra
     url,
     revised: "Global"
   }]];
+}
+async function fetchGlobalDrugUses(termName, rawQuery, brandHit) {
+  const safe = String(termName || "").replace(/"/g, "").trim();
+  if (!safe) return [];
+  const termCap = encodeURIComponent(toTitleCase(safe));
+  const termRaw = encodeURIComponent(safe);
+  const [rPub, rWiki] = await Promise.allSettled([
+    fetch(`https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${termRaw}/description/JSON`),
+    fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${termCap}`)
+  ]);
+  const pubDesc = rPub.status === "fulfilled" && rPub.value.ok ? await rPub.value.json().catch(() => null) : null;
+  const wikiSummary = rWiki.status === "fulfilled" && rWiki.value.ok ? await rWiki.value.json().catch(() => null) : null;
+  return parseGlobalDrugFallback(pubDesc, wikiSummary, safe, rawQuery, brandHit);
 }
 async function searchLiveInfo(force = false) {
   const raw = infoQuery.trim();
@@ -1110,21 +1195,42 @@ async function searchLiveInfo(force = false) {
     if (!items.length) {
       const rxUrl = `https://clinicaltables.nlm.nih.gov/api/rxterms/v3/search?terms=${encodeURIComponent(searchTerm)}&ef=DISPLAY_NAME,STRENGTHS_AND_FORMS&maxList=6`;
       const r2 = await fetch(rxUrl);
+      let rxItems = [];
       if (r2.ok) {
         const d2 = await r2.json();
-        items = parseRxTermsFallback(d2, raw, brandHit);
+        rxItems = parseRxTermsFallback(d2, raw, brandHit);
       }
-    }
-    if (!items.length) {
-      const termCap = encodeURIComponent(toTitleCase(safeTerm));
-      const termRaw = encodeURIComponent(safeTerm);
-      const [rPub, rWiki] = await Promise.allSettled([
-        fetch(`https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${termRaw}/description/JSON`),
-        fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${termCap}`)
-      ]);
-      const pubDesc = rPub.status === "fulfilled" && rPub.value.ok ? await rPub.value.json().catch(() => null) : null;
-      const wikiSummary = rWiki.status === "fulfilled" && rWiki.value.ok ? await rWiki.value.json().catch(() => null) : null;
-      items = parseGlobalDrugFallback(pubDesc, wikiSummary, searchTerm, raw, brandHit);
+      const resolvedName = rxItems[0]?.[1]?.generic || safeTerm;
+      if (rxItems.length && resolvedName.toLowerCase() !== safeTerm.toLowerCase()) {
+        const r1b = await fetch(`https://api.fda.gov/drug/label.json?search=${encodeURIComponent(`(openfda.generic_name:"${resolvedName}"+openfda.substance_name:"${resolvedName}")`)}&limit=4`);
+        if (r1b.ok) {
+          const d1b = await r1b.json();
+          items = parseOpenFdaResults(d1b.results, raw, brandHit);
+        }
+      }
+      if (!items.length) {
+        const globalItems = await fetchGlobalDrugUses(resolvedName, raw, brandHit);
+        if (globalItems.length) {
+          const gRef = globalItems[0][1];
+          if (rxItems.length) {
+            items = rxItems.map(([k, rx], idx) => [k, {
+              ...rx,
+              uses: idx === 0
+                ? `${gRef.uses}${rx.strengthList ? ` Available packs: ${rx.strengthList}.` : ""}`
+                : `${gRef.uses}`,
+              source: `${gRef.source} + NLM`,
+              url: gRef.url || rx.url
+            }]);
+          } else {
+            items = globalItems;
+          }
+        } else if (rxItems.length) {
+          items = rxItems.map(([k, rx]) => [k, {
+            ...rx,
+            uses: `Ask a doctor or pharmacist what this medicine is used for${rx.strengthList ? ` (common packs: ${rx.strengthList})` : ""}.`
+          }]);
+        }
+      }
     }
     if (infoQuery.trim() !== raw) return;
     liveInfoCache.set(cacheKey, items);
@@ -1144,6 +1250,59 @@ function getInfoEntry(key) {
   if (Object.hasOwn(REFERENCES, key)) return { ref: REFERENCES[key], isLive: false };
   const live = liveInfoResults.find(([k]) => k === key);
   return live ? { ref: live[1], isLive: true } : null;
+}
+
+function timeGreeting() {
+  const h = new Date().getHours();
+  if (h < 12) return t("Good morning!");
+  if (h < 17) return t("Good afternoon!");
+  return t("Good evening!");
+}
+function homeFilteredMeds() {
+  const hq = homeQuery.trim().toLowerCase();
+  const score = x => (isExpired(x) ? 4 : isLow(x) ? 3 : isSoon(x) ? 2 : 0) + (1 - Math.min(1, x.qty / capOf(x)));
+  return state.meds.filter(m => {
+    const okF = homeFilter === "all"
+      || (homeFilter === "rx" && !!m.rx)
+      || (homeFilter === "low" && (isLow(m) || m.qty <= 0))
+      || (homeFilter === "soon" && (isSoon(m) || isExpired(m)));
+    if (!okF) return false;
+    if (!hq) return true;
+    const r = ref(m), rt = refText(r);
+    return [m.name, m.location, m.forWhom, r?.name, rt?.name, m.notes].join(" ").toLowerCase().includes(hq);
+  }).sort((a, b) => score(b) - score(a));
+}
+function renderHomeFilteredSection() {
+  const list = homeFilteredMeds();
+  const shown = list.slice(0, 4);
+  const label = homeFilter === "rx" ? t("Prescriptions")
+    : homeFilter === "low" ? t("Low stock")
+      : homeFilter === "soon" ? t("Expiring soon")
+        : t("Matching packs");
+  if (!state.meds.length && canEdit()) {
+    return `<div class="empty-start">
+      <div><strong>${t("Start your household cabinet in 30 seconds")}</strong><p class="muted" style="margin:.2rem 0 0">${t("Add a common pack in one tap, or use + on the jar card.")}</p></div>
+      <div class="row">
+        <button class="btn quiet sm" data-quick-add="Dolo 650">+ Dolo 650</button>
+        <button class="btn quiet sm" data-quick-add="ORS sachets">+ ORS sachets</button>
+        <button class="btn quiet sm" data-quick-add="Cetzine">+ Cetzine</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="ph-packs-head">
+      <h2>${label} <small class="muted">(${list.length})</small></h2>
+      <a href="#cabinet" class="btn quiet sm">${t("Open cabinet")} &rarr;</a>
+    </div>
+    ${shown.length
+      ? `<div class="ph-pack-grid">${shown.map(item).join("")}</div>`
+      : `<div class="panel"><p class="muted" style="margin:0">${t("No packs match this filter")}</p></div>`}`;
+}
+function refreshHomeFiltered() {
+  $$("[data-ph-filter]").forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.phFilter === homeFilter)));
+  const box = $("#phHomePacksWrap");
+  if (!box) return;
+  box.innerHTML = renderHomeFilteredSection();
+  initTiltedCards(box);
 }
 
 /* ---------- views ---------- */
@@ -1204,6 +1363,10 @@ const views = {
       ? `<ul class="lines compact-log rb-anim-list">${state.log.slice(0, 5).map(e => `<li class="rb-anim-item"><span>${formatLogEntry(e, true)}</span><span class="log-date">${fmtDay(e.at)}</span></li>`).join("")}</ul>`
       : `<p class="muted" style="margin-top:.5rem">${t("Changes made by anyone in the household appear here.")}</p>`;
 
+    const dupWarnMob = dupList.length
+      ? `<div class="banner warn" style="margin:0"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. ${t("Taking both together can mean a double dose.")}</div>`
+      : "";
+
     const todayStr = new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" });
     const okCount = Math.max(0, total - iss.length);
     const readyPct = total ? Math.round((okCount / total) * 100) : 100;
@@ -1211,7 +1374,8 @@ const views = {
     const checkedEntries = Object.entries(state.checks || {}).sort((a, b) => (b[1]?.at || 0) - (a[1]?.at || 0));
     const latestCheck = checkedEntries[0];
 
-    return `<section class="home-hero" ${ac({ trigger: "mount", distance: 28, duration: 0.65, blur: 4, stagger: 0.06 })}>
+    const deskHtml = `<div class="home-desk-wrap">
+      <section class="home-hero" ${ac({ trigger: "mount", distance: 28, duration: 0.65, blur: 4, stagger: 0.06 })}>
         <h1 data-rb="typewriter">${t("Welcome back.")}</h1>
         <p class="home-name">${esc(me().name)}</p>
         <p class="home-summary">${esc(todayStr)} &bull; ${lang === "hi" ? `${total} ${t(total === 1 ? "item" : "items")} (${allPlaces.length} ${t("places")})` : `${total} ${t(total === 1 ? "item" : "items")} across ${allPlaces.length} ${allPlaces.length === 1 ? "place" : "places"}`}</p>
@@ -1271,7 +1435,51 @@ const views = {
             ${logHtml}
           </section>
         </div>
-      </div>`;
+      </div>
+    </div>`;
+
+    const mobHtml = `<div class="home-mob-wrap">
+      <section class="ph-hero">
+        <p class="ph-hello">${t("Hello,")} ${esc(me().name)}</p>
+        <h1 class="ph-greet">${timeGreeting()}</h1>
+        <div class="ph-filter-row">
+          <button type="button" class="ph-search-circle" id="phSearchToggle" data-ph-search="1" aria-label="${t("Search")}" aria-expanded="${homeSearchOpen || !!homeQuery}">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </button>
+          <div class="ph-chip-strip" role="group" aria-label="${t("Quick status filters")}">
+            <button type="button" class="ph-chip" data-ph-filter="all" aria-pressed="${homeFilter === "all"}">${t("All packs")}</button>
+            <button type="button" class="ph-chip" data-ph-filter="rx" aria-pressed="${homeFilter === "rx"}">${t("Prescriptions")}</button>
+            <button type="button" class="ph-chip" data-ph-filter="low" aria-pressed="${homeFilter === "low"}">${t("Low stock")}</button>
+            <button type="button" class="ph-chip" data-ph-filter="soon" aria-pressed="${homeFilter === "soon"}">${t("Expiring soon")}</button>
+          </div>
+        </div>
+        <div class="ph-search-wrap" id="phHomeSearchWrap" ${homeSearchOpen || homeQuery ? "" : "hidden"}>
+          <input type="search" id="phHomeSearch" class="ph-search-input" placeholder="${t("Search medicines or salts...")}" aria-label="${t("Search medicines or salts...")}" value="${esc(homeQuery)}">
+        </div>
+      </section>
+      <div class="ph-home-grid">
+        <div class="ph-spot-col">
+          ${featuredStockCard(false)}
+          ${dupWarnMob}
+        </div>
+        <div class="ph-right-col">
+          <section class="ph-packs-sec" id="phHomePacksWrap">
+            ${renderHomeFilteredSection()}
+          </section>
+          <section class="panel" style="margin-top:0">
+            <h2>${t("Opened bottle clocks")}</h2>
+            ${clocksHtml}
+          </section>
+          <section class="panel" style="margin-top:0">
+            <h2>${t("Recent changes")}</h2>
+            ${hh?.code ? `<div class="code-line"><span>${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
+            ${logHtml}
+          </section>
+        </div>
+      </div>
+    </div>`;
+
+    return deskHtml + mobHtml;
   },
 
   cabinet() {
@@ -1304,13 +1512,19 @@ const views = {
           <div class="seg seg-sm cab-view-seg" role="group" aria-label="View mode">
             <button type="button" data-cab-view="cards" aria-pressed="${cabView === "cards"}">${t("Cards")}</button><button type="button" data-cab-view="list" aria-pressed="${cabView === "list"}">${t("List")}</button>
           </div>
-          <button class="btn sm rb-magnet" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
+        <button type="button" class="btn sm rb-magnet" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
         </div>
+      </div>
+      <div class="cab-status-strip" role="group" aria-label="${t("Quick status filters")}">
+        <button type="button" class="btn quiet sm" data-cab-status="all" aria-pressed="${statusFilter === "all"}">${lang === "hi" ? "सभी" : "All"}</button>
+        <button type="button" class="btn quiet sm" data-cab-status="rx" aria-pressed="${statusFilter === "rx"}">${t("Prescriptions")}</button>
+        <button type="button" class="btn quiet sm" data-cab-status="low" aria-pressed="${statusFilter === "low"}">${t("Low stock")}</button>
+        <button type="button" class="btn quiet sm" data-cab-status="soon" aria-pressed="${statusFilter === "soon"}">${t("Expiring soon")}</button>
       </div>
       <p class="answer" id="answer" role="status">${answer()}</p>
       <div class="room-tabs" id="places">${placeRow()}</div>
       <div class="cab-layout">
-        <div class="cab-main">${emptyStarter}${dupHtml}<div id="stage">${stage()}</div></div>
+        <div class="cab-main">${emptyStarter}${dupHtml}<div id="stage">${stage() || `<div class="panel"><p class="muted" style="margin:0">${lang === "hi" ? "इस श्रेणी में अभी कोई दवा नहीं मिली।" : "No medicines match this filter yet."}</p></div>`}</div></div>
         <div class="cab-shop-col" ${ac({ trigger: "mount", distance: 30, duration: 0.58, delay: 0.08 })}><div id="cabShop">${renderShoppingPanel(true)}</div>${disposalHtml}</div>
       </div>`;
   },
@@ -2267,11 +2481,15 @@ function render() {
   $("#appFoot").hidden = !signedIn;
   $("#landNav").hidden = signedIn;
   const whoWrap = $("#whoWrap"); if (whoWrap) whoWrap.hidden = !signedIn;
+  const headAlerts = $("#headAlerts"), headAvatar = $("#headAvatar"), phDock = $("#phDock");
   if ($("#signOut")) { $("#signOut").hidden = !signedIn; $("#signOut").title = t("Sign out"); $("#signOut").setAttribute("aria-label", t("Sign out")); }
   if (!signedIn) {
     pillCache.delete("main-tabs");
     if ($("#whoBtn")) $("#whoBtn").textContent = "";
     if ($("#whoPop")) $("#whoPop").innerHTML = "";
+    if (headAlerts) headAlerts.hidden = true;
+    if (headAvatar) headAvatar.hidden = true;
+    if (phDock) { phDock.hidden = true; phDock.innerHTML = ""; }
     $("#tabs").innerHTML = "";
     $("#view").className = "";
     $("#view").innerHTML = landingView();
@@ -2289,6 +2507,25 @@ function render() {
   if (place !== "all" && place !== "attn" && place >= places().length) place = 0;
   const v = current(), n = issues().length;
   const curMember = me();
+  if (headAlerts) {
+    headAlerts.hidden = false;
+    headAlerts.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span>${n}</span>`;
+    headAlerts.setAttribute("aria-label", `${n} ${t("flagged")}`);
+    headAlerts.dataset.hasIssues = n ? "1" : "0";
+  }
+  if (headAvatar) {
+    headAvatar.hidden = false;
+    headAvatar.textContent = (curMember.name?.[0] || "M").toUpperCase();
+    headAvatar.title = `${curMember.name} • ${t("Settings")}`;
+  }
+  if (phDock) {
+    phDock.hidden = false;
+    const scanBtn = canEdit()
+      ? `<button type="button" class="ph-dock-side" data-act="addScan" title="${t("Scan barcode")}" aria-label="${t("Scan barcode")}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg></button>`
+      : `<a href="#info" class="ph-dock-side" aria-label="${t("Info")}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></a>`;
+    const dockLinks = TABS.map(([k, l]) => `<a href="#${k}" data-tab="${k}" ${k === v ? 'aria-current="page"' : ""} title="${t(l)}" aria-label="${t(l)}">${tabArt(k)}</a>`).join("");
+    phDock.innerHTML = `${scanBtn}<div class="ph-dock-capsule">${dockLinks}</div>`;
+  }
   if ($("#whoBtn")) $("#whoBtn").textContent = `${curMember.name}${curMember.role === "view" ? ` (${t("View only")})` : ""}`;
   if ($("#whoPop")) $("#whoPop").innerHTML = state.members.map(m => `<button type="button" data-who-id="${m.id}" aria-current="${m.id === curMember.id}">${esc(m.name)}${m.role === "view" ? ` (${t("View only")})` : ""}</button>`).join("");
   const tabsEl = $("#tabs");
@@ -3335,10 +3572,16 @@ const actions = {
     window.speechSynthesis?.cancel(); speakingBtn = null;
     if (dlg.open) dlg.close();
     setSession(null);
-    state = null; run = null; query = ""; infoQuery = ""; personFilter = "all"; place = 0; bought.clear(); authErr = "";
+    state = null; run = null; query = ""; infoQuery = ""; personFilter = "all"; statusFilter = "all"; homeFilter = "all"; homeQuery = ""; homeSearchOpen = false; place = 0; bought.clear(); authErr = "";
     render();
   },
   add: () => canEdit() && showForm(),
+  addScan() {
+    if (!canEdit()) return;
+    showForm();
+    const form = $("#medForm", dlg);
+    if (form) startBarcodeScanner(form, 0);
+  },
   addRef(id, b) {
     if (!canEdit()) return;
     const entry = getInfoEntry(b.dataset.ref);
@@ -3739,10 +3982,24 @@ document.addEventListener("click", e => {
     }, t("Removed from shopping list"));
     return;
   }
-  if (d.homeAttn) { place = "attn"; history.replaceState(null, "", "#cabinet"); return render(); }
+  if (d.homeAttn || b.id === "headAlerts") { place = issues().length ? "attn" : "all"; history.replaceState(null, "", "#cabinet"); return render(); }
+  if (d.phFilter) { homeFilter = d.phFilter; return refreshHomeFiltered(); }
+  if (d.phSearch) {
+    homeSearchOpen = !homeSearchOpen || !!homeQuery;
+    const w = $("#phHomeSearchWrap"), inp = $("#phHomeSearch");
+    if (w) { w.hidden = !homeSearchOpen; if (homeSearchOpen) inp?.focus(); }
+    b.setAttribute("aria-expanded", String(homeSearchOpen));
+    return;
+  }
   if (d.homePlace !== undefined) { place = +d.homePlace; history.replaceState(null, "", "#cabinet"); return render(); }
   if (d.quickUse) { spawnClickSpark(e.clientX, e.clientY); beep(900, 180); return takeOne(+d.quickUse, undefined, false); }
   if (d.cabView) { const prevC = cabView; cabView = d.cabView; render(); return triggerStageMotion(cabView === "list" && prevC === "cards" ? 1 : -1); }
+  if (d.cabStatus) {
+    statusFilter = d.cabStatus;
+    if (statusFilter !== "all") place = "all";
+    render();
+    return triggerStageMotion(1);
+  }
   if (d.open) { beep(600, 760, .06); return showMed(+d.open); }
   if (d.place) {
     const order = [...places().map((_, i) => String(i)), "all", "attn"];
@@ -3788,6 +4045,7 @@ document.addEventListener("click", e => {
 document.addEventListener("input", e => {
   if (!session || !state) return;
   if (e.target.id === "q") { query = e.target.value; searchChanged(); }
+  if (e.target.id === "phHomeSearch") { homeQuery = e.target.value; refreshHomeFiltered(); }
   if (e.target.id === "iq") {
     infoQuery = e.target.value;
     infoInHomeOnly = false;
