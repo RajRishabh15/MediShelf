@@ -4,34 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MediShelf — Household Medicine Cabinet</title>
-<meta name="description" content="MediShelf helps families keep track of medicines already at home: where they are kept, when they expire, and verified information in English, Hindi, and Marathi.">
+<meta name="description" content="MediShelf helps families keep track of medicines already at home: where they are kept, when they expire, and verified information in English and Hindi.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
 <header class="top" id="appHeader">
-  <div class="safety-strip">
-    <div class="wrap safety-strip-in">
-      <span data-t="MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.">MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.</span>
-    </div>
-  </div>
   <div class="wrap bar">
-    <a class="brand" href="#cabinet">
+    <a class="brand" href="#home">
       <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="3" width="28" height="26" rx="3"/><path d="M2 20h28"/><path class="plus" d="M16 7v9M11.5 11.5h9"/></svg>
       MediShelf
     </a>
+    <nav class="tabs" id="tabs"></nav>
     <div class="tools">
-      <div class="tool-label" id="whoWrap"><span data-t="Using as"></span>
-        <div class="ms-dd" id="whoDd">
-          <button type="button" class="btn quiet sm ms-dd-btn" id="whoBtn" data-dd-toggle aria-expanded="false"></button>
-          <div class="ms-dd-pop" id="whoPop" hidden></div>
-        </div>
-      </div>
-      <button class="btn quiet sm" id="signOut" hidden></button>
+      <button type="button" class="btn quiet sm nav-signout" id="signOut" hidden></button>
     </div>
   </div>
-  <nav class="wrap tabs" id="tabs"></nav>
 </header>
 
 <header class="land-nav" id="landNav" hidden>
@@ -41,14 +30,16 @@
       MediShelf
     </a>
     <nav class="land-links">
-      <a href="#top" class="pill-active">Home</a>
-      <a href="#features" data-t="Why MediShelf">Why MediShelf</a>
-      <a href="#about">About</a>
-      <a href="#sample-packs">Cabinet</a>
+      <a href="#top" class="pill-active" data-t="Home">Home</a>
+      <a href="#features" data-t="How it helps">How it helps</a>
+      <a href="#about" data-t="About">About</a>
     </nav>
     <div class="row">
+      <div class="seg seg-sm" role="group" aria-label="Language">
+        <button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="hi">हिन्दी</button>
+      </div>
       <button type="button" class="btn quiet sm" data-act="openAuth" data-mode="login" data-t="Sign in">Sign in</button>
-      <button type="button" class="btn sm" data-act="signInDemo">Try Demo &rarr;</button>
+      <button type="button" class="btn sm" data-act="signInDemo"><span data-t="Try demo">Try demo</span> &rarr;</button>
     </div>
   </div>
 </header>
@@ -62,8 +53,12 @@
 
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="data.js"></script>
-<script src="art.js"></script>
-<script src="app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="firebase-config.js?v=5"></script>
+<script src="data.js?v=5"></script>
+<script src="art.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

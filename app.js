@@ -3,29 +3,51 @@ const KEY = "medishelf.v1";
 const AUTH_KEY = "medishelf.auth.v1";
 const SESSION_KEY = "medishelf.session.v1";
 const HH_PREFIX = "medishelf.hh.";
+const DEMO_CODE = "AZSH57";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /* ---------- state & auth ---------- */
 let state = null, session = null, authMode = "login", authErr = "", pendingShare = "";
-let lang = "en", size = "1", sound = "on", easy = "off", query = "", infoQuery = "", infoSel = "paracetamol", personFilter = "all", run = null;
+let lang = "en", size = "1", sound = "on", easy = "off", warnDays = 60, query = "", infoQuery = "", infoSel = "paracetamol", personFilter = "all", cabView = "cards", run = null;
 let place = 0, swing = true, openId = null, bought = new Set(), showSeniorTools = false, speakingBtn = null;
-let landCat = "All", landQuery = "", landStoryIdx = 0;
+let landStoryIdx = 0, lastRoute = "", revealIO = null;
+const liveInfoCache = new Map();
+let liveInfoResults = [], liveInfoLoading = false, liveInfoErr = "", liveInfoQueryDone = "", iqTimer = null, infoInHomeOnly = false;
+const cleanSlash = s => String(s || "").replace(/\s*\/\s*/g, " / ");
+const ac = opts => `data-ac='${JSON.stringify(opts).replace(/'/g, "&#39;")}'`;
 const landStories = [
-  { name: "Multi-Room Homes", role: "Kitchen, bedroom & fridge tracking", quote: "Instead of opening three cupboards at night, anyone at home can check where strips are kept and whether moisture-sensitive tablets sit near kitchen steam." },
-  { name: "Elderly Parents", role: "Easy Mode • EN, हिन्दी & मराठी", quote: "With A++ typography and Read Aloud in Hindi or Marathi, parents never squint at small leaflet print—and can spot when eye drops pass their 28-day limit." },
-  { name: "Family Caregivers", role: "Shared Family Code & Custom Rooms", quote: "A 6-character Family Code lets relatives share one live inventory, organise custom shelves or drawers, and avoid buying duplicate salts at the chemist." }
-];
-const landItems = [
-  { id: 1, room: "Kitchen cabinet", cat: "Tablets", ref: "paracetamol", name: "Dolo 650", salt: "Paracetamol 650 mg", form: "Tablet", qty: 5, unit: "tablets", rx: false, exp: "Sep 2027", tag: ["warn", "Warm / steam risk"], rule: "Store cool & dry — kitchen steam degrades strips faster.", canPop: true },
-  { id: 2, room: "Kitchen cabinet", cat: "First Aid", ref: "ors", name: "ORS sachets", salt: "Oral rehydration salts", form: "Sachet", qty: 2, unit: "sachets", rx: false, exp: "Nov 2027", tag: ["warn", "Running low"], rule: "Mix whole sachet in 1 L boiled cooled water; low stock (<= 2).", canPop: true },
-  { id: 3, room: "Bedroom drawer", cat: "Drops", ref: "artificial_tears", name: "Refresh Tears", salt: "Carboxymethylcellulose 0.5%", form: "Drops", qty: 1, unit: "bottle", rx: false, exp: "22d opened", tag: ["warn", "Opened soon"], rule: "Eye drops expire 28 days after opening, regardless of box year.", canPop: false },
-  { id: 4, room: "Bedroom drawer", cat: "Tablets", ref: "pantoprazole", name: "Pan 40", salt: "Pantoprazole 40 mg", form: "Tablet", qty: 10, unit: "tablets", rx: true, exp: "Expired", tag: ["bad", "Expired"], rule: "Expired pack — set aside for pharmacy disposal. Do not use.", canPop: false },
-  { id: 5, room: "Bedroom drawer", cat: "Tablets", ref: "paracetamol", name: "Crocin Advance", salt: "Paracetamol 500 mg", form: "Tablet", qty: 10, unit: "tablets", rx: false, exp: "Jan 2028", tag: ["ok", "In date"], rule: "Same active salt (Paracetamol) as Dolo 650 in Kitchen cabinet.", canPop: true },
-  { id: 6, room: "Fridge door", cat: "Fridge", ref: "metformin", name: "Metformin SR", salt: "Metformin 500 mg", form: "Tablet", qty: 14, unit: "tablets", rx: true, exp: "Aug 2027", tag: ["warn", "Storage check"], rule: "Usually room temperature unless label says fridge; keep cool & dry.", canPop: true },
-  { id: 7, room: "Bedroom drawer", cat: "Syrups", ref: "dextromethorphan", name: "Cough Syrup", salt: "Dextromethorphan HBr", form: "Syrup", qty: 1, unit: "bottle", rx: false, exp: "14d opened", tag: ["ok", "In date"], rule: "Use dosing cup only; track 28–60 day limit after opening.", canPop: false },
-  { id: 8, room: "Travel pouch", cat: "First Aid", ref: "cetirizine", name: "Cetirizine 10mg", salt: "Cetirizine 10 mg", form: "Tablet", qty: 8, unit: "tablets", rx: false, exp: "Dec 2027", tag: ["ok", "In date"], rule: "May cause drowsiness; avoid leaving in warm car travel bags.", canPop: true }
+  {
+    name: "Late-night fever or headache",
+    role: "No more opening every cupboard",
+    quote: "Instead of digging through three shelves in the dark, anyone at home can check MediShelf and see right away that Dolo 650 is in the bedroom drawer.",
+    hi: {
+      name: "रात में अचानक बुखार या सिरदर्द हो",
+      role: "हर अलमारी खोलकर नहीं देखनी पड़ती",
+      quote: "अँधेरे में तीन-चार दराज़ छानने के बजाय, घर का कोई भी व्यक्ति तुरंत देख सकता है कि Dolo 650 बेडरूम की दराज़ में रखी है।"
+    }
+  },
+  {
+    name: "Parents reading tiny foil print",
+    role: "Big text • Listen in English or Hindi",
+    quote: "Expiry dates on strips and bottle labels are hard for elders to read. Big Text Mode and Listen Aloud in Hindi let parents check any bottle comfortably.",
+    hi: {
+      name: "माता-पिता को छोटे अक्षर पढ़ने में दिक्कत",
+      role: "बड़े अक्षर • हिंदी या अंग्रेज़ी में सुनें",
+      quote: "दवा के पत्ते पर लिखी छोटी एक्सपायरी तारीख पढ़ना बुज़ुर्गों के लिए मुश्किल होता है। बड़ा मोड और बोलकर सुनने की सुविधा इसे बिल्कुल आसान बना देती है।"
+    }
+  },
+  {
+    name: "Buying the same medicine twice",
+    role: "One shared list for the whole family",
+    quote: "With one 6-letter family code, everyone sees what is already sitting at home — so nobody buys a second strip of Paracetamol when one is already in the drawer.",
+    hi: {
+      name: "एक ही दवा दोबारा खरीदने से बचाव",
+      role: "पूरे परिवार के लिए एक साथ जुड़ी लिस्ट",
+      quote: "एक 6-अक्षर के फैमिली कोड से घर के सभी लोग देख सकते हैं कि घर में कौन-सी दवा पहले से है, ताकि एक ही साल्ट की दवा दोबारा न आए।"
+    }
+  }
 ];
 const localToday = () => {
   const d = new Date();
@@ -52,6 +74,23 @@ async function hashSecret(str) {
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
   return "fnv-" + (h >>> 0).toString(16);
 }
+function generateFamilyCode(authData) {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const taken = new Set([DEMO_CODE, ...Object.values(authData?.households || {}).map(h => h.code).filter(Boolean)]);
+  for (let attempt = 0; attempt < 25; attempt++) {
+    let code = "";
+    if (globalThis.crypto?.getRandomValues) {
+      const bytes = new Uint8Array(6);
+      crypto.getRandomValues(bytes);
+      for (let i = 0; i < 6; i++) code += chars[bytes[i] % chars.length];
+    } else {
+      for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    if (!taken.has(code)) return code;
+  }
+  return Math.random().toString(36).slice(2, 8).toUpperCase();
+}
+
 function emptyHousehold(ownerName) {
   return {
     sample: false,
@@ -66,6 +105,10 @@ function emptyHousehold(ownerName) {
     me: 1,
     meds: [],
     disposal: [],
+    shopExtra: [],
+    shopHide: [],
+    barcodeMap: {},
+    careContact: { doctor: "", phone: "" },
     checks: {},
     log: []
   };
@@ -73,12 +116,22 @@ function emptyHousehold(ownerName) {
 function normalizeState(s) {
   if (!s || !Array.isArray(s.meds)) return null;
   if (!Array.isArray(s.disposal)) s.disposal = [];
+  if (!Array.isArray(s.shopExtra)) s.shopExtra = [];
+  if (!Array.isArray(s.shopHide)) s.shopHide = [];
   if (!s.placeKinds || typeof s.placeKinds !== "object") s.placeKinds = {};
+  if (!s.barcodeMap || typeof s.barcodeMap !== "object") s.barcodeMap = {};
+  if (!s.careContact || typeof s.careContact !== "object") s.careContact = { doctor: "", phone: "" };
   if (!Array.isArray(s.locations) || !s.locations.length) s.locations = ["Kitchen cabinet", "Bedroom drawer", "Fridge door", "Travel pouch"];
   if (!Array.isArray(s.members) || !s.members.length) s.members = [{ id: 1, name: "Member", role: "edit" }];
   if (!s.checks) s.checks = {};
   if (!Array.isArray(s.log)) s.log = [];
   return s;
+}
+function currentHousehold() {
+  if (session?.type === "demo") return { name: "Demo Home", code: DEMO_CODE };
+  if (session?.type === "cloud") return { name: session.hhName || "Family Home", code: session.code || "", cloud: true };
+  if (session?.type === "user") return readAuth().households[session.hhId] || null;
+  return null;
 }
 function hhStorageKey(sess = session) {
   if (!sess) return null;
@@ -106,15 +159,120 @@ function setSession(sess) {
   } catch (e) {}
 }
 
+/* ---------- Firebase Google OAuth + Real-Time Firestore Sync ---------- */
+let fbCtx = null, cloudUnsub = null, cloudPushTimer = null, syncingFromCloud = false;
+const firebaseConfigured = () => !!String(globalThis.MEDISHELF_FIREBASE?.apiKey || "").trim();
+
+async function ensureFirebase() {
+  if (fbCtx) return fbCtx;
+  if (!firebaseConfigured()) return null;
+  const base = "https://www.gstatic.com/firebasejs/13.5.1";
+  const [appMod, authMod, dbMod] = await Promise.all([
+    import(`${base}/firebase-app.js`),
+    import(`${base}/firebase-auth.js`),
+    import(`${base}/firebase-firestore.js`)
+  ]);
+  const app = appMod.getApps?.().length ? appMod.getApp() : appMod.initializeApp(globalThis.MEDISHELF_FIREBASE);
+  const auth = authMod.getAuth(app);
+  const db = dbMod.getFirestore(app);
+  fbCtx = { ...authMod, ...dbMod, app, auth, db };
+  return fbCtx;
+}
+
+function stopCloudSync() {
+  clearTimeout(cloudPushTimer); cloudPushTimer = null;
+  if (cloudUnsub) { try { cloudUnsub(); } catch (e) {} cloudUnsub = null; }
+}
+
+async function subscribeCloudHousehold(hhId) {
+  if (!hhId || !firebaseConfigured()) return;
+  try {
+    const fb = await ensureFirebase();
+    if (!fb) return;
+    stopCloudSync();
+    cloudUnsub = fb.onSnapshot(fb.doc(fb.db, "households", hhId), snap => {
+      if (!snap.exists() || !session || session.hhId !== hhId) return;
+      const d = snap.data();
+      const incoming = normalizeState(d?.state);
+      if (!incoming) return;
+      if (d.code && session.code !== d.code) { session.code = d.code; setSession(session); }
+      if (d.name && session.hhName !== d.name) { session.hhName = d.name; setSession(session); }
+      const myName = state ? me()?.name : session.memberName;
+      const matched = myName ? incoming.members.find(m => m.name.toLowerCase() === myName.toLowerCase()) : null;
+      if (matched) incoming.me = matched.id;
+      const prevStr = state ? JSON.stringify(state.meds) + JSON.stringify(state.shopExtra) + JSON.stringify(state.locations) : "";
+      const nextStr = JSON.stringify(incoming.meds) + JSON.stringify(incoming.shopExtra) + JSON.stringify(incoming.locations);
+      if (prevStr === nextStr && state) return;
+      syncingFromCloud = true;
+      state = incoming;
+      try { localStorage.setItem(hhStorageKey(), JSON.stringify(state)); } catch (e) {}
+      syncingFromCloud = false;
+      render();
+      if (prevStr && d.updatedBy && d.updatedBy !== me().name) toast(`${d.updatedBy} synced an update`);
+    });
+  } catch (e) { /* keep local cache if offline */ }
+}
+
+function scheduleCloudPush() {
+  if (syncingFromCloud || session?.type !== "cloud" || !state || !firebaseConfigured()) return;
+  clearTimeout(cloudPushTimer);
+  cloudPushTimer = setTimeout(async () => {
+    try {
+      const fb = await ensureFirebase();
+      if (!fb || session?.type !== "cloud" || !state) return;
+      await fb.setDoc(fb.doc(fb.db, "households", session.hhId), {
+        name: session.hhName || "Family Home",
+        code: session.code || "",
+        state,
+        updatedAt: Date.now(),
+        updatedBy: me().name
+      }, { merge: true });
+    } catch (e) { /* offline: stays cached in localStorage */ }
+  }, 220);
+}
+
+async function joinCloudByCode(rawCode, memberName) {
+  const code = String(rawCode || "").trim().toUpperCase();
+  const fb = await ensureFirebase();
+  if (!fb) return null;
+  if (!fb.auth.currentUser && fb.signInAnonymously) {
+    try { await fb.signInAnonymously(fb.auth); } catch (e) {}
+  }
+  const codeSnap = await fb.getDoc(fb.doc(fb.db, "codes", code));
+  if (!codeSnap.exists()) return null;
+  const { hhId, name } = codeSnap.data();
+  const hhSnap = await fb.getDoc(fb.doc(fb.db, "households", hhId));
+  if (!hhSnap.exists()) return null;
+  const hhData = hhSnap.data();
+  const loaded = normalizeState(hhData.state) || emptyHousehold(memberName || "Member");
+  if (memberName) {
+    const ex = loaded.members.find(m => m.name.toLowerCase() === memberName.toLowerCase());
+    if (ex) loaded.me = ex.id;
+    else {
+      const nextId = Math.max(0, ...loaded.members.map(m => m.id)) + 1;
+      loaded.members.push({ id: nextId, name: memberName, role: "edit" });
+      loaded.me = nextId;
+    }
+    await fb.setDoc(fb.doc(fb.db, "households", hhId), { state: loaded, updatedAt: Date.now(), updatedBy: memberName }, { merge: true });
+  }
+  return { hhId, hhName: hhData.name || name || "Family Home", code: hhData.code || code, state: loaded, uid: fb.auth.currentUser?.uid || ("code_" + hhId) };
+}
+
 try {
   lang = localStorage.getItem(KEY + ".lang") || "en";
+  if (lang !== "hi") lang = "en";
   size = localStorage.getItem(KEY + ".size") || "1";
   sound = localStorage.getItem(KEY + ".sound") || "on";
   easy = localStorage.getItem(KEY + ".easy") || "off";
+  warnDays = [30, 60, 90].includes(+localStorage.getItem(KEY + ".warnDays")) ? +localStorage.getItem(KEY + ".warnDays") : 60;
   const savedSess = JSON.parse(localStorage.getItem(SESSION_KEY));
-  if (savedSess && (savedSess.type === "demo" || (savedSess.type === "user" && savedSess.hhId))) {
+  if (savedSess && (savedSess.type === "demo" || ((savedSess.type === "user" || savedSess.type === "cloud") && savedSess.hhId))) {
     const loaded = loadHousehold(savedSess);
-    if (loaded) { session = savedSess; state = loaded; }
+    if (loaded) {
+      session = savedSess;
+      state = loaded;
+      if (savedSess.type === "cloud" && firebaseConfigured()) subscribeCloudHousehold(savedSess.hhId);
+    }
   }
 } catch (e) { /* storage unavailable */ }
 
@@ -125,139 +283,157 @@ function save() {
   if (!k || !state) return;
   try { localStorage.setItem(k, JSON.stringify(state)); }
   catch (e) { toast(t("Could not save. Browser storage is full or blocked.")); }
+  scheduleCloudPush();
 }
 function pref(k, v) { try { localStorage.setItem(KEY + "." + k, v); } catch (e) {} }
 
-/* ---------- multilingual UI (EN, HI, MR) ---------- */
+/* ---------- multilingual UI (English & natural Hindi) ---------- */
 const HI = {
-  "Using as":"उपयोगकर्ता", "Cabinet":"अलमारी", "Medicine info":"दवा जानकारी", "Tidy up":"सफ़ाई", "Shelf check":"जाँच", "Family":"परिवार", "Settings":"सेटिंग्स", "Family & settings":"परिवार और सेटिंग्स",
-  "Easy mode":"सरल मोड", "Sound on":"आवाज़ चालू", "Sound off":"आवाज़ बंद",
-  "Verified salts":"सत्यापित साल्ट", "Display & accessibility":"प्रदर्शन और पहुँच", "Account & backup":"खाता और बैकअप", "Backup & household data":"बैकअप और परिवार डेटा", "Quick guide":"त्वरित मार्गदर्शन", "Text size":"अक्षर आकार", "Language":"भाषा", "Sound":"आवाज़",
-  "Where is it?":"दवा कहाँ रखी है?", "Search by medicine name or salt":"दवा, साल्ट या व्यक्ति का नाम लिखें",
-  "Add medicine":"दवा जोड़ें", "All places":"सभी जगह", "All family":"पूरा परिवार", "Doctor-visit sheet":"डॉक्टर विज़िट सूची",
-  "Expired":"एक्सपायर", "Expires soon":"जल्द एक्सपायर", "Opened expired":"खुलने के बाद समय समाप्त", "Opened soon":"जल्द उपयोग करें",
-  "Running low":"कम बची है", "Out of stock":"खत्म", "Prescription":"पर्ची वाली दवा", "In date":"ठीक है", "Storage check":"रखने की जाँच",
-  "Exp":"एक्सपायरी", "Stored in":"यहाँ रखी है", "Read aloud":"पढ़कर सुनाएँ", "Stop reading":"पढ़ना रोकें",
-  "Edit":"बदलें", "Delete":"हटाएँ", "Close":"बंद करें", "Save":"सहेजें", "Cancel":"रद्द करें",
-  "Uses and warnings":"उपयोग और सावधानियाँ", "Back to the pack":"पैक पर वापस", "Uses":"उपयोग", "Warnings":"सावधानियाँ",
-  "Storage guide":"रखने का तरीका", "Source":"स्रोत", "Move to":"यहाँ रखें", "Undo":"वापस लें",
-  "Set aside for disposal":"फेंकने के लिए अलग रखें", "Disposal bag":"निपटान बैग", "Confirm disposed":"निपटारा पूरा हुआ",
-  "Cabinet readiness":"अलमारी की तैयारी", "Shopping list":"खरीदने की सूची", "Copy list":"सूची कॉपी करें", "Share / WhatsApp":"व्हाट्सएप / शेयर करें",
+  "Using as":"प्रोफ़ाइल", "Home":"होम", "Cabinet":"अलमारी", "Info":"जानकारी", "Medicine info":"दवा की जानकारी", "Tidy up":"ध्यान दें", "Check":"जाँच", "Shelf check":"जगह जाँच", "Family":"परिवार", "Settings":"सेटिंग्स", "Family & settings":"परिवार और सेटिंग्स", "Preferences & backup":"पसंद और बैकअप",
+  "Needs attention":"ध्यान देने वाली दवाएँ", "Your rooms":"घर की जगहें", "Quick actions":"जल्दी करें", "See all":"सभी देखें", "Open cabinet":"अलमारी खोलें",
+  "Easy mode":"बड़ा और आसान मोड", "Sound on":"आवाज़ चालू", "Sound off":"आवाज़ बंद",
+  "Verified salts":"दवा के मुख्य साल्ट", "Display & accessibility":"स्क्रीन और भाषा", "Account & backup":"खाता और बैकअप", "Backup & household data":"बैकअप और डेटा", "Quick guide":"जल्दी समझें", "Text size":"लिखावट का साइज", "Language":"भाषा", "Sound":"आवाज़",
+  "Where is it?":"दवा कहाँ रखी है?", "Search by medicine name or salt":"दवा का नाम, साल्ट या व्यक्ति लिखकर खोजें",
+  "Add medicine":"दवा जोड़ें", "All places":"सभी जगह", "All family":"पूरा परिवार", "Cards":"कार्ड", "List":"लिस्ट", "need attention":"पर ध्यान दें", "All packs OK":"सभी दवाएँ ठीक हैं",
+  "Expired":"तारीख निकल गई", "Expires soon":"तारीख पास है", "Opened expired":"खुलने के बाद पुरानी", "Opened soon":"खुलने के बाद जल्द खत्म",
+  "Running low":"कम बची है", "Out of stock":"खत्म हो गई", "Prescription":"पर्ची वाली दवा", "In date":"ठीक है", "Storage check":"रखने की जगह जाँचें",
+  "Exp":"एक्सपायरी", "Stored in":"यहाँ रखी है", "Read aloud":"बोलकर सुनाएँ", "Stop reading":"सुनना बंद करें",
+  "Edit":"बदलें", "Delete":"हटाएँ", "Close":"बंद करें", "Save":"सेव करें", "Cancel":"रद्द करें",
+  "Uses and warnings":"किस काम आती है और सावधानी", "Back to the pack":"पैक पर वापस", "Uses":"किस काम आती है", "Warnings":"सावधानी",
+  "Storage guide":"कहाँ और कैसे रखें", "Source":"जानकारी का स्रोत", "Move to":"यहाँ रखें", "Undo":"वापस लें",
+  "Set aside for disposal":"फेंकने के लिए अलग रखें", "Disposal bag":"खराब दवा बैग", "Confirm disposed":"फेंक दिया — हटाएँ",
+  "Cabinet readiness":"अलमारी की स्थिति", "Shopping list":"खरीदने की लिस्ट", "Copy list":"लिस्ट कॉपी करें", "Share / WhatsApp":"WhatsApp / शेयर करें",
   "Start check":"जाँच शुरू करें", "It is here":"यहाँ है", "Not found":"नहीं मिली", "Skip":"छोड़ें", "Back one":"पिछला",
-  "Mark as opened today":"आज खोली गई चिह्नित करें", "Safe to use":"उपयोग के लिए ठीक है", "Do not use":"उपयोग न करें",
-  "Take 1 out":"1 बाहर निकालें", "Caregiver options":"अतिरिक्त विकल्प", "Print":"प्रिंट करें",
-  "Search verified medicines or salts":"सत्यापित दवा या साल्ट खोजें", "In home":"घर में मौजूद", "Add to cabinet":"अलमारी में जोड़ें",
-  "Storage checks":"भंडारण सावधानियाँ", "Same salt in more than one pack":"एक ही साल्ट एक से अधिक पैक में",
-  "Who is using MediShelf?":"MediShelf कौन उपयोग कर रहा है?", "Recent changes":"हाल के बदलाव", "Storage places":"रखने की जगहें",
-  "Backup":"बैकअप", "Share household link":"परिवार लिंक शेयर करें", "Copy link":"लिंक कॉपी करें",
-  "Cool & dry":"ठंडी व सूखी जगह", "Warm / steam risk":"गर्मी / भाप का जोखिम", "Fridge (2-8°C)":"फ्रिज (2-8°C)", "Travel / heat risk":"यात्रा / गर्मी का जोखिम",
-  "MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.":"MediShelf कोई दवा या खुराक नहीं सुझाता। दवा लेने से पहले डॉक्टर या फार्मासिस्ट से पूछें। आपातकाल में 112 पर कॉल करें।",
-  "Prototype: data is saved only in this browser.":"प्रोटोटाइप: जानकारी केवल इसी ब्राउज़र में सहेजी जाती है।",
-  "Local prototype: accounts and demo data are saved in this browser.":"स्थानीय प्रोटोटाइप: खाते और डेमो जानकारी इसी ब्राउज़र में सहेजी जाती है।",
-  "Sign in":"साइन इन करें", "Create account":"खाता बनाएँ", "Family code":"परिवार कोड", "Sign in with family code":"परिवार कोड से साइन इन करें", "Your name (optional)":"आपका नाम (वैकल्पिक)", "Copy code":"कोड कॉपी करें", "Sign out":"साइन आउट", "Sign in as Demo User":"डेमो उपयोगकर्ता के रूप में प्रवेश करें",
-  "Email or username":"ईमेल या उपयोगकर्ता नाम", "Password":"पासवर्ड", "Your name":"आपका नाम",
-  "Household name (optional)":"परिवार का नाम (वैकल्पिक)", "Join household code (optional)":"मौजूदा परिवार कोड (वैकल्पिक)",
-  "Reset demo data":"डेमो डेटा रीसेट करें", "Local Demo User":"स्थानीय डेमो उपयोगकर्ता", "Household":"परिवार कोड",
-  "Organise medicines across your home":"घर की सभी दवाओं को व्यवस्थित रखें",
-  "Why MediShelf":"MediShelf क्यों", "How it works":"यह कैसे काम करता है",
-  "Know where every medicine at home is kept.":"घर की हर दवा कहाँ रखी है, एक जगह जानें।",
-  "Create household":"परिवार खाता बनाएँ", "Try demo cabinet":"डेमो अलमारी देखें",
-  "in date and stocked":"ठीक और स्टॉक में", "item":"दवा", "items":"दवाएँ", "Checked":"जाँचा गया", "Not checked yet":"अभी नहीं जाँचा गया",
-  "Everything looks good":"सब ठीक है", "Nothing to buy.":"खरीदने के लिए कुछ नहीं है।", "All clear":"सब साफ़ है",
-  "Nothing is expired or close to expiry.":"कोई भी दवा एक्सपायर या एक्सपायरी के करीब नहीं है।",
-  "For":"किसके लिए", "Everyone":"सभी के लिए", "Restocked":"स्टॉक भरा", "Open":"खोलें",
-  "Can update":"बदल सकते हैं", "View only":"केवल देख सकते हैं", "Add person":"व्यक्ति जोड़ें", "Add place":"जगह जोड़ें",
+  "Mark as opened today":"आज खोली — नोट करें", "Safe to use":"इस्तेमाल के लिए ठीक है", "Do not use":"इस्तेमाल न करें",
+  "Take 1 out":"1 गोली निकालें", "Caregiver options":"अतिरिक्त विकल्प", "Print":"प्रिंट करें",
+  "Search verified medicines or salts":"दवा या साल्ट का नाम खोजें", "In home":"घर में है", "Add to cabinet":"अलमारी में जोड़ें",
+  "Storage checks":"रखने की जगह की जाँच", "Same salt in more than one pack":"एक ही साल्ट दो पैक में है",
+  "Who is using MediShelf?":"अभी कौन देख रहा है?", "Recent changes":"हाल के बदलाव", "Storage places":"दवा रखने की जगहें",
+  "Backup":"बैकअप", "Share household link":"परिवार का लिंक शेयर करें", "Copy link":"लिंक कॉपी करें",
+  "Cool & dry":"ठंडी और सूखी जगह", "Warm / steam risk":"गर्मी या भाप वाली जगह", "Fridge (2-8°C)":"फ्रिज (2-8°C)", "Travel / heat risk":"सफर / गर्मी वाली जगह",
+  "MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.":"MediShelf कोई दवा या डोज़ नहीं बताता। दवा लेने से पहले डॉक्टर या केमिस्ट से पूछें। इमरजेंसी में 112 पर कॉल करें।",
+  "Prototype: data is saved only in this browser.":"प्रोटोटाइप: डेटा सिर्फ इसी ब्राउज़र में सेव रहता है।",
+  "Local prototype: accounts and demo data are saved in this browser.":"यह लोकल प्रोटोटाइप है: अकाउंट और डेटा सिर्फ इसी ब्राउज़र में सेव रहता है।",
+  "Sign in":"साइन इन करें", "Create account":"नया अकाउंट बनाएँ", "Family code":"फैमिली कोड", "Sign in with family code":"फैमिली कोड से खोलें", "Your name (optional)":"आपका नाम (ज़रूरी नहीं)", "Copy code":"कोड कॉपी करें", "Sign out":"साइन आउट", "Sign in as Demo User":"डेमो अकाउंट से खोलें",
+  "Email or username":"ईमेल या यूज़रनेम", "Password":"पासवर्ड", "Your name":"आपका नाम",
+  "Household name (optional)":"घर का नाम (ज़रूरी नहीं)", "Join household code (optional)":"जुड़ने के लिए फैमिली कोड (ज़रूरी नहीं)",
+  "Reset demo data":"डेमो डेटा रीसेट करें", "Local Demo User":"लोकल डेमो यूज़र", "Household":"घर / परिवार",
+  "Organise medicines across your home":"घर की सभी दवाएँ एक जगह संभालें",
+  "Why MediShelf":"MediShelf क्यों", "How it works":"कैसे काम करता है", "How it helps":"कैसे मदद करता है", "About":"परिचय", "Try demo":"डेमो देखें",
+  "Know where every medicine at home is kept.":"घर की हर दवा कहाँ रखी है, तुरंत जानें।",
+  "Create household":"नया घर जोड़ें", "Try demo cabinet":"डेमो घर देखें",
+  "in date and stocked":"ठीक और स्टॉक में", "item":"दवा", "items":"दवाएँ", "Checked":"जाँचा गया", "Not checked yet":"अभी जाँच नहीं हुई",
+  "Everything looks good":"सब कुछ ठीक है", "Nothing to buy.":"अभी कुछ खरीदना नहीं है।", "All clear":"सब ठीक",
+  "Nothing is expired or close to expiry.":"कोई भी दवा खराब या एक्सपायर होने वाली नहीं है।",
+  "For":"किसके लिए", "Everyone":"सबके लिए", "Restocked":"नया पैक आ गया", "Open":"खोलें",
+  "Can update":"बदलाव कर सकते हैं", "View only":"सिर्फ देख सकते हैं", "Add person":"व्यक्ति जोड़ें", "Add place":"नई जगह जोड़ें",
   "Copy backup":"बैकअप कॉपी करें", "Restore backup":"बैकअप वापस लाएँ", "Remove all medicines":"सभी दवाएँ हटाएँ",
-  "Used 1":"1 उपयोग की", "Saved":"सहेजा गया",
-  "Tap a pack to open it. Drag it (on a phone, press and hold) to move it.":"खोलने के लिए पैक पर टैप करें। दूसरी जगह रखने के लिए खींचें (फोन पर दबाकर रखें)।",
-  "Tap a pack for big clear info and read-aloud.":"बड़ी साफ़ जानकारी और सुनने के लिए पैक पर टैप करें।",
-  "Nothing stored here yet. Add a medicine, or drag one in from another place.":"यहाँ अभी कोई दवा नहीं रखी है। नई दवा जोड़ें या किसी दूसरी जगह से खींचकर लाएँ।",
-  "Safety boundary:":"सुरक्षा सीमा:",
-  "MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.":"MediShelf केवल सामान्य, स्रोत-आधारित जानकारी देता है। यह लक्षणों के आधार पर दवा या खुराक नहीं सुझाता। डॉक्टर या फार्मासिस्ट से पूछें।",
-  "Stand at one storage place and go through its packs, one card at a time.":"एक रखने की जगह पर खड़े होकर वहाँ के हर पैक को एक-एक कार्ड से जाँचें।",
-  "Name on the pack":"पैक पर लिखा नाम", "Salt printed on the pack":"पैक पर लिखा साल्ट", "Not listed, or a combination":"सूची में नहीं, या मिश्रण",
-  "Strength":"शक्ति (mg/ml)", "Form":"प्रकार", "Quantity":"मात्रा", "Counted in":"इकाई", "Tell me when it drops to":"कम होने पर चेतावनी (संख्या)",
-  "Expiry month":"एक्सपायरी माह", "Opened on (optional, for drops / syrups / tubes)":"खोलने की तारीख (वैकल्पिक — ड्रॉप्स / सिरप / ट्यूब)",
-  "Today":"आज", "Prescription medicine (often marked Rx or with a red line)":"पर्ची वाली दवा (अक्सर Rx या लाल रेखा से चिह्नित)",
-  "Photo of the pack (for identification & strip check)":"पैक की फोटो (पहचान व पत्ते की जाँच के लिए)", "Note":"नोट",
-  "Quick fill common packs:":"सामान्य दवाएँ जल्दी भरें:", "Remove photo":"फोटो हटाएँ",
-  "Needs refrigerator (2-8°C). Move to fridge.":"फ्रिज (2-8°C) की जरूरत है। फ्रिज में रखें।",
-  "Warm or steam risk here. Keep in a cool, dry drawer away from stove/bathroom.":"यहाँ गर्मी या भाप का जोखिम है। चूल्हे/बाथरूम से दूर ठंडी सूखी दराज में रखें।",
-  "Keep cool; avoid leaving in warm travel bags.":"ठंडी जगह रखें; गर्म ट्रैवल बैग में छोड़ने से बचें।",
-  "Usually stored at room temperature — check label before refrigerating.":"आमतौर पर सामान्य तापमान पर रखी जाती है — फ्रिज में रखने से पहले लेबल जाँचें।",
-  "Do not use these. Move them to the disposal bag, then ask a pharmacist how to dispose of them.":"इनका उपयोग न करें। इन्हें निपटान बैग में डालें और फार्मासिस्ट से सही निपटारा पूछें।",
-  "Printed expiry within 60 days, or opened bottle nearing limit.":"एक्सपायरी 60 दिनों के भीतर है, या खुली बोतल की सीमा पूरी होने वाली है।",
-  "Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.":"कम या एक्सपायर दवाएँ। दुकान पर निशान लगाएँ। पर्ची वाली दवा डॉक्टर या फार्मासिस्ट से जाँचें।",
-  "Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.":"उपयोग योग्य दवाओं से अलग रखें और फार्मेसी या सुरक्षित कचरा संग्रह में दें।"
+  "Used 1":"1 इस्तेमाल की", "Saved":"सेव हो गया",
+  "Tap a pack to open it. Drag it (on a phone, press and hold) to move it.":"देखने के लिए पैक पर टैप करें। दूसरी जगह रखने के लिए खींचें।",
+  "Tap a pack for big clear info and read-aloud.":"बड़ी साफ़ जानकारी और आवाज़ में सुनने के लिए पैक पर टैप करें।",
+  "Nothing stored here yet. Add a medicine, or drag one in from another place.":"यहाँ अभी कोई दवा नहीं है। नई दवा जोड़ें या दूसरी जगह से लाएँ।",
+  "Safety boundary:":"ज़रूरी सुरक्षा नियम:",
+  "MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.":"MediShelf सिर्फ सामान्य जानकारी देता है। यह लक्षण देखकर कोई दवा या डोज़ नहीं बताता। सही सलाह के लिए डॉक्टर या केमिस्ट से पूछें।",
+  "Stand at one storage place and go through its packs, one card at a time.":"एक जगह के पास खड़े होकर वहाँ की हर दवा एक-एक करके जाँचें।",
+  "Name on the pack":"पैक पर लिखा नाम", "Salt printed on the pack":"पैक पर लिखा साल्ट", "Not listed, or a combination":"लिस्ट में नहीं, या मिक्स दवा है",
+  "Strength":"पावर (mg/ml)", "Form":"प्रकार", "Quantity":"संख्या", "Counted in":"गिनती (गोली/बोतल)", "Tell me when it drops to":"कितनी बचने पर अलर्ट करें",
+  "Expiry month":"एक्सपायरी का महीना", "Opened on (optional, for drops / syrups / tubes)":"कब खोली (ड्रॉप्स / सिरप / ट्यूब के लिए)",
+  "Today":"आज", "Prescription medicine (often marked Rx or with a red line)":"डॉक्टर की पर्ची वाली दवा (अक्सर Rx या लाल निशान होता है)",
+  "Photo of the pack (for identification & strip check)":"पैक की फोटो (पहचान के लिए)", "Note":"नोट",
+  "Quick fill common packs:":"आम दवाएँ जल्दी भरें:", "Remove photo":"फोटो हटाएँ",
+  "Needs refrigerator (2-8°C). Move to fridge.":"इसे फ्रिज (2-8°C) में रखना ज़रूरी है। फ्रिज में रखें।",
+  "Warm or steam risk here. Keep in a cool, dry drawer away from stove/bathroom.":"यहाँ गर्मी या भाप लग सकती है। गैस/बाथरूम से दूर ठंडी, सूखी जगह रखें।",
+  "Keep cool; avoid leaving in warm travel bags.":"ठंडी जगह रखें; धूप या गर्म बैग में न छोड़ें।",
+  "Usually stored at room temperature — check label before refrigerating.":"आमतौर पर कमरे के तापमान पर रखी जाती है — फ्रिज में रखने से पहले लेबल पढ़ें।",
+  "Do not use these. Move them to the disposal bag, then ask a pharmacist how to dispose of them.":"इन्हें इस्तेमाल न करें। खराब दवा बैग में डालें और केमिस्ट से पूछकर सही तरीके से फेंकें।",
+  "Printed expiry within 60 days, or opened bottle nearing limit.":"एक्सपायरी 60 दिन के अंदर है, या खुली बोतल के इस्तेमाल का समय पूरा होने वाला है।",
+  "Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.":"कम बची या एक्सपायर दवाएँ। दुकान से लेते समय टिक लगाएँ। पर्ची वाली दवा डॉक्टर से पूछकर ही लें।",
+  "Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.":"इस्तेमाल की दवाओं से अलग रखें और केमिस्ट या सुरक्षित कचरा गाड़ी में दें।",
+  "Hello,":"नमस्ते,", "across":"— कुल", "places":"जगहों में",
+  "No expired strips, 28-day deadlines, or room warnings.":"कोई भी दवा एक्सपायर या गलत जगह पर नहीं रखी है।",
+  "Add your first medicine pack or storage room to begin.":"शुरू करने के लिए अपनी पहली दवा या रखने की जगह जोड़ें।",
+  "Changes made by anyone in the household appear here.":"परिवार में कोई भी बदलाव करेगा तो यहाँ दिखेगा।",
+  "Medicine":"दवा", "Room":"जगह", "Issue":"क्या देखना है", "Action":"क्या करें",
+  "Review expired strips, opened-bottle deadlines, unsafe storage rooms, duplicate salts, and what to restock.":"एक्सपायर दवाएँ, खुली बोतल की तारीख, गलत जगह और खत्म हो रही दवाएँ यहाँ देखें।",
+  "Search verified general uses, warnings, and storage rules across common household salts.":"आम घरेलू दवाओं के साल्ट, सावधानी और रखने का सही तरीका यहाँ खोजें।",
+  "Manage household members, storage places, display accessibility, and backups in one place.":"घर के सदस्य, रखने की जगह, भाषा, लिखावट साइज और बैकअप यहाँ से संभालें।",
+  "Signed in as":"लॉग इन:", "Scale labels and buttons across the app.":"पूरे ऐप के अक्षर और बटन बड़े या छोटे करें।",
+  "Larger cards with simplified pack details for seniors.":"बुज़ुर्गों के लिए बड़े कार्ड और आसान जानकारी।",
+  "Switch UI, reference summaries, and Read Aloud voice.":"ऐप की भाषा और पढ़कर सुनाने की आवाज़ बदलें।",
+  "Play gentle chimes when popping tablets or checking shelves.":"गोली निकालने या जाँच करने पर हल्की आवाज़ चलाएँ।",
+  "Move your cabinet to another device or save a JSON copy.":"दूसरे फोन पर ले जाने के लिए लिंक या बैकअप कॉपी करें।",
+  "Not reviewed by a pharmacist.":"फार्मासिस्ट द्वारा जाँचा हुआ नहीं है।",
+  "Tap a tablet when you take one out of the strip.":"जब पत्ता इस्तेमाल करें तो निकाली गई गोली पर टैप करें।",
+  "This pack is expired — do not use it.":"इस पैक की तारीख निकल चुकी है — इसे इस्तेमाल न करें।",
+  "Start your household cabinet in 30 seconds":"30 सेकंड में अपने घर की दवाओं की लिस्ट शुरू करें",
+  "Add a common pack in one tap, or use + Add medicine above.":"एक टैप में कोई आम दवा जोड़ें, या ऊपर '+ दवा जोड़ें' दबाएँ।",
+  "Taking both together can mean a double dose.":"दोनों एक साथ लेने से डबल डोज़ हो सकती है।",
+  "counted":"गिने गए", "Name":"नाम", "not set":"सेट नहीं",
+  "Add a room, drawer, shelf, or bag where household medicines are kept.":"वह कमरा, दराज़, शेल्फ या बैग जोड़ें जहाँ घर की दवाएँ रखी जाती हैं।",
+  "Storage place name":"रखने की जगह का नाम", "Room condition":"जगह का मौसम / स्थिति",
+  "e.g. Pooja room shelf":"जैसे: पूजा घर की शेल्फ",
+  "Explore sample cabinet (Asha, Ravi & Meera) in one tap.":"एक क्लिक में डेमो घर (आशा, रवि और मीरा) देख कर समझें।",
+  "Sign in or use the Demo User below to import the shared household link.":"शेयर किया गया घर खोलने के लिए साइन इन करें या डेमो यूज़र चुनें।",
+  "or":"या", "Already have a family code?":"क्या आपके पास पहले से फैमिली कोड है?",
+  "e.g. Dadaji or Meera":"जैसे: दादाजी या मीरा", "e.g. Sharma Home":"जैसे: शर्मा परिवार", "6-char code":"6-अक्षर का कोड",
+  "Search online":"ऑनलाइन खोजें", "Total packs":"कुल दवाएँ", "Storage places":"रखने की जगहें",
+  "Welcome back.":"वापस स्वागत है।", "Review":"देखें", "packs OK":"दवाएँ ठीक", "flagged":"पर ध्यान दें",
+  "Opened bottle clocks":"खुलने के बाद की समय-सीमा", "Household safety snapshot":"घर की सुरक्षा झलक",
+  "Everyday OTC":"सामान्य दवाएँ", "Emergency (India): 112":"इमरजेंसी (भारत): 112",
+  "No duplicate salts across rooms.":"एक ही साल्ट की दो दवाएँ नहीं मिलीं।",
+  "No drops or syrups marked opened yet.":"अभी कोई ड्रॉप या सिरप खुली हुई दर्ज नहीं है।",
+  "Add medicine to buy...":"खरीदने वाली दवा जोड़ें...", "Add":"जोड़ें", "Remove":"हटाएँ",
+  "In list":"लिस्ट में है", "+ List":"+ लिस्ट", "Added to shopping list":"खरीदने की लिस्ट में जोड़ा गया",
+  "Removed from shopping list":"लिस्ट से हटाया गया", "Edit item":"लिस्ट की दवा बदलें",
+  "Note (optional, e.g. 2 strips)":"नोट (जैसे: 2 पत्ते)", "Future buy":"बाद में खरीदनी है",
+  "Barcode (optional)":"बारकोड नंबर (ज़रूरी नहीं)", "Scan barcode":"कैमरे से स्कैन", "Stop camera":"कैमरा बंद करें", "Scan image / QR":"फोटो / QR स्कैन",
+  "Look up":"खोजें", "Point camera at box barcode":"दवा के डिब्बे का बारकोड या QR कैमरे के सामने रखें",
+  "Demo family code":"डेमो फैमिली कोड", "(or use a code created on this browser)":"(या इसी ब्राउज़र पर बना कोड डालें)",
+  "Expiry alert window":"एक्सपायरी चेतावनी समय", "Warn before expiry":"एक्सपायरी से कितने दिन पहले अलर्ट दिखे",
+  "30 days":"30 दिन", "60 days":"60 दिन", "90 days":"90 दिन", "Household care":"परिवार और डॉक्टर",
+  "Emergency & doctor contact":"फैमिली डॉक्टर और मदद नंबर", "Doctor or clinic name":"डॉक्टर या क्लिनिक का नाम",
+  "Phone / helpline":"फ़ोन / हेल्पलाइन नंबर", "Save contact":"संपर्क सेव करें",
+  "Make view only":"सिर्फ देखने का अधिकार दें", "Allow updates":"बदलाव का अधिकार दें", "Remove member":"हटाएँ", "On":"चालू", "Off":"बंद", "New code":"नया कोड",
+  "Continue with Google":"Google से साइन इन करें", "Cloud sync":"क्लाउड सिंक"
 };
 
-const MR = {
-  "Using as":"वापरकर्ता", "Cabinet":"कपाट", "Medicine info":"औषध माहिती", "Tidy up":"आवराआवर", "Shelf check":"तपासणी", "Family":"कुटुंब", "Settings":"सेटिंग्ज", "Family & settings":"कुटुंब आणि सेटिंग्ज",
-  "Easy mode":"सोपा मोड", "Sound on":"आवाज चालू", "Sound off":"आवाज बंद",
-  "Verified salts":"पडताळलेले घटक", "Display & accessibility":"प्रदर्शन आणि सुलभता", "Account & backup":"खाते आणि बॅकअप", "Backup & household data":"बॅकअप आणि कुटुंब डेटा", "Quick guide":"थोडक्यात माहिती", "Text size":"अक्षर आकार", "Language":"भाषा", "Sound":"आवाज",
-  "Where is it?":"औषध कुठे ठेवले आहे?", "Search by medicine name or salt":"औषध, घटक किंवा व्यक्तीचे नाव लिहा",
-  "Add medicine":"औषध जोडा", "All places":"सर्व जागा", "All family":"संपूर्ण कुटुंब", "Doctor-visit sheet":"डॉक्टर भेट यादी",
-  "Expired":"मुदत संपली", "Expires soon":"लवकरच मुदत संपेल", "Opened expired":"उघडल्यानंतर मुदत संपली", "Opened soon":"लवकर वापरा",
-  "Running low":"कमी उरले आहे", "Out of stock":"संपले", "Prescription":"प्रिस्क्रिप्शन औषध", "In date":"ठीक आहे", "Storage check":"साठवण तपासणी",
-  "Exp":"मुदत", "Stored in":"येथे ठेवले आहे", "Read aloud":"वाचून दाखवा", "Stop reading":"वाचणे थांबवा",
-  "Edit":"बदला", "Delete":"हटवा", "Close":"बंद करा", "Save":"जतन करा", "Cancel":"रद्द करा",
-  "Uses and warnings":"वापर आणि सूचना", "Back to the pack":"पॅककडे परत", "Uses":"वापर", "Warnings":"सावधानता",
-  "Storage guide":"साठवण पद्धत", "Source":"स्रोत", "Move to":"येथे ठेवा", "Undo":"मागे घ्या",
-  "Set aside for disposal":"विल्हेवाटीसाठी वेगळे ठेवा", "Disposal bag":"विल्हेवाट पिशवी", "Confirm disposed":"विल्हेवाट पूर्ण",
-  "Cabinet readiness":"कपाटाची सज्जता", "Shopping list":"खरेदीची यादी", "Copy list":"यादी कॉपी करा", "Share / WhatsApp":"व्हॉट्सअ‍ॅप / शेअर करा",
-  "Start check":"तपासणी सुरू करा", "It is here":"येथे आहे", "Not found":"सापडले नाही", "Skip":"वगळा", "Back one":"मागील",
-  "Mark as opened today":"आज उघडले म्हणून नोंदवा", "Safe to use":"वापरण्यास सुरक्षित", "Do not use":"वापरू नका",
-  "Take 1 out":"1 बाहेर काढा", "Caregiver options":"अतिरिक्त पर्याय", "Print":"प्रिंट करा",
-  "Search verified medicines or salts":"पडताळलेली औषधे किंवा घटक शोधा", "In home":"घरात उपलब्ध", "Add to cabinet":"कपाटात जोडा",
-  "Storage checks":"साठवण तपासण्या", "Same salt in more than one pack":"एकच घटक एकापेक्षा जास्त पॅकमध्ये",
-  "Who is using MediShelf?":"MediShelf कोण वापरत आहे?", "Recent changes":"अलीकडील बदल", "Storage places":"साठवण जागा",
-  "Backup":"बॅकअप", "Share household link":"कुटुंब लिंक शेअर करा", "Copy link":"लिंक कॉपी करा",
-  "Cool & dry":"थंड व कोरडी जागा", "Warm / steam risk":"उष्णता / वाफेचा धोका", "Fridge (2-8°C)":"फ्रिज (2-8°C)", "Travel / heat risk":"प्रवास / उष्णतेचा धोका",
-  "MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.":"MediShelf कोणतेही औषध किंवा डोस सुचवत नाही. औषध घेण्यापूर्वी डॉक्टर किंवा फार्मासिस्टचा सल्ला घ्या. आपत्कालीन परिस्थितीत 112 वर कॉल करा.",
-  "Prototype: data is saved only in this browser.":"प्रोटोटाइप: माहिती फक्त या ब्राउझरमध्ये जतन केली जाते.",
-  "Local prototype: accounts and demo data are saved in this browser.":"स्थानिक प्रोटोटाइप: खाती आणि डेमो माहिती या ब्राउझरमध्ये जतन केली जाते.",
-  "Sign in":"साइन इन करा", "Create account":"नवीन खाते तयार करा", "Family code":"कुटुंब कोड", "Sign in with family code":"कुटुंब कोडने साइन इन करा", "Your name (optional)":"तुमचे नाव (ऐच्छिक)", "Copy code":"कोड कॉपी करा", "Sign out":"साइन आउट", "Sign in as Demo User":"डेमो वापरकर्ता म्हणून प्रवेश करा",
-  "Email or username":"ईमेल किंवा वापरकर्ता नाव", "Password":"पासवर्ड", "Your name":"तुमचे नाव",
-  "Household name (optional)":"कुटुंबाचे नाव (ऐच्छिक)", "Join household code (optional)":"कुटुंब कोड (ऐच्छिक)",
-  "Reset demo data":"डेमो डेटा रीसेट करा", "Local Demo User":"स्थानिक डेमो वापरकर्ता", "Household":"कुटुंब",
-  "Organise medicines across your home":"घरातील सर्व औषधे एकाच ठिकाणी व्यवस्थित ठेवा",
-  "Why MediShelf":"MediShelf का?", "How it works":"हे कसे काम करते",
-  "Know where every medicine at home is kept.":"घरातील प्रत्येक औषध कुठे ठेवले आहे, एकाच ठिकाणी पहा.",
-  "Create household":"कुटुंब खाते तयार करा", "Try demo cabinet":"डेमो कपाट पहा",
-  "in date and stocked":"मुदतीत आणि साठ्यात", "item":"औषध", "items":"औषधे", "Checked":"तपासले", "Not checked yet":"अद्याप तपासले नाही",
-  "Everything looks good":"सर्व काही ठीक आहे", "Nothing to buy.":"खरेदीसाठी काही नाही.", "All clear":"सर्व व्यवस्थित",
-  "Nothing is expired or close to expiry.":"कोणतेही औषध मुदतबाह्य किंवा मुदतीजवळ नाही.",
-  "For":"कोणासाठी", "Everyone":"सर्वांसाठी", "Restocked":"पुन्हा भरले", "Open":"उघडा",
-  "Can update":"बदल करू शकतात", "View only":"फक्त पाहू शकतात", "Add person":"व्यक्ती जोडा", "Add place":"जागा जोडा",
-  "Copy backup":"बॅकअप कॉपी करा", "Restore backup":"बॅकअप परत आणा", "Remove all medicines":"सर्व औषधे हटवा",
-  "Used 1":"1 वापरले", "Saved":"जतन केले",
-  "Tap a pack to open it. Drag it (on a phone, press and hold) to move it.":"उघडण्यासाठी पॅकवर टॅप करा. दुसऱ्या जागी हलवण्यासाठी ओढा (फोनवर दाबून ठेवा).",
-  "Tap a pack for big clear info and read-aloud.":"मोठी स्पष्ट माहिती आणि ऐकण्यासाठी पॅकवर टॅप करा.",
-  "Nothing stored here yet. Add a medicine, or drag one in from another place.":"येथे अद्याप कोणतेही औषध ठेवलेले नाही. नवीन औषध जोडा किंवा दुसऱ्या जागेतून ओढून आणा.",
-  "Safety boundary:":"सुरक्षा मर्यादा:",
-  "MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.":"MediShelf फक्त सामान्य, स्रोतांवर आधारित माहिती देते. हे लक्षणांनुसार औषध किंवा डोस सुचवत नाही. डॉक्टर किंवा फार्मासिस्टचा सल्ला घ्या.",
-  "Stand at one storage place and go through its packs, one card at a time.":"एका साठवण जागेजवळ उभे राहून तेथील प्रत्येक पॅक एकामागोमाग तपासा.",
-  "Name on the pack":"पॅकवरील नाव", "Salt printed on the pack":"पॅकवरील घटक (सॉल्ट)", "Not listed, or a combination":"यादीत नाही, किंवा मिश्रण",
-  "Strength":"प्रमाण (mg/ml)", "Form":"प्रकार", "Quantity":"संख्या", "Counted in":"मोजणी एकक", "Tell me when it drops to":"कमी झाल्यावर सूचना (संख्या)",
-  "Expiry month":"मुदत महिना", "Opened on (optional, for drops / syrups / tubes)":"उघडल्याची तारीख (ऐच्छिक — ड्रॉप्स / सिरप / ट्यूब)",
-  "Today":"आज", "Prescription medicine (often marked Rx or with a red line)":"प्रिस्क्रिप्शन औषध (Rx किंवा लाल रेषेने चिन्हांकित)",
-  "Photo of the pack (for identification & strip check)":"पॅकचा फोटो (ओळख व पट्टी तपासणीसाठी)", "Note":"टीप",
-  "Quick fill common packs:":"सामान्य औषधे पटकन भरा:", "Remove photo":"फोटो काढा",
-  "Needs refrigerator (2-8°C). Move to fridge.":"फ्रिजची (2-8°C) गरज आहे. फ्रिजमध्ये ठेवा.",
-  "Warm or steam risk here. Keep in a cool, dry drawer away from stove/bathroom.":"येथे उष्णता किंवा वाफेचा धोका आहे. शेगडी/बाथरूमपासून दूर थंड कोरड्या ड्रॉवरमध्ये ठेवा.",
-  "Keep cool; avoid leaving in warm travel bags.":"थंड जागी ठेवा; गरम प्रवासी पिशवीत ठेवणे टाळा.",
-  "Usually stored at room temperature — check label before refrigerating.":"सामान्यतः खोलीच्या तापमानाला ठेवले जाते — फ्रिजमध्ये ठेवण्यापूर्वी लेबल तपासा.",
-  "Do not use these. Move them to the disposal bag, then ask a pharmacist how to dispose of them.":"ही औषधे वापरू नका. ती विल्हेवाट पिशवीत ठेवा आणि फार्मासिस्टकडे विल्हेवाटीबाबत विचारा.",
-  "Printed expiry within 60 days, or opened bottle nearing limit.":"मुदत 60 दिवसांत संपत आहे, किंवा उघडलेल्या बाटलीची मुदत जवळ आली आहे.",
-  "Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.":"कमी किंवा मुदत संपलेली औषधे. दुकानात खूण करा. प्रिस्क्रिप्शन औषधे डॉक्टर किंवा फार्मासिस्टकडून तपासा.",
-  "Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.":"वापरण्यायोग्य औषधांपासून वेगळे ठेवा आणि फार्मसी किंवा सुरक्षित कचरा संकलनाकडे द्या."
-};
+const t = s => (lang === "hi" && HI[s]) || s;
+const locale = () => (lang === "hi" ? "hi-IN" : "en-IN");
+const PLACE_HI = { "Kitchen cabinet": "किचन अलमारी", "Bedroom drawer": "बेडरूम दराज़", "Fridge door": "फ्रिज का दरवाज़ा", "Travel pouch": "ट्रैवल बैग", "Cabinet": "अलमारी" };
+const UNIT_HI = { tablet: "गोली", tablets: "गोलियाँ", capsule: "कैप्सूल", capsules: "कैप्सूल", bottle: "बोतल", bottles: "बोतलें", sachet: "पैकेट", sachets: "पैकेट", tube: "ट्यूब", tubes: "ट्यूब" };
+const FORM_HI = { Tablet: "गोली", Capsule: "कैप्सूल", Syrup: "सिरप", Sachet: "पैकेट", Drops: "ड्रॉप्स", Ointment: "मरहम", Other: "अन्य" };
+const placeLabel = loc => (lang === "hi" && PLACE_HI[loc]) || loc;
+const unitLabel = u => (lang === "hi" && UNIT_HI[(u || "").toLowerCase()]) || u;
+const personLabel = p => (lang === "hi" && p === "Everyone" ? "सबके लिए" : p);
+const formLabel = f => (lang === "hi" && FORM_HI[f]) || f;
+const openedNote = op => lang === "hi" ? `${op.daysAgo} दिन पहले खोली (${op.left} दिन बाकी)` : `Opened ${op.daysAgo}d (${op.left}d left)`;
+const openedAgoNote = op => lang === "hi" ? `${op.daysAgo} दिन पहले खोली गई` : `Opened ${op.daysAgo}d ago`;
+const openedRatioNote = op => lang === "hi" ? `खुली हुई: ${op.daysAgo}/${op.limit} दिन` : `${op.daysAgo}d/${op.limit}d`;
 
-const t = s => (lang === "hi" && HI[s]) || (lang === "mr" && MR[s]) || s;
-const locale = () => (lang === "hi" ? "hi-IN" : lang === "mr" ? "mr-IN" : "en-IN");
+function formatLogEntry(e) {
+  const who = esc(e.who);
+  const txt = String(e.text || "");
+  if (lang !== "hi") return `<strong>${who}</strong> ${esc(txt)}`;
+  let m;
+  if ((m = txt.match(/^used 1 of (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} में से 1 इस्तेमाल की`;
+  if ((m = txt.match(/^moved (.+?) to (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} को ${esc(placeLabel(m[2]))} में रखा`;
+  if ((m = txt.match(/^added the storage place (.+)$/))) return `<strong>${who}</strong> ने नई जगह "${esc(placeLabel(m[1]))}" जोड़ी`;
+  if ((m = txt.match(/^removed empty place (.+)$/))) return `<strong>${who}</strong> ने खाली जगह "${esc(placeLabel(m[1]))}" हटाई`;
+  if ((m = txt.match(/^updated storage condition for (.+)$/))) return `<strong>${who}</strong> ने "${esc(placeLabel(m[1]))}" की स्थिति बदली`;
+  if ((m = txt.match(/^marked (.+?) opened on (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} खोलने की तारीख (${esc(m[2])}) दर्ज की`;
+  if ((m = txt.match(/^set aside expired (.+?) for disposal$/))) return `<strong>${who}</strong> ने एक्सपायर ${esc(m[1])} को फेंकने के लिए अलग रखा`;
+  if ((m = txt.match(/^confirmed disposal of (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} को फेंकने की पुष्टि की`;
+  if ((m = txt.match(/^deleted (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} हटा दी`;
+  if ((m = txt.match(/^updated (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} की जानकारी बदली`;
+  if ((m = txt.match(/^added (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} जोड़ी`;
+  if (txt === "removed all medicines") return `<strong>${who}</strong> ने सभी दवाएँ हटा दीं`;
+  if ((m = txt.match(/^counted (.+?): (\d+) (\S+) \(was (\d+)\)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} की गिनती की: ${m[2]} ${esc(unitLabel(m[3]))} (पहले ${m[4]})`;
+  if ((m = txt.match(/^could not find (.+?) in (.+)$/))) return `<strong>${who}</strong> को ${esc(placeLabel(m[2]))} में ${esc(m[1])} नहीं मिली`;
+  return `<strong>${who}</strong> ${esc(txt)}`;
+}
 function refText(r) {
   if (!r) return null;
-  const loc = (lang === "hi" || lang === "mr") && r[lang] ? r[lang] : null;
+  const loc = lang === "hi" && r.hi ? r.hi : null;
   return {
     name: loc?.name || r.name,
     uses: loc?.uses || r.uses,
@@ -306,7 +482,7 @@ function openStatus(m) {
   return { daysAgo, limit, left, expiredByOpen: left < 0, soonByOpen: left >= 0 && left <= 7 };
 }
 const isExpired = m => isBoxExpired(m) || !!openStatus(m)?.expiredByOpen;
-const isSoon = m => !isExpired(m) && (daysLeft(m) <= 60 || !!openStatus(m)?.soonByOpen);
+const isSoon = m => !isExpired(m) && (daysLeft(m) <= warnDays || !!openStatus(m)?.soonByOpen);
 const isLow = m => m.qty <= m.low;
 
 function storageIssue(m) {
@@ -335,12 +511,22 @@ const matches = m => {
   return [m.name, m.location, m.forWhom, r?.name, rt?.name, m.notes].join(" ").toLowerCase().includes(q());
 };
 
+function priorityTag(m) {
+  const op = openStatus(m);
+  if (isBoxExpired(m)) return `<span class="tag bad">${t("Expired")}</span>`;
+  if (op?.expiredByOpen) return `<span class="tag bad">${t("Opened expired")}</span>`;
+  if (isSoon(m)) return `<span class="tag warn">${op?.soonByOpen ? `${t("Opened soon")} (${lang === "hi" ? `${op.left} दिन` : `${op.left}d`})` : t("Expires soon")}</span>`;
+  if (m.qty <= 0) return `<span class="tag bad">${t("Out of stock")}</span>`;
+  if (storageIssue(m)) return `<span class="tag warn">${t("Storage check")}</span>`;
+  if (isLow(m)) return `<span class="tag warn">${t("Running low")}</span>`;
+  return "";
+}
 function tags(m) {
   let h = "";
   const op = openStatus(m);
   if (isBoxExpired(m)) h += `<span class="tag bad">${t("Expired")}</span>`;
-  else if (op?.expiredByOpen) h += `<span class="tag bad">${t("Opened expired")} (${op.daysAgo}d/${op.limit}d)</span>`;
-  else if (isSoon(m)) h += `<span class="tag warn">${op?.soonByOpen ? `${t("Opened soon")} (${op.left}d)` : t("Expires soon")}</span>`;
+  else if (op?.expiredByOpen) h += `<span class="tag bad">${t("Opened expired")} (${openedRatioNote(op)})</span>`;
+  else if (isSoon(m)) h += `<span class="tag warn">${op?.soonByOpen ? `${t("Opened soon")} (${lang === "hi" ? `${op.left} दिन` : `${op.left}d`})` : t("Expires soon")}</span>`;
   if (m.qty <= 0) h += `<span class="tag bad">${t("Out of stock")}</span>`;
   else if (isLow(m)) h += `<span class="tag warn">${t("Running low")}</span>`;
   if (storageIssue(m)) h += `<span class="tag info">${t("Storage check")}</span>`;
@@ -401,40 +587,158 @@ function setField(form, name, val) {
     }
   }
 }
+function inShoppingList(m) {
+  if ((isLow(m) || isExpired(m)) && !(state.shopHide || []).includes(m.id)) return true;
+  return (state.shopExtra || []).some(x => x.medId === m.id);
+}
+function shoppingEntries() {
+  const hide = new Set(state.shopHide || []);
+  const auto = state.meds
+    .filter(m => (isLow(m) || isExpired(m)) && !hide.has(m.id))
+    .map(m => ({
+      kind: "auto",
+      medId: m.id,
+      label: `${m.name}${m.strength ? ` ${m.strength}` : ""}`,
+      sub: isExpired(m) ? t("Expired") : `${m.qty} ${unitLabel(m.unit)}`,
+      rx: !!m.rx,
+      done: bought.has(m.id)
+    }));
+  const extra = (state.shopExtra || []).map(x => ({
+    kind: "extra",
+    extraId: x.id,
+    medId: x.medId || 0,
+    label: x.name,
+    sub: x.note || (x.medId ? t("Cabinet") : t("Future buy")),
+    rx: !!x.rx,
+    done: !!x.done
+  }));
+  return [...auto, ...extra];
+}
+function renderShoppingPanel(inSidebar = false) {
+  const entries = shoppingEntries();
+  const listHtml = entries.length
+    ? `<ul class="lines">${entries.map(x => x.kind === "auto"
+      ? `<li class="${x.done ? "done" : ""}">
+          <label class="shop-item-label"><input type="checkbox" class="tick" data-buy="${x.medId}" ${x.done ? "checked" : ""}><span class="shop-item-txt"><strong>${esc(x.label)}</strong>${x.rx ? ` <small class="muted">(${t("Prescription")})</small>` : ""}<small class="muted" style="display:block">${esc(x.sub)}</small></span></label>
+          <span class="shop-row-actions">
+            <button type="button" class="btn quiet sm" data-act="edit" data-id="${x.medId}" ${lock()}>${t("Restocked")}</button>
+            <button type="button" class="shop-ico-btn del" data-shop-rm-auto="${x.medId}" title="${t("Remove")}" aria-label="${t("Remove")} ${esc(x.label)}" ${lock()}>&times;</button>
+          </span>
+        </li>`
+      : `<li class="${x.done ? "done" : ""}">
+          <label class="shop-item-label"><input type="checkbox" class="tick" data-buy-extra="${x.extraId}" ${x.done ? "checked" : ""}><span class="shop-item-txt"><strong>${esc(x.label)}</strong>${x.rx ? ` <small class="muted">(${t("Prescription")})</small>` : ""}${x.sub ? `<small class="muted" style="display:block">${esc(x.sub)}</small>` : ""}</span></label>
+          <span class="shop-row-actions">
+            <button type="button" class="shop-ico-btn" data-shop-edit="${x.extraId}" title="${t("Edit")}" aria-label="${t("Edit")} ${esc(x.label)}" ${lock()}>&#9998;</button>
+            <button type="button" class="shop-ico-btn del" data-shop-rm-extra="${x.extraId}" title="${t("Remove")}" aria-label="${t("Remove")} ${esc(x.label)}" ${lock()}>&times;</button>
+          </span>
+        </li>`).join("")}</ul>`
+    : `<p class="muted" style="margin-top:.55rem">${t("Nothing to buy.")}</p>`;
+
+  return `<aside class="panel rb-spotlight ${inSidebar ? "cab-shop-panel" : ""}">
+    <div class="row between">
+      <h2 style="border:0;padding:0">${t("Shopping list")} <small class="muted" style="font-size:.82rem;font-weight:600">(${entries.length})</small></h2>
+    </div>
+    ${!inSidebar ? `<p class="muted" style="margin:.25rem 0 0">${t("Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.")}</p>` : ""}
+    <form class="shop-add-form" data-shop-add-form="1">
+      <input name="name" required maxlength="60" placeholder="${t("Add medicine to buy...")}" aria-label="${t("Add medicine to buy...")}" ${lock()}>
+      <button class="btn sm" ${lock()}>${t("Add")}</button>
+    </form>
+    ${listHtml}
+    ${entries.length ? `<div class="row" style="margin-top:.85rem"><button type="button" class="btn sm" data-act="copylist">${t("Copy list")}</button><button type="button" class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : ""}
+  </aside>`;
+}
+
 function item(m) {
   const hasFilter = q() || personFilter !== "all";
   const found = hasFilter ? (matches(m) ? "found" : "dim") : "";
-  const op = openStatus(m);
+  const canTake = !isExpired(m) && m.qty > 0 && canEdit();
+  const inShop = inShoppingList(m);
+  const pTag = priorityTag(m);
   const sub = easy === "on"
-    ? `${m.qty} ${esc(m.unit)}`
-    : `${m.qty} ${esc(m.unit)} &bull; ${t("Exp")} ${fmtExp(m)}${op ? ` &bull; ${op.daysAgo}d` : ""}`;
-  return `<div class="slot"><button class="item pack-card ${m.rx ? "rx" : ""} ${isExpired(m) ? "expired" : ""} ${found}" data-open="${m.id}" data-drag="${m.id}">
-    <span class="pack-thumb">${tags(m)}${packArt(m)}</span>
-    <span class="pack-body">
-      <span class="pack-top-meta"><small class="pack-room">${esc(m.forWhom && m.forWhom !== "Everyone" ? m.forWhom : m.form)}</small>${m.rx ? `<span class="rx-stamp">Schedule H &bull; Rx</span>` : ""}</span>
-      <strong>${esc(m.name)}</strong>
-      <span class="pack-meta">${sub}</span>
-    </span>
-  </button></div>`;
+    ? `${m.qty} ${esc(unitLabel(m.unit))}`
+    : `${m.qty} ${esc(unitLabel(m.unit))} &bull; ${fmtExp(m)}`;
+  return `<div class="slot rb-anim-item">
+    <div class="item pack-card ${m.rx ? "rx" : ""} ${isExpired(m) ? "expired" : ""} ${found}" data-drag="${m.id}">
+      <button type="button" class="pack-open-btn" data-open="${m.id}">
+        <span class="pack-thumb">${pTag}${m.rx ? `<span class="rx-stamp">Rx</span>` : ""}${packArt(m)}</span>
+        <span class="pack-body">
+          <strong>${esc(m.name)}</strong>
+          <span class="pack-meta">${sub}</span>
+        </span>
+      </button>
+      ${canEdit() ? `<div class="pack-quick-bar">
+        <button type="button" class="quick-shop-btn" data-shop-toggle="${m.id}" aria-pressed="${inShop}" title="${t(inShop ? "In list" : "+ List")}">${inShop ? `&#10003; ${t("In list")}` : t("+ List")}</button>
+        ${canTake ? `<button type="button" class="quick-use-btn" data-quick-use="${m.id}" title="${t("Used 1")}" aria-label="Take 1 of ${esc(m.name)}">&minus;1</button>` : ""}
+      </div>` : ""}
+    </div>
+  </div>`;
+}
+function listRow(m) {
+  const hasFilter = q() || personFilter !== "all";
+  const found = hasFilter ? (matches(m) ? "found" : "dim") : "";
+  const canTake = !isExpired(m) && m.qty > 0 && canEdit();
+  const inShop = inShoppingList(m);
+  const pTag = priorityTag(m) || `<span class="tag ok">${t("In date")}</span>`;
+  return `<tr class="rb-anim-item ${found}" data-drag="${m.id}">
+    <td><button type="button" class="list-pack-btn" data-open="${m.id}"><span class="mini">${packArt(m)}<span><strong>${esc(m.name)}${m.rx ? ` <span class="rx-stamp">Rx</span>` : ""}</strong><small class="muted">${esc(placeLabel(m.location))} &bull; ${fmtExp(m)}</small></span></span></button></td>
+    <td>${pTag}</td>
+    <td><span class="row" style="justify-content:flex-end;gap:.35rem"><strong>${m.qty} ${esc(unitLabel(m.unit))}</strong>${canEdit() ? `<button type="button" class="btn quiet sm" data-shop-toggle="${m.id}" aria-pressed="${inShop}">${inShop ? `&#10003; ${t("In list")}` : t("+ List")}</button>` : ""}${canTake ? `<button type="button" class="btn quiet sm" data-quick-use="${m.id}" title="${t("Used 1")}">&minus;1</button>` : ""}</span></td>
+  </tr>`;
 }
 function placeRow() {
   const hasFilter = q() || personFilter !== "all";
+  const iss = issues();
   return places().map((loc, i) => {
     const list = state.meds.filter(m => m.location === loc);
     const bad = list.filter(m => isExpired(m) || isSoon(m) || isLow(m) || !!storageIssue(m)).length;
     const cls = hasFilter ? (list.some(matches) ? "hit" : "dim") : "";
-    return `<button class="place place-pill ${cls}" data-place="${i}" aria-pressed="${place === i}">${placeArt(loc)}<span><strong>${esc(loc)}</strong><small class="muted">${list.length} &bull; ${t(kindLabels[placeKind(loc)])}</small></span>${bad ? `<span class="dot" title="${bad} need attention">${bad}</span>` : ""}</button>`;
-  }).join("") + `<button class="place place-pill" data-place="all" aria-pressed="${place === "all"}">${placeArt("shelves")}<span><strong>${t("All places")}</strong><small class="muted">${state.meds.length} ${t(state.meds.length === 1 ? "item" : "items")}</small></span></button>`;
+    return `<button type="button" class="room-tab ${cls}" data-place="${i}" aria-pressed="${place === i}">${placeArt(loc)}<span>${esc(placeLabel(loc))}</span><small class="room-cnt">${list.length}</small>${bad ? `<span class="dot" title="${bad} ${t("need attention")}">${bad}</span>` : ""}</button>`;
+  }).join("") +
+    `<button type="button" class="room-tab" data-place="all" aria-pressed="${place === "all"}">${placeArt("shelves")}<span>${t("All places")}</span><small class="room-cnt">${state.meds.length}</small></button>` +
+    (iss.length ? `<button type="button" class="room-tab" data-place="attn" aria-pressed="${place === "attn"}"><span>${t("Needs attention")}</span><span class="dot">${iss.length}</span></button>` : "") +
+    (canEdit() ? `<button type="button" class="room-tab add-room" data-act="addPlaceDlg">+ ${t("Add place")}</button>` : "");
 }
 function cabinet(loc) {
   const list = state.meds.filter(m => m.location === loc && (easy !== "on" || matchesPerson(m)));
   const last = state.checks[loc];
-  return `<section class="cabinet"><div class="cab-head"><div><h2>${esc(loc)}</h2><span class="tag info">${t(kindLabels[placeKind(loc)])}</span></div><span class="muted">${last ? `${t("Checked")} ${fmtDay(last.at)} — ${esc(last.who)}` : t("Not checked yet")}</span></div>
-    <div class="inside">${list.length ? `<div class="items">${list.map(item).join("")}</div>` : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`}</div>
-    </section>`;
+  const metaHeader = place === "all"
+    ? `<div class="cab-head"><div><h2>${esc(placeLabel(loc))}</h2><span class="tag info">${t(kindLabels[placeKind(loc)])}</span></div><span class="muted">${last ? `${t("Checked")} ${fmtDay(last.at)}` : t("Not checked yet")}</span></div>`
+    : `<div class="cab-subhead"><div><strong>${esc(placeLabel(loc))}</strong><span class="tag info">${t(kindLabels[placeKind(loc)])}</span></div><span class="muted">${last ? `${t("Checked")} ${fmtDay(last.at)} — ${esc(last.who)}` : t("Not checked yet")}</span></div>`;
+  const body = list.length
+    ? (cabView === "list"
+      ? `<div class="table-wrap"><table class="alerts-table cab-table"><tbody ${ac({ trigger: "mount", distance: 20, duration: 0.45, stagger: 0.035 })}>${list.map(listRow).join("")}</tbody></table></div>`
+      : `<div class="items" ${ac({ trigger: "mount", distance: 26, duration: 0.5, stagger: 0.04 })}>${list.map(item).join("")}</div>`)
+    : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`;
+  return `<section class="cabinet" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 2 })}>${metaHeader}<div class="inside">${body}</div></section>`;
+}
+function attentionSection() {
+  const gone = state.meds.filter(isExpired), soon = state.meds.filter(isSoon), stor = state.meds.map(m => [m, storageIssue(m)]).filter(([, msg]) => msg);
+  const dryPlace = state.locations.find(l => placeKind(l) === "dry");
+  const rows = [
+    ...gone.map(m => {
+      const op = openStatus(m);
+      return { m, kind: "bad", tag: t(op?.expiredByOpen ? "Opened expired" : "Expired"), note: op?.expiredByOpen ? openedAgoNote(op) : `${t("Exp")}: ${fmtExp(m)}`, action: `<button type="button" class="btn danger sm" data-act="dispose" data-id="${m.id}" ${lock()}>${t("Set aside for disposal")}</button>` };
+    }),
+    ...soon.map(m => {
+      const op = openStatus(m);
+      return { m, kind: "warn", tag: t(op?.soonByOpen ? "Opened soon" : "Expires soon"), note: op?.soonByOpen ? openedNote(op) : `${t("Exp")}: ${fmtExp(m)}`, action: `<button type="button" class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` };
+    }),
+    ...stor.map(([m, msg]) => ({ m, kind: "warn", tag: t("Storage check"), note: msg, action: `${dryPlace && m.location !== dryPlace && placeKind(m.location) === "humid" ? `<button type="button" class="btn quiet sm" data-act="quickDry" data-id="${m.id}" ${lock()}>${t("Move to")} ${esc(placeLabel(dryPlace))}</button> ` : ""}<button type="button" class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` }))
+  ];
+  return `<section class="cabinet" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 2 })}>
+    <div class="cab-subhead"><div><strong>${t("Needs attention")}</strong><span class="tag warn">${rows.length}</span></div><span class="muted">${t("Storage checks")} &bull; ${t("Expired")}</span></div>
+    <div class="inside" style="padding:${rows.length ? "0" : "1rem 1.2rem"}">${rows.length
+      ? `<div class="table-wrap"><table class="alerts-table"><thead><tr><th>${t("Medicine")}</th><th>${t("Room")}</th><th>${t("Issue")}</th><th>${t("Action")}</th></tr></thead><tbody>${rows.map(r => `<tr data-row="${r.m.id}"><td><button type="button" class="list-pack-btn" data-open="${r.m.id}"><span class="mini">${packArt(r.m)}<span><strong>${esc(r.m.name)}</strong><small class="muted">${r.m.qty} ${esc(unitLabel(r.m.unit))}</small></span></span></button></td><td>${esc(placeLabel(r.m.location))}</td><td><span class="tag ${r.kind}">${esc(r.tag)}</span><p class="issue-note">${esc(r.note)}</p></td><td><span class="table-actions">${r.action}</span></td></tr>`).join("")}</tbody></table></div>`
+      : `<p class="muted">${t("No expired strips, 28-day deadlines, or room warnings.")}</p>`}</div>
+  </section>`;
 }
 function stage() {
   const all = places();
+  if (place === "attn") return attentionSection();
+  if (place === "all" && cabView === "list") {
+    const allList = state.meds.filter(m => easy !== "on" || matchesPerson(m));
+    return `<section class="cabinet" ${ac({ trigger: "mount", distance: 24, duration: 0.5 })}><div class="inside">${allList.length ? `<div class="table-wrap"><table class="alerts-table cab-table"><tbody ${ac({ trigger: "mount", distance: 20, duration: 0.45, stagger: 0.035 })}>${allList.map(listRow).join("")}</tbody></table></div>` : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`}</div></section>`;
+  }
   return place === "all" ? all.map(cabinet).join("") : cabinet(all[place] ?? all[0] ?? "Cabinet");
 }
 function answer() {
@@ -442,10 +746,18 @@ function answer() {
   const hits = state.meds.filter(matches);
   if (!hits.length) {
     return q()
-      ? "No medicine by that name at home. Search uses names, salts, places and people, not symptoms."
-      : `No medicines assigned to ${esc(personFilter)}.`;
+      ? (lang === "hi"
+        ? "घर में इस नाम की कोई दवा नहीं मिली। यहाँ सिर्फ दवा, साल्ट, जगह या व्यक्ति के नाम से खोजा जाता है, लक्षण से नहीं।"
+        : "No medicine by that name at home. Search uses names, salts, places and people, not symptoms.")
+      : (lang === "hi"
+        ? `${esc(personLabel(personFilter))} के लिए कोई दवा नहीं मिली।`
+        : `No medicines assigned to ${esc(personFilter)}.`);
   }
-  return hits.length === 1 ? `${esc(hits[0].name)} → ${esc(hits[0].location)}` : `${hits.length} packs found. Look for the glowing places.`;
+  return hits.length === 1
+    ? `${esc(hits[0].name)} → ${esc(placeLabel(hits[0].location))}`
+    : (lang === "hi"
+      ? `${hits.length} दवाएँ मिलीं। ऊपर रोशन जगहों पर देखें।`
+      : `${hits.length} packs found. Look for the glowing places.`);
 }
 function searchChanged() {
   if ((q() || personFilter !== "all") && place !== "all") {
@@ -455,244 +767,576 @@ function searchChanged() {
   $("#places").innerHTML = placeRow(); $("#stage").innerHTML = stage(); $("#answer").innerHTML = answer(); swing = false;
 }
 
+/* ---------- live medicine info search (OpenFDA + NLM RxTerms + Indian brand mapping) ---------- */
+const SYMPTOM_TERMS = new Set([
+  "fever", "bukhar", "headache", "sir dard", "cough", "khansi", "cold", "jukham", "pain", "dard",
+  "stomach ache", "stomach pain", "pet dard", "acidity", "vomiting", "ulti", "diarrhea", "loose motion",
+  "rash", "itching", "khujli", "sore throat", "body ache", "dizziness", "chakkar", "bp", "sugar", "insomnia"
+]);
+function resolveBrandEntry(raw) {
+  const s = (raw || "").trim().toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ");
+  if (!s) return null;
+  if (Object.hasOwn(BRAND_SALTS, s)) return { brand: raw.trim(), ...BRAND_SALTS[s] };
+  const first = s.split(" ")[0];
+  if (first.length >= 3 && Object.hasOwn(BRAND_SALTS, first)) return { brand: raw.trim(), ...BRAND_SALTS[first] };
+  const partial = Object.entries(BRAND_SALTS).find(([k]) => s.length >= 3 && k.startsWith(s));
+  return partial ? { brand: raw.trim(), ...partial[1] } : null;
+}
+function looksLikeSymptom(raw) {
+  const s = (raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!s || resolveBrandEntry(raw)) return false;
+  return SYMPTOM_TERMS.has(s);
+}
+function cleanFdaText(arr, maxLen = 420) {
+  const raw = (Array.isArray(arr) ? arr[0] : arr || "").replace(/\s+/g, " ").trim();
+  if (!raw) return "";
+  const stripped = raw
+    .replace(/^(?:\d+(?:\.\d+)?\s+)?(?:INDICATIONS(?:\s+AND\s+USAGE)?|PURPOSE|USES?|WARNINGS?(?:\s+AND\s+PRECAUTIONS?)?|STORAGE(?:\s+AND\s+HANDLING)?|HOW\s+SUPPLIED\/STORAGE\s+AND\s+HANDLING|DO\s+NOT\s+USE)\b[:.\s-]*/i, "")
+    .trim();
+  if (stripped.length <= maxLen) return stripped;
+  const cut = stripped.slice(0, maxLen);
+  const lastPeriod = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("; "));
+  return (lastPeriod > maxLen * 0.45 ? cut.slice(0, lastPeriod + 1) : cut + "...").trim();
+}
+function extractFdaWarnings(doc) {
+  const parts = [];
+  for (const field of [doc.boxed_warning, doc.do_not_use, doc.warnings, doc.warnings_and_cautions, doc.ask_doctor]) {
+    const txt = cleanFdaText(field, 520);
+    if (!txt) continue;
+    for (const sent of txt.split(/(?<=[.!?])\s+/)) {
+      const clean = sent.trim();
+      if (clean.length > 18 && !parts.some(p => p === clean)) parts.push(clean.length > 190 ? clean.slice(0, 187) + "..." : clean);
+      if (parts.length >= 4) break;
+    }
+    if (parts.length >= 4) break;
+  }
+  return parts.length ? parts : ["Read the full printed pack leaflet and consult a doctor or pharmacist before use."];
+}
+function toTitleCase(s) {
+  return String(s || "").toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
+}
+function parseOpenFdaResults(results, rawQuery, brandHit) {
+  const seen = new Set();
+  const out = [];
+  for (const doc of results || []) {
+    const genericRaw = doc.openfda?.generic_name?.[0] || doc.openfda?.substance_name?.[0] || doc.openfda?.brand_name?.[0] || rawQuery;
+    const generic = toTitleCase(genericRaw).slice(0, 72);
+    const slug = generic.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    const uses = cleanFdaText(doc.indications_and_usage || doc.purpose, 420) || "Official FDA drug label entry. Check the full DailyMed summary for full indications.";
+    const storageNote = cleanFdaText(doc.storage_and_handling || doc.how_supplied, 260) || "Store in a cool, dry place away from heat and moisture unless stated otherwise on the label.";
+    const storageRule = /refrigerat|2°?\s*c\s*(to|-|–)\s*8°?\s*c|36°?\s*f/i.test(storageNote) ? "fridge" : "dry";
+    const rev = doc.effective_time && /^\d{8}$/.test(doc.effective_time) ? `${doc.effective_time.slice(0, 4)}-${doc.effective_time.slice(4, 6)}` : "FDA Label";
+    const labelTitle = brandHit && brandHit.brand.toLowerCase() !== generic.toLowerCase() ? `${generic} (${brandHit.brand})` : generic;
+    out.push([`live:${slug}`, {
+      key: `live:${slug}`,
+      isLive: true,
+      liveTag: "OpenFDA",
+      name: labelTitle,
+      generic,
+      brandHint: brandHit ? brandHit.brand : "",
+      uses,
+      warnings: extractFdaWarnings(doc),
+      storageNote,
+      storageRule,
+      source: "OpenFDA Drug Label",
+      url: `https://dailymed.nlm.nih.gov/dailymed/search.cfm?query=${encodeURIComponent(generic)}`,
+      revised: rev
+    }]);
+  }
+  return out;
+}
+function parseRxTermsFallback(data, rawQuery, brandHit) {
+  const names = Array.isArray(data?.[3]) ? data[3] : [];
+  const extra = data?.[2] || {};
+  const forms = Array.isArray(extra.STRENGTHS_AND_FORMS) ? extra.STRENGTHS_AND_FORMS : [];
+  const out = [];
+  const seen = new Set();
+  names.forEach((row, i) => {
+    const rawName = Array.isArray(row) ? row[0] : String(row || "");
+    const cleanName = rawName.replace(/\s*\([^)]*\)\s*/g, "").trim();
+    const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    if (!cleanName || !slug || seen.has(slug)) return;
+    seen.add(slug);
+    const strengthList = Array.isArray(forms[i]) ? forms[i].slice(0, 4).join(", ") : "";
+    out.push([`live:nlm-${slug}`, {
+      key: `live:nlm-${slug}`,
+      isLive: true,
+      liveTag: "NLM RxTerms",
+      name: brandHit ? `${cleanName} (${brandHit.brand})` : cleanName,
+      generic: cleanName,
+      brandHint: brandHit ? brandHit.brand : "",
+      uses: `Verified NLM RxTerms entry${strengthList ? ` — available forms/strengths: ${strengthList}` : ""}.`,
+      warnings: ["Ask a doctor or pharmacist before starting or combining medicines.", "Check full precautions and drug interactions on DailyMed or MedlinePlus."],
+      storageNote: "Follow the temperature and moisture instructions printed on the pack.",
+      storageRule: "dry",
+      source: "NLM RxTerms / DailyMed",
+      url: `https://dailymed.nlm.nih.gov/dailymed/search.cfm?query=${encodeURIComponent(cleanName)}`,
+      revised: "NLM"
+    }]);
+  });
+  return out;
+}
+async function searchLiveInfo(force = false) {
+  const raw = infoQuery.trim();
+  if (raw.length < 2) {
+    liveInfoResults = []; liveInfoLoading = false; liveInfoErr = ""; liveInfoQueryDone = "";
+    refreshInfoGrid(false);
+    return;
+  }
+  if (looksLikeSymptom(raw)) {
+    liveInfoResults = []; liveInfoLoading = false; liveInfoErr = "symptom"; liveInfoQueryDone = raw;
+    refreshInfoGrid(false);
+    return;
+  }
+  const brandHit = resolveBrandEntry(raw);
+  const searchTerm = (brandHit ? brandHit.salt : raw).trim();
+  const cacheKey = searchTerm.toLowerCase();
+  if (!force && liveInfoCache.has(cacheKey)) {
+    liveInfoResults = liveInfoCache.get(cacheKey);
+    liveInfoLoading = false; liveInfoErr = ""; liveInfoQueryDone = raw;
+    if (liveInfoResults.length && !infoSel.startsWith("live:")) infoSel = liveInfoResults[0][0];
+    refreshInfoGrid(true);
+    return;
+  }
+  if (typeof globalThis.fetch !== "function") return;
+  liveInfoLoading = true; liveInfoErr = ""; liveInfoQueryDone = raw;
+  refreshInfoGrid(false);
+  try {
+    const safeTerm = searchTerm.replace(/"/g, "");
+    const fdaUrl = `https://api.fda.gov/drug/label.json?search=${encodeURIComponent(`(openfda.generic_name:"${safeTerm}"+openfda.brand_name:"${safeTerm}"+openfda.substance_name:"${safeTerm}")`)}&limit=6`;
+    let items = [];
+    const r1 = await fetch(fdaUrl);
+    if (r1.ok) {
+      const d1 = await r1.json();
+      items = parseOpenFdaResults(d1.results, raw, brandHit);
+    }
+    if (!items.length) {
+      const rxUrl = `https://clinicaltables.nlm.nih.gov/api/rxterms/v3/search?terms=${encodeURIComponent(searchTerm)}&ef=DISPLAY_NAME,STRENGTHS_AND_FORMS&maxList=6`;
+      const r2 = await fetch(rxUrl);
+      if (r2.ok) {
+        const d2 = await r2.json();
+        items = parseRxTermsFallback(d2, raw, brandHit);
+      }
+    }
+    if (infoQuery.trim() !== raw) return;
+    liveInfoCache.set(cacheKey, items);
+    liveInfoResults = items;
+    liveInfoLoading = false;
+    liveInfoErr = "";
+    if (items.length) infoSel = items[0][0];
+  } catch (err) {
+    if (infoQuery.trim() !== raw) return;
+    liveInfoLoading = false;
+    liveInfoErr = "offline";
+    liveInfoResults = [];
+  }
+  if (current() === "info") refreshInfoGrid(true);
+}
+function getInfoEntry(key) {
+  if (Object.hasOwn(REFERENCES, key)) return { ref: REFERENCES[key], isLive: false };
+  const live = liveInfoResults.find(([k]) => k === key);
+  return live ? { ref: live[1], isLive: true } : null;
+}
+
 /* ---------- views ---------- */
 const views = {
-  cabinet() {
-    const total = state.meds.length, ok = state.meds.filter(m => !isExpired(m) && !isLow(m) && !storageIssue(m)).length, pct = total ? Math.round(ok / total * 100) : 0;
-    const ppl = peopleList();
-    const toolbar = `<div class="cab-toolbar">
-      <div class="row"><span class="muted">${t("For")}:</span>
-        <button class="chip" data-person="all" aria-pressed="${personFilter === "all"}">${t("All family")}</button>
-        ${ppl.map(p => `<button class="chip" data-person="${esc(p)}" aria-pressed="${personFilter === p}">${esc(p)}</button>`).join("")}
+  home() {
+    const hh = currentHousehold();
+    const allPlaces = places(), total = state.meds.length, iss = issues();
+    const urgent = [
+      ...state.meds.filter(isExpired),
+      ...state.meds.filter(m => !isExpired(m) && isSoon(m)),
+      ...state.meds.filter(m => !isExpired(m) && !isSoon(m) && (!!storageIssue(m) || isLow(m)))
+    ].slice(0, 4);
+
+    const openedPacks = state.meds
+      .map(m => ({ m, op: openStatus(m) }))
+      .filter(x => !!x.op)
+      .sort((a, b) => a.op.left - b.op.left);
+
+    const clocksHtml = openedPacks.length
+      ? `<div class="open-clock-list rb-anim-list">${openedPacks.map(({ m, op }) => {
+          const pct = Math.min(100, Math.round((op.daysAgo / op.limit) * 100));
+          const tone = op.expiredByOpen ? "bad" : op.soonByOpen ? "warn" : "";
+          const badge = op.expiredByOpen ? `<span class="tag bad">${t("Opened expired")}</span>` : `<span class="tag ${op.soonByOpen ? "warn" : "ok"}">${lang === "hi" ? `${op.left} दिन बाकी` : `${op.left}d left`}</span>`;
+          return `<button type="button" class="open-clock-row rb-anim-item" data-open="${m.id}">
+            <div class="row between"><span><strong>${esc(m.name)}</strong> <small class="muted">&bull; ${esc(placeLabel(m.location))}</small></span>${badge}</div>
+            <div class="open-clock-track"><i class="${tone}" style="width:${pct}%"></i></div>
+            <small class="muted">${lang === "hi" ? `खुलने के ${op.daysAgo} / ${op.limit} दिन` : `${op.daysAgo} of ${op.limit} days since opened`}</small>
+          </button>`;
+        }).join("")}</div>`
+      : `<p class="muted" style="margin:.6rem 0 0">${t("No drops or syrups marked opened yet.")}</p>`;
+
+    const dupList = duplicates();
+    const rxCount = state.meds.filter(m => m.rx).length;
+    const otcCount = Math.max(0, total - rxCount);
+    const safetyHtml = `
+      ${dupList.length
+        ? `<div class="banner warn" style="margin:.65rem 0 0"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. ${t("Taking both together can mean a double dose.")}</div>`
+        : `<p class="muted" style="margin:.6rem 0 0">${t("No duplicate salts across rooms.")}</p>`}
+      <div class="safety-split">
+        <div class="safety-stat"><strong>${rxCount}</strong><small>${t("Prescription")}</small></div>
+        <div class="safety-stat"><strong>${otcCount}</strong><small>${t("Everyday OTC")}</small></div>
       </div>
-      <div class="row">
-        <button class="btn quiet sm" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
-        <button class="btn sm" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
-      </div>
-    </div>`;
-    const emptyStarter = !total && canEdit() ? `<div class="empty-start">
-      <div><strong>Start your household cabinet in 30 seconds</strong><p class="muted" style="margin:.2rem 0 0">Add a common pack in one tap, or use + Add medicine above.</p></div>
+      <p class="muted" style="margin:.65rem 0 0;font-size:.84rem">${t("Emergency (India): 112")}</p>`;
+
+    const memberStripHtml = `<div class="member-pill-strip">${state.members.map(m => `<span class="member-chip" data-me="${m.id === me().id ? 1 : 0}"><b>${esc(m.name[0]?.toUpperCase())}</b>${esc(m.name)}</span>`).join("")}</div>`;
+
+    const emptyStarter = !total && canEdit() ? `<div class="empty-start" style="margin-bottom:1.25rem">
+      <div><strong>${t("Start your household cabinet in 30 seconds")}</strong><p class="muted" style="margin:.2rem 0 0">${t("Add a common pack in one tap, or use + Add medicine above.")}</p></div>
       <div class="row">
         <button class="btn quiet sm" data-quick-add="Dolo 650">+ Dolo 650</button>
         <button class="btn quiet sm" data-quick-add="ORS sachets">+ ORS sachets</button>
         <button class="btn quiet sm" data-quick-add="Cetzine">+ Cetzine</button>
       </div>
     </div>` : "";
-    return `<div class="page-top">
-      <div class="hero"><div class="hero-search"><span class="land-pill-tag">${t("Cabinet")}</span><h1>${t("Where is it?")}</h1>
-        <div class="inner-search-box"><input class="search" id="q" type="search" placeholder="${t("Search by medicine name or salt")}" aria-label="${t("Search by medicine name or salt")}" value="${esc(query)}"></div>
-        <p class="answer" id="answer" role="status">${answer()}</p></div>
-        <a class="ready" href="#alerts"><span class="ring" style="--p:${pct}"><b>${pct}%</b></span><span><strong>${t("Cabinet readiness")}</strong><br><span class="muted">${ok} / ${total} ${t("in date and stocked")}</span></span></a></div>
+
+    const logHtml = state.log.length
+      ? `<ul class="lines rb-anim-list">${state.log.slice(0, 6).map(e => `<li class="rb-anim-item"><span>${formatLogEntry(e)}</span><span class="muted" style="font-size:.82rem">${fmtDay(e.at)}</span></li>`).join("")}</ul>`
+      : `<p class="muted" style="margin-top:.5rem">${t("Changes made by anyone in the household appear here.")}</p>`;
+
+    const todayStr = new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" });
+    const okCount = Math.max(0, total - iss.length);
+    const readyPct = total ? Math.round((okCount / total) * 100) : 100;
+    const topIssue = urgent[0] || null;
+    const checkedEntries = Object.entries(state.checks || {}).sort((a, b) => (b[1]?.at || 0) - (a[1]?.at || 0));
+    const latestCheck = checkedEntries[0];
+
+    return `<section class="home-hero" ${ac({ trigger: "mount", distance: 28, duration: 0.65, blur: 4, stagger: 0.06 })}>
+        <h1 data-rb="typewriter">${t("Welcome back.")}</h1>
+        <p class="home-name">${esc(me().name)}</p>
+        <p class="home-summary">${esc(todayStr)} &bull; ${lang === "hi" ? `${total} ${t(total === 1 ? "item" : "items")} (${allPlaces.length} ${t("places")})` : `${total} ${t(total === 1 ? "item" : "items")} across ${allPlaces.length} ${allPlaces.length === 1 ? "place" : "places"}`}</p>
+        <div class="home-hero-actions">
+          <button type="button" class="btn sm rb-magnet" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
+          <a href="#cabinet" class="btn quiet sm rb-magnet">${t("Open cabinet")}</a>
+        </div>
+      </section>
+      <div class="home-pulse-bar" ${ac({ trigger: "mount", distance: 32, duration: 0.62, stagger: 0.07, delay: 0.08 })}>
+        <div class="pulse-col rb-spotlight">
+          <div class="pulse-head">
+            <span class="pulse-kicker ${topIssue ? "warn" : ""}"><i class="pulse-dot"></i>${t("Needs attention")}</span>
+            ${topIssue ? `<button type="button" class="btn quiet sm" data-home-attn="1">${t("Review")} &rarr;</button>` : `<span class="tag ok">${t("All clear")}</span>`}
+          </div>
+          <div>
+            <strong class="pulse-title">${topIssue ? esc(topIssue.name) : t("All packs OK")}</strong>
+            <small class="pulse-sub">${topIssue ? `${esc(placeLabel(topIssue.location))} &bull; ${iss.length} ${t("flagged")}` : t("No expired strips, 28-day deadlines, or room warnings.")}</small>
+          </div>
+        </div>
+        <div class="pulse-col rb-spotlight">
+          <div class="pulse-head">
+            <span class="pulse-kicker info"><i class="pulse-dot"></i>${t("Shelf check")}</span>
+            <a href="#check" class="btn quiet sm">${t("Check")} &#8599;</a>
+          </div>
+          <div>
+            <strong class="pulse-title">${latestCheck ? esc(placeLabel(latestCheck[0])) : esc(placeLabel(allPlaces[0] || "Cabinet"))}</strong>
+            <small class="pulse-sub">${latestCheck ? `${t("Checked")} ${fmtDay(latestCheck[1].at)}` : t("Not checked yet")}</small>
+          </div>
+        </div>
+        <div class="pulse-col rb-spotlight">
+          <div class="pulse-head">
+            <span class="pulse-kicker"><i class="pulse-dot"></i>${t("Cabinet readiness")}</span>
+            <span class="pulse-pct"><span data-rb="count-up" data-val="${readyPct}">${readyPct}</span>%</span>
+          </div>
+          <div>
+            <strong class="pulse-title">${okCount} ${t("packs OK")} <span class="muted" style="font-weight:500;font-size:.88rem">&bull; ${iss.length} ${t("flagged")}</span></strong>
+            <div class="pulse-track"><i style="width:${readyPct}%"></i></div>
+          </div>
+        </div>
       </div>
       ${emptyStarter}
-      <div class="places" id="places">${placeRow()}</div>
-      ${toolbar}
-      <div id="stage">${stage()}</div>`;
+      <div class="home-grid">
+        <div class="home-main">
+          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.1 })}>
+            <h2>${t("Opened bottle clocks")}</h2>
+            ${clocksHtml}
+          </section>
+          <section class="panel rb-spotlight" style="margin-top:1.1rem" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.14 })}>
+            <h2>${t("Household safety snapshot")}</h2>
+            ${safetyHtml}
+          </section>
+        </div>
+        <div class="home-side">
+          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.14 })}>
+            <h2>${t("Recent changes")}</h2>
+            ${hh?.code ? `<div class="code-line"><span>${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
+            ${(state.careContact?.doctor || state.careContact?.phone) ? `<div class="code-line" style="margin-top:.45rem"><span><strong>${esc(state.careContact.doctor || t("Emergency & doctor contact"))}</strong></span>${state.careContact.phone ? `<a class="quiet-link" href="tel:${esc(state.careContact.phone)}">${esc(state.careContact.phone)}</a>` : ""}</div>` : ""}
+            ${memberStripHtml}
+            ${logHtml}
+          </section>
+        </div>
+      </div>`;
+  },
+
+  cabinet() {
+    const total = state.meds.length, ppl = peopleList();
+    const dupList = duplicates();
+    const dupHtml = dupList.length
+      ? `<div class="banner warn" style="margin:0"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. ${t("Taking both together can mean a double dose.")}</div>`
+      : "";
+    const disposalHtml = state.disposal.length
+      ? `<div class="panel rb-spotlight"><h2>${t("Disposal bag")} (${state.disposal.length})</h2><p class="muted">${t("Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.")}</p><ul class="lines">${state.disposal.map(d => `<li><span><strong>${esc(d.name)}</strong> (${esc(d.strength)}) — ${fmtDay(d.at)}</span><button type="button" class="btn quiet sm" data-act="confirmDispose" data-id="${d.id}" ${lock()}>${t("Confirm disposed")}</button></li>`).join("")}</ul></div>`
+      : "";
+    const emptyStarter = !total && canEdit() ? `<div class="empty-start">
+      <div><strong>${t("Start your household cabinet in 30 seconds")}</strong><p class="muted" style="margin:.2rem 0 0">${t("Add a common pack in one tap, or use + Add medicine above.")}</p></div>
+      <div class="row">
+        <button class="btn quiet sm" data-quick-add="Dolo 650">+ Dolo 650</button>
+        <button class="btn quiet sm" data-quick-add="ORS sachets">+ ORS sachets</button>
+        <button class="btn quiet sm" data-quick-add="Cetzine">+ Cetzine</button>
+      </div>
+    </div>` : "";
+    return `<div class="cab-bar" ${ac({ trigger: "mount", distance: 22, duration: 0.48 })}>
+        <input class="cab-search" id="q" type="search" placeholder="${t("Search by medicine name or salt")}" aria-label="${t("Search by medicine name or salt")}" value="${esc(query)}">
+        <div class="row">
+          ${customSelect({ value: personFilter, options: [["all", t("All family")], ...ppl.map(p => [p, personLabel(p)])], extra: 'data-person-select="1"' })}
+          <div class="seg seg-sm cab-view-seg" role="group" aria-label="View mode">
+            <button type="button" data-cab-view="cards" aria-pressed="${cabView === "cards"}">${t("Cards")}</button><button type="button" data-cab-view="list" aria-pressed="${cabView === "list"}">${t("List")}</button>
+          </div>
+          <button class="btn sm rb-magnet" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
+        </div>
+      </div>
+      <p class="answer" id="answer" role="status">${answer()}</p>
+      ${emptyStarter}
+      <div class="room-tabs" id="places">${placeRow()}</div>
+      <div class="cab-layout">
+        <div class="cab-main">${dupHtml}<div id="stage">${stage()}</div></div>
+        <div class="cab-shop-col" ${ac({ trigger: "mount", distance: 30, duration: 0.58, delay: 0.08 })}><div id="cabShop">${renderShoppingPanel(true)}</div>${disposalHtml}</div>
+      </div>`;
   },
 
   infoCards() {
     const iq = infoQuery.trim().toLowerCase();
+    if (looksLikeSymptom(infoQuery)) {
+      return `<div class="panel"><p><strong>${t("Safety boundary:")}</strong> ${lang === "hi"
+        ? `"${esc(infoQuery.trim())}" एक लक्षण लगता है। MediShelf लक्षण देखकर कोई दवा नहीं बताता — कृपया डॉक्टर या केमिस्ट से सलाह लें, या पैक पर लिखा दवा का नाम/साल्ट लिखकर खोजें।`
+        : `"${esc(infoQuery.trim())}" looks like a symptom. MediShelf does not recommend medicines from symptoms — ask a doctor or pharmacist, or search the exact medicine name or salt printed on your pack.`}</p></div>`;
+    }
     const matchingPresetRefs = new Set(
       PRESETS.filter(p => p.name.toLowerCase().includes(iq)).map(p => p.ref)
     );
-    const entries = Object.entries(REFERENCES).filter(([k, r]) => {
+    const brandMatch = resolveBrandEntry(infoQuery);
+    const localEntries = Object.entries(REFERENCES).filter(([k, r]) => {
+      if (infoInHomeOnly && !state.meds.some(m => m.ref === k)) return false;
       if (!iq) return true;
       const rt = refText(r);
-      return matchingPresetRefs.has(k) ||
+      return matchingPresetRefs.has(k) || (brandMatch?.ref === k) ||
         [k, r.name, rt.name, r.uses, rt.uses, rt.storageNote].join(" ").toLowerCase().includes(iq);
     });
+    const entries = [...localEntries, ...(iq.length >= 2 && !infoInHomeOnly ? liveInfoResults : [])];
+    const statusBanner = liveInfoLoading
+      ? `<div class="banner info" style="margin:0 0 .85rem">${lang === "hi" ? `OpenFDA और NLM पर "${esc(infoQuery.trim())}" खोजा जा रहा है...` : `Searching OpenFDA &amp; NLM for "${esc(infoQuery.trim())}"...`}</div>`
+      : liveInfoErr === "offline"
+        ? `<div class="banner warn" style="margin:0 0 .85rem">${lang === "hi" ? "ऑनलाइन मेडिकल डेटाबेस अभी उपलब्ध नहीं है। नीचे ऑफलाइन जानकारी देखें या इंटरनेट जाँचें।" : "Could not reach OpenFDA/NLM right now. Check your connection or browse the 17 offline guides below."}</div>`
+        : "";
     if (!entries.length) {
-      return `<div class="panel"><p>No verified guide entry matches "${esc(infoQuery)}". Read the pack leaflet or ask a pharmacist.</p></div>`;
+      if (liveInfoLoading) return statusBanner;
+      return `${statusBanner}<div class="panel"><p>${lang === "hi"
+        ? `"${esc(infoQuery || t("In home"))}" से मिलती कोई जानकारी नहीं मिली। 'ऑनलाइन खोजें' दबाएँ, या पैक पर लिखा पर्चा पढ़ें / केमिस्ट से पूछें।`
+        : `No guide entry matched "${esc(infoQuery || "In home")}". Try clicking <strong>Search online</strong>, check the spelling of the salt, or ask a pharmacist.`}</p></div>`;
     }
     const selEntry = entries.find(([k]) => k === infoSel) || entries[0];
     infoSel = selEntry[0];
     const [selKey, selRef] = selEntry;
-    const rt = refText(selRef);
-    const inHome = state.meds.filter(m => m.ref === selKey);
-    const listHtml = `<div class="info-master" role="listbox" aria-label="Verified medicines">
-      ${entries.map(([k, r]) => {
-        const itemT = refText(r);
-        const homeCnt = state.meds.filter(m => m.ref === k).length;
-        return `<button type="button" class="info-item" data-info-ref="${esc(k)}" aria-current="${k === selKey}">
-          <span><strong>${esc(itemT.name)}</strong><small class="muted">${t(kindLabels[itemT.storageRule] || "Cool & dry")}${itemT.openDays ? ` &bull; ${itemT.openDays}d open` : ""}</small></span>
-          ${homeCnt ? `<span class="tag ok">${t("In home")} (${homeCnt})</span>` : ""}
-        </button>`;
-      }).join("")}
-    </div>`;
-    const detailHtml = `<article class="info-detail">
-      <div class="row between">
-        <div>
-          <h2>${esc(rt.name)}</h2>
-          <div class="row" style="margin-top:.3rem">
+    const isLive = !!selRef.isLive;
+    const rt = isLive ? selRef : refText(selRef);
+    const inHome = isLive ? [] : state.meds.filter(m => m.ref === selKey);
+
+    const detailHtml = `<article class="info-spotlight-hero rb-spotlight" id="infoReader" ${ac({ trigger: "mount", distance: 32, duration: 0.6, blur: 4 })}>
+      <div class="info-hero-head">
+        <div style="min-width:0;flex:1 1 18rem">
+          <h2 data-rb="blur-text">${esc(cleanSlash(rt.name))}</h2>
+          <div class="row" style="margin-top:.4rem">
+            ${isLive ? `<span class="tag ok">${esc(selRef.liveTag || "OpenFDA")}</span>` : ""}
             <span class="tag info">${t(kindLabels[rt.storageRule] || "Cool & dry")}</span>
-            ${rt.openDays ? `<span class="tag warn">Use within ${rt.openDays}d once opened</span>` : ""}
+            ${rt.openDays ? `<span class="tag warn">${lang === "hi" ? `खोलने के ${rt.openDays} दिन के अंदर इस्तेमाल करें` : `Use within ${rt.openDays}d once opened`}</span>` : ""}
           </div>
         </div>
-        <div class="row">
+        <div class="row" style="flex:none">
           <button type="button" class="btn quiet sm" data-act="readRef" data-ref="${esc(selKey)}">${t("Read aloud")}</button>
           <button type="button" class="btn sm" data-act="addRef" data-ref="${esc(selKey)}" ${lock()}>+ ${t("Add to cabinet")}</button>
         </div>
       </div>
-      ${inHome.length ? `<div class="row" style="margin-top:.85rem">${inHome.map(m => `<button type="button" class="btn quiet sm" data-open="${m.id}">${t("In home")}: ${esc(m.name)} (${esc(m.location)})</button>`).join("")}</div>` : ""}
-      <div class="detail-block"><strong>${t("Uses")}</strong><p>${esc(rt.uses)}</p></div>
-      <div class="detail-block"><strong>${t("Warnings")}</strong><ul>${rt.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>
-      <div class="banner info"><strong>${t("Storage guide")}:</strong> ${esc(rt.storageNote)}</div>
-      <p class="muted" style="font-size:.86rem;margin-top:.75rem">${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}</a> (revised ${esc(rt.revised)}). Not reviewed by a pharmacist.</p>
+      ${isLive && lang === "hi" ? `<p class="muted" style="font-size:.86rem;margin:.55rem 0 0">ऑनलाइन सरकारी मेडिकल डेटाबेस (OpenFDA / NLM) से मिली यह जानकारी मूल अंग्रेज़ी में है।</p>` : ""}
+      ${inHome.length ? `<div class="row" style="margin-top:.75rem">${inHome.map(m => `<button type="button" class="btn quiet sm" data-open="${m.id}">${t("In home")}: ${esc(m.name)} (${esc(placeLabel(m.location))})</button>`).join("")}</div>` : ""}
+      <div class="info-bento">
+        <div class="info-bento-card">
+          <h3>${t("Uses")}</h3>
+          <p>${esc(rt.uses)}</p>
+          <div class="banner info" style="margin:.4rem 0 0"><strong>${t("Storage guide")}:</strong> ${esc(rt.storageNote)}</div>
+        </div>
+        <div class="info-bento-card">
+          <h3>${t("Warnings")}</h3>
+          <ul class="warn-anim-list rb-anim-list">${rt.warnings.map(w => `<li class="rb-anim-item">${esc(w)}</li>`).join("")}</ul>
+        </div>
+      </div>
+      <div class="info-source-bar muted">
+        <span>${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}</a> (${esc(rt.revised)})</span>
+        <span>${t("Not reviewed by a pharmacist.")}</span>
+      </div>
     </article>`;
-    return `<div class="info-split">${listHtml}${detailHtml}</div>`;
+
+    const cardsHtml = `<p class="info-section-label">${lang === "hi" ? `उपलब्ध दवा जानकारी (${entries.length})` : `Browse medicines &amp; salts (${entries.length})`}</p>
+      <div class="info-cards-grid" ${ac({ trigger: "mount", distance: 36, duration: 0.6, stagger: 0.045, delay: 0.06 })} role="listbox" aria-label="Verified medicines">
+        ${entries.map(([k, r]) => {
+          const live = !!r.isLive;
+          const itemT = live ? r : refText(r);
+          const homeCnt = live ? 0 : state.meds.filter(m => m.ref === k).length;
+          return `<button type="button" class="info-choice-card rb-spotlight rb-anim-item" data-info-ref="${esc(k)}" aria-current="${k === selKey}">
+            <div class="info-card-top">
+              <strong>${esc(cleanSlash(itemT.name))}</strong>
+              ${live ? `<span class="tag info">${esc(r.liveTag || "Live")}</span>` : homeCnt ? `<span class="tag ok">${t("In home")} (${homeCnt})</span>` : ""}
+            </div>
+            <p class="info-card-snippet">${esc(itemT.uses)}</p>
+            <div class="info-card-foot">
+              <small class="muted">${t(kindLabels[itemT.storageRule] || "Cool & dry")}${itemT.openDays ? ` &bull; ${lang === "hi" ? `खोलने के ${itemT.openDays} दिन` : `${itemT.openDays}d open`}` : ""}</small>
+            </div>
+          </button>`;
+        }).join("")}
+      </div>`;
+
+    return `${statusBanner}${detailHtml}${cardsHtml}`;
   },
 
   info() {
-    return `<div class="page-top">
-      <span class="land-pill-tag">${t("Verified salts")}</span>
-      <h1>${t("Medicine info")}</h1>
-      <p class="subhead" style="margin:0">Search verified general uses, warnings, and storage rules across common household salts.</p>
-      <div class="inner-search-box" style="margin-top:.85rem"><input class="search" id="iq" type="search" placeholder="${t("Search verified medicines or salts")}" aria-label="${t("Search verified medicines or salts")}" value="${esc(infoQuery)}"></div>
+    const quickChips = [["", lang === "hi" ? "सभी" : "All"], ["paracetamol", "Paracetamol"], ["cetirizine", "Cetirizine"], ["pantoprazole", "Pantoprazole"], ["metformin", "Metformin"], ["ors", "ORS"]];
+    return `<div class="page-top" ${ac({ trigger: "mount", distance: 26, duration: 0.55, blur: 3 })}>
+      <h1 data-rb="blur-text">${t("Medicine info")}</h1>
+      <p class="subhead" style="margin:0">${t("Search verified general uses, warnings, and storage rules across common household salts.")}</p>
+      <div class="inner-search-box" style="margin-top:.85rem">
+        <input class="search" id="iq" type="search" placeholder="${t("Search verified medicines or salts")}" aria-label="${t("Search verified medicines or salts")}" value="${esc(infoQuery)}">
+        <button type="button" class="btn sm" id="iqSearchBtn">${t("Search online")}</button>
+      </div>
+      <div class="info-chips">
+        <button type="button" class="info-chip" data-info-inhome="1" aria-pressed="${infoInHomeOnly}">${t("In home")}</button>
+        ${quickChips.map(([val, lbl]) => `<button type="button" class="info-chip" data-info-quick="${esc(val)}" aria-pressed="${!infoInHomeOnly && infoQuery.trim().toLowerCase() === val}">${esc(lbl)}</button>`).join("")}
+      </div>
       <div class="banner warn" style="margin-top:.85rem;margin-bottom:0"><strong>${t("Safety boundary:")}</strong> ${t("MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.")}</div>
     </div>
     <div id="infoGrid">${views.infoCards()}</div>`;
-  },
-
-  alerts() {
-    const gone = state.meds.filter(isExpired), soon = state.meds.filter(isSoon), buy = state.meds.filter(m => isLow(m) || isExpired(m));
-    const stor = state.meds.map(m => [m, storageIssue(m)]).filter(([, msg]) => msg);
-    const dryPlace = state.locations.find(l => placeKind(l) === "dry");
-    const dupList = duplicates();
-
-    const rows = [
-      ...gone.map(m => {
-        const op = openStatus(m);
-        return { m, kind: "bad", tag: t(op?.expiredByOpen ? "Opened expired" : "Expired"), note: op?.expiredByOpen ? `Opened ${op.daysAgo}d ago` : `${t("Exp")}: ${fmtExp(m)}`, action: `<button class="btn danger sm" data-act="dispose" data-id="${m.id}" ${lock()}>${t("Set aside for disposal")}</button>` };
-      }),
-      ...soon.map(m => {
-        const op = openStatus(m);
-        return { m, kind: "warn", tag: t(op?.soonByOpen ? "Opened soon" : "Expires soon"), note: op?.soonByOpen ? `Opened ${op.daysAgo}d (${op.left}d left)` : `${t("Exp")}: ${fmtExp(m)}`, action: `<button class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` };
-      }),
-      ...stor.map(([m, msg]) => ({ m, kind: "warn", tag: t("Storage check"), note: msg, action: `${dryPlace && m.location !== dryPlace && placeKind(m.location) === "humid" ? `<button class="btn quiet sm" data-act="quickDry" data-id="${m.id}" ${lock()}>${t("Move to")} ${esc(dryPlace)}</button> ` : ""}<button class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` }))
-    ];
-
-    const tableHtml = rows.length
-      ? `<div class="panel" style="padding:0;overflow:hidden"><div class="table-wrap"><table class="alerts-table">
-          <thead><tr><th>Medicine</th><th>Room</th><th>Issue</th><th>Action</th></tr></thead>
-          <tbody>${rows.map(r => `<tr data-row="${r.m.id}">
-            <td><span class="mini">${packArt(r.m)}<span><strong>${esc(r.m.name)}</strong><small class="muted">${r.m.qty} ${esc(r.m.unit)}</small></span></span></td>
-            <td>${esc(r.m.location)}</td>
-            <td><span class="tag ${r.kind}">${esc(r.tag)}</span><p class="issue-note">${esc(r.note)}</p></td>
-            <td><span class="table-actions">${r.action}</span></td>
-          </tr>`).join("")}</tbody>
-        </table></div></div>`
-      : `<div class="panel"><span class="stamp">${t("All clear")}</span><p style="margin-top:.65rem">${t("Nothing is expired or close to expiry.")}</p></div>`;
-
-    const dupHtml = dupList.length
-      ? `<div class="banner warn"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. Taking both together can mean a double dose.</div>`
-      : "";
-
-    const disposalHtml = state.disposal.length
-      ? `<div class="panel"><h2>${t("Disposal bag")} (${state.disposal.length})</h2><p class="muted">${t("Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.")}</p><ul class="lines">${state.disposal.map(d => `<li><span><strong>${esc(d.name)}</strong> (${esc(d.strength)}) — ${fmtDay(d.at)}</span><button class="btn quiet sm" data-act="confirmDispose" data-id="${d.id}" ${lock()}>${t("Confirm disposed")}</button></li>`).join("")}</ul></div>`
-      : "";
-
-    const shoppingHtml = `<div class="panel"><h2>${t("Shopping list")}</h2><p class="muted">${t("Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.")}</p>
-      ${buy.length ? `<ul class="lines">${buy.map(m => `<li class="${bought.has(m.id) ? "done" : ""}"><label class="row"><input type="checkbox" class="tick" data-buy="${m.id}" ${bought.has(m.id) ? "checked" : ""}><span>${esc(m.name)} ${esc(m.strength)}${m.rx ? ` (${t("Prescription")})` : ""}</span></label><button class="btn quiet sm" data-act="edit" data-id="${m.id}" ${lock()}>${t("Restocked")}</button></li>`).join("")}</ul><div class="row" style="margin-top:.8rem"><button class="btn sm" data-act="copylist">${t("Copy list")}</button><button class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : `<p>${t("Nothing to buy.")}</p>`}</div>`;
-
-    return `<div class="page-top"><span class="land-pill-tag">${t("Cabinet readiness")}</span><h1>${t("Tidy up")}</h1>
-      <p class="subhead" style="margin:0">Review expired strips, opened-bottle deadlines, unsafe storage rooms, duplicate salts, and what to restock.</p></div>
-      ${dupHtml}
-      ${tableHtml}
-      ${disposalHtml ? `<div class="cols">${shoppingHtml}${disposalHtml}</div>` : shoppingHtml}`;
   },
 
   check() {
     if (run && run.i < run.ids.length) {
       const m = byId(run.ids[run.i]);
       if (!m) { run.i++; return views.check(); }
-      return `<div class="page-top"><h1>${t("Shelf check")}: ${esc(run.loc)}</h1><div class="bar-track"><i style="width:${run.i / run.ids.length * 100}%"></i></div>
-        <p class="muted" style="margin:0">Pack ${run.i + 1} of ${run.ids.length}. Swipe right if it is there, left if it is not.</p></div>
-        <div class="deck"><div class="swipe" id="card"><span class="verdict yes">${t("It is here")}</span><span class="verdict no">${t("Not found")}</span>
-          ${packArt(m)}<h2>${esc(m.name)} ${esc(m.strength)}</h2><p>Expiry on the pack should read <strong>${fmtExp(m)}</strong></p>${tags(m)}
+      return `<div class="page-top" ${ac({ trigger: "mount", distance: 22, duration: 0.45 })}><h1>${t("Shelf check")}: ${esc(placeLabel(run.loc))}</h1><div class="bar-track"><i style="width:${run.i / run.ids.length * 100}%"></i></div>
+        <p class="muted" style="margin:0">${lang === "hi" ? `पैक ${run.i + 1} / ${run.ids.length} — मिली तो दाएँ, नहीं मिली तो बाएँ स्वाइप करें।` : `Pack ${run.i + 1} of ${run.ids.length}. Swipe right if it is there, left if it is not.`}</p></div>
+        <div class="deck" ${ac({ trigger: "mount", distance: 28, scale: 0.96, duration: 0.5 })}><div class="swipe" id="card"><span class="verdict yes">${t("It is here")}</span><span class="verdict no">${t("Not found")}</span>
+          ${packArt(m)}<h2>${esc(m.name)} ${esc(m.strength)}</h2><p>${lang === "hi" ? `पैक पर एक्सपायरी तारीख <strong>${fmtExp(m)}</strong> होनी चाहिए` : `Expiry on the pack should read <strong>${fmtExp(m)}</strong>`}</p>${tags(m)}
           <div class="stepper"><button class="btn quiet" data-step="-1" aria-label="One fewer">−</button><output id="count">${run.count}</output><button class="btn quiet" data-step="1" aria-label="One more">+</button></div>
-          <p class="muted">${esc(m.unit)} counted</p></div></div>
+          <p class="muted">${esc(unitLabel(m.unit))} ${t("counted")}</p></div></div>
         <div class="row" style="justify-content:center;margin-top:2rem"><button class="btn danger" data-act="missing">${t("Not found")}</button><button class="btn" data-act="here">${t("It is here")}</button><button class="btn quiet" data-act="skip">${t("Skip")}</button><button class="btn quiet" data-act="back" ${run.i ? "" : "disabled"}>${t("Back one")}</button></div>`;
     }
-    const done = run ? `<div class="panel" style="text-align:center"><span class="stamp">${t("Checked")}</span><h2 style="margin-top:1rem">${esc(run.loc)}</h2><p style="margin-inline:auto">${run.ok} confirmed, ${run.missing.length} not found, ${run.skipped} skipped.</p>${run.missing.length ? `<p style="margin-inline:auto">Look for: <strong>${run.missing.map(m => esc(m.name)).join(", ")}</strong></p><div class="row" style="justify-content:center;margin-top:.6rem">${run.missing.map(m => `<button class="btn quiet sm" data-open="${m.id}">Open ${esc(m.name)}</button>`).join("")}</div>` : ""}</div>` : "";
-    return `<div class="page-top"><span class="land-pill-tag">${t("Shelf check")}</span><h1>${t("Shelf check")}</h1><p class="subhead" style="margin:0">${t("Stand at one storage place and go through its packs, one card at a time.")}</p></div>${done}
-      <div class="check-places">${places().map((loc, i) => { const n = state.meds.filter(m => m.location === loc).length, c = state.checks[loc];
-        return `<button class="care-card check-card" data-check="${i}" ${n && canEdit() ? "" : "disabled"}><span class="care-ico">${placeArt(loc)}</span><h3>${esc(loc)}</h3><p>${n} to check &bull; ${c ? "Last " + fmtDay(c.at) : t("Not checked yet")}</p><span class="care-go" aria-hidden="true">&rarr;</span></button>`; }).join("")}</div>`;
+    const done = run ? `<div class="panel" style="text-align:center" ${ac({ trigger: "mount", distance: 28, scale: 0.96, duration: 0.55 })}><span class="stamp">${t("Checked")}</span><h2 style="margin-top:1rem">${esc(placeLabel(run.loc))}</h2><p style="margin-inline:auto">${lang === "hi" ? `${run.ok} मिलीं, ${run.missing.length} नहीं मिलीं, ${run.skipped} छोड़ी गईं।` : `${run.ok} confirmed, ${run.missing.length} not found, ${run.skipped} skipped.`}</p>${run.missing.length ? `<p style="margin-inline:auto">${lang === "hi" ? "इन्हें खोजें:" : "Look for:"} <strong>${run.missing.map(m => esc(m.name)).join(", ")}</strong></p><div class="row" style="justify-content:center;margin-top:.6rem">${run.missing.map(m => `<button class="btn quiet sm" data-open="${m.id}">${t("Open")} ${esc(m.name)}</button>`).join("")}</div>` : ""}</div>` : "";
+    return `<div class="page-top" ${ac({ trigger: "mount", distance: 26, duration: 0.55, blur: 3 })}><h1 data-rb="blur-text">${t("Shelf check")}</h1><p class="subhead" style="margin:0">${t("Stand at one storage place and go through its packs, one card at a time.")}</p></div>${done}
+      <div class="check-places" ${ac({ trigger: "mount", distance: 34, duration: 0.62, stagger: 0.06, delay: 0.06 })}>${places().map((loc, i) => { const n = state.meds.filter(m => m.location === loc).length, c = state.checks[loc];
+        return `<button class="care-card check-card rb-spotlight" data-check="${i}" ${n && canEdit() ? "" : "disabled"}><div class="care-card-top"><span class="care-ico">${placeArt(loc)}</span><span class="check-go" aria-hidden="true">&rarr;</span></div><h3>${esc(placeLabel(loc))}</h3><p>${lang === "hi" ? `${n} जाँचनी हैं` : `${n} to check`} &bull; ${c ? `${t("Checked")} ${fmtDay(c.at)}` : t("Not checked yet")}</p></button>`; }).join("")}</div>`;
   },
 
   settings() {
     const colour = i => ["#0b6b4f","#8b522c","#2f5d9e","#6a4c93","#a5333b"][i % 5];
-    const auth = readAuth();
-    const hh = session?.type === "user" ? auth.households[session.hhId] : null;
-    return `<div class="page-top"><span class="land-pill-tag">${t("Household")}</span><h1>${t("Family & settings")}</h1>
-      <p class="subhead" style="margin:0">Manage household members, storage places, display accessibility, and backups in one place.</p></div>
-      <div class="panel"><h2>${t("Who is using MediShelf?")}</h2>
-        ${session?.type === "demo"
-          ? `<p class="muted" style="margin-top:.45rem">Signed in as <strong>${t("Local Demo User")}</strong> <button type="button" class="btn quiet sm" data-act="resetDemo" style="margin-left:.45rem">${t("Reset demo data")}</button></p>`
-          : hh?.code ? `<p class="muted" style="margin-top:.45rem">${esc(hh.name)} — ${t("Family code")}: <strong>${esc(hh.code)}</strong> <button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}" style="margin-left:.35rem">${t("Copy code")}</button></p>` : ""}
-        <div class="row" style="margin-top:.6rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === me().id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><strong>${esc(m.name)}</strong><span class="muted">${t(m.role === "edit" ? "Can update" : "View only")}</span></button>`).join("")}</div>
-        <form id="addMember" class="row" style="margin-top:.8rem"><input name="name" placeholder="Name" aria-label="Name" required maxlength="30" ${lock()}>${customSelect({ name: "role", value: "edit", options: [["edit", t("Can update")], ["view", t("View only")]], disabled: !canEdit() })}<button class="btn" ${lock()}>${t("Add person")}</button></form>
-      </div>
-      <div class="cols">
+    const hh = currentHousehold();
+    const curMe = me();
+    const editCount = state.members.filter(m => m.role === "edit").length;
+    const canToggleCurRole = canEdit() && (curMe.role === "view" || editCount > 1);
+    const care = state.careContact || { doctor: "", phone: "" };
+    return `<div class="home-head" style="margin-bottom:1rem" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 3 })}>
         <div>
-          <div class="panel"><h2>${t("Storage places")}</h2>
-            <ul class="lines">${places().map(loc => {
-              const cnt = state.meds.filter(m => m.location === loc).length;
-              return `<li><span><strong>${esc(loc)}</strong> <small class="muted">(${cnt})</small></span><span class="row">${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}${cnt === 0 && state.locations.includes(loc) && places().length > 1 ? `<button class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${lock()}>${t("Delete")}</button>` : ""}</span></li>`;
-            }).join("")}</ul>
-            <form id="addPlace" class="row" style="margin-top:.8rem"><input name="place" placeholder="e.g. Pooja room shelf" aria-label="New storage place" required maxlength="40" ${lock()}>${customSelect({ name: "kind", value: "dry", options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), disabled: !canEdit() })}<button class="btn" ${lock()}>${t("Add place")}</button></form>
-          </div>
-          <div class="panel"><h2>${t("Recent changes")}</h2>${state.log.length ? `<ul class="lines">${state.log.slice(0, 12).map(e => `<li><span><strong>${esc(e.who)}</strong> ${esc(e.text)}</span><span class="muted">${new Date(e.at).toLocaleString(locale(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span></li>`).join("")}</ul>` : '<p class="muted">Changes made by anyone will appear here.</p>'}</div>
+          <h1 data-rb="blur-text">${t("Settings")}</h1>
+          <p class="subhead" style="margin:0">${t("Manage household members, storage places, display accessibility, and backups in one place.")}</p>
         </div>
-        <div>
-          <div class="panel">
-            <h2>${t("Display & accessibility")}</h2>
-            <div class="setting-row">
-              <div><strong>${t("Text size")}</strong><small>Scale labels and buttons across the app.</small></div>
-              <div class="seg" role="group" aria-label="Text size">
-                <button type="button" data-size="1" aria-pressed="${size === "1"}">A</button><button type="button" data-size="1.15" aria-pressed="${size === "1.15"}">A+</button><button type="button" data-size="1.3" aria-pressed="${size === "1.3"}">A++</button>
-              </div>
-            </div>
-            <div class="setting-row">
-              <div><strong>${t("Easy mode")}</strong><small>Larger cards with simplified pack details for seniors.</small></div>
-              <button type="button" class="btn quiet" id="easy" aria-pressed="${easy === "on"}">${t("Easy mode")}</button>
-            </div>
-            <div class="setting-row">
-              <div><strong>${t("Language")}</strong><small>Switch UI, reference summaries, and Read Aloud voice.</small></div>
-              <div class="row">
-                <button type="button" class="chip" data-set-lang="en" aria-pressed="${lang === "en"}">English</button>
-                <button type="button" class="chip" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
-                <button type="button" class="chip" data-set-lang="mr" aria-pressed="${lang === "mr"}">मराठी</button>
-              </div>
-            </div>
-            <div class="setting-row">
-              <div><strong>${t("Sound")}</strong><small>Play gentle chimes when popping tablets or checking shelves.</small></div>
-              <button type="button" class="btn quiet" id="sound">${t(sound === "on" ? "Sound on" : "Sound off")}</button>
+      </div>
+      <div class="settings-grid" ${ac({ trigger: "mount", distance: 36, duration: 0.65, stagger: 0.08, delay: 0.05 })}>
+        <div class="panel rb-spotlight" style="margin-top:0">
+          <p class="settings-kicker">${t("Household")}</p>
+          <h2>${t("Household")} &amp; ${t("Storage places")}</h2>
+          ${session?.type === "demo"
+            ? `<div class="code-line"><span>${t("Signed in as")} <strong>${t("Local Demo User")}</strong> &bull; ${t("Family code")}: <strong>${DEMO_CODE}</strong></span><span class="row" style="gap:.4rem"><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${DEMO_CODE}">${t("Copy code")}</button><button type="button" class="quiet-link-btn" data-act="resetDemo">${t("Reset demo data")}</button></span></div>`
+            : hh?.code ? `<div class="code-line"><span>${esc(hh.name)} &bull; ${t("Family code")}: <strong>${esc(hh.code)}</strong> ${hh.cloud ? `<span class="cloud-pill"><i class="cloud-dot"></i>${t("Cloud sync")}</span>` : ""}</span><span class="row" style="gap:.4rem"><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button>${canEdit() ? `<button type="button" class="quiet-link-btn" data-act="regenCode">${t("New code")}</button>` : ""}</span></div>` : ""}
+          <div class="setting-row">
+            <div style="width:100%">
+              <strong>${t("Who is using MediShelf?")}</strong>
+              <div class="row" style="margin-top:.55rem;gap:.5rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === curMe.id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><span><strong>${esc(m.name)}</strong> <small class="muted" style="display:inline">&bull; ${t(m.role === "edit" ? "Can update" : "View only")}</small></span></button>`).join("")}</div>
+              ${(canToggleCurRole || (canEdit() && state.members.length > 1)) ? `<div class="member-pill-actions">
+                ${canToggleCurRole ? `<button type="button" class="btn quiet sm" data-toggle-role="${curMe.id}">${curMe.role === "edit" ? t("Make view only") : t("Allow updates")} (${esc(curMe.name)})</button>` : ""}
+                ${canEdit() && state.members.length > 1 ? `<button type="button" class="btn danger sm" data-del-member="${curMe.id}">${t("Remove member")} ${esc(curMe.name)}</button>` : ""}
+              </div>` : ""}
+              <form id="addMember" class="row" style="margin-top:.75rem"><input name="name" placeholder="${t("Name")}" aria-label="${t("Name")}" required maxlength="30" style="flex:1 1 8rem" ${lock()}>${customSelect({ name: "role", value: "edit", options: [["edit", t("Can update")], ["view", t("View only")]], disabled: !canEdit() })}<button class="btn sm" ${lock()}>${t("Add person")}</button></form>
             </div>
           </div>
-
-          <div class="panel">
-            <h2>${t("Backup & household data")}</h2>
-            <p class="muted">Move your cabinet to another device or save a JSON copy.</p>
-            <div class="row" style="margin-top:.7rem">
-              <button type="button" class="btn quiet sm" data-act="shareCabinet">${t("Copy link")}</button>
-              <button type="button" class="btn quiet sm" data-act="backup">${t("Copy backup")}</button>
-              <button type="button" class="btn quiet sm" data-act="restore" ${lock()}>${t("Restore backup")}</button>
-              <button type="button" class="btn danger sm" data-act="clear" ${lock()}>${t("Remove all medicines")}</button>
+          <div class="setting-row">
+            <div style="width:100%">
+              <div class="row between" style="margin-bottom:.45rem">
+                <strong>${t("Storage places")}</strong>
+                <button type="button" class="quiet-link-btn" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
+              </div>
+              <div>${places().map(loc => {
+                const cnt = state.meds.filter(m => m.location === loc).length;
+                return `<div class="place-setting-row"><span class="place-setting-left"><span class="place-setting-ico">${placeArt(loc)}</span><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted" style="display:inline">(${cnt})</small></span></span><span class="row" style="gap:.4rem">${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}${cnt === 0 && state.locations.includes(loc) && places().length > 1 ? `<button class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${lock()}>${t("Delete")}</button>` : ""}</span></div>`;
+              }).join("")}</div>
             </div>
           </div>
+        </div>
 
-          <div class="panel">
-            <h2>${t("Quick guide")}</h2>
-            <p class="muted"><strong>1. ${t("Cabinet")}:</strong> Tap a room or search by salt/person; tap a pack to pop a tablet or read aloud.</p>
-            <p class="muted"><strong>2. ${t("Tidy up")} &amp; ${t("Shelf check")}:</strong> Spot expired strips, 28-day opened drops, and kitchen steam risks.</p>
-            <p class="muted"><strong>Safety:</strong> MediShelf never suggests medicines for symptoms. Emergency (India): <strong>112</strong>.</p>
+        <div class="panel rb-spotlight" style="margin-top:0">
+          <p class="settings-kicker">${t("Quick guide")}</p>
+          <h2>${t("Preferences & backup")}</h2>
+          <div class="setting-row">
+            <div><strong>${t("Text size")}</strong><small>${t("Scale labels and buttons across the app.")}</small></div>
+            <div class="seg seg-sm" role="group" aria-label="Text size">
+              <button type="button" data-size="1" aria-pressed="${size === "1"}">A</button><button type="button" data-size="1.15" aria-pressed="${size === "1.15"}">A+</button><button type="button" data-size="1.3" aria-pressed="${size === "1.3"}">A++</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div><strong>${t("Expiry alert window")}</strong><small>${t("Warn before expiry")}</small></div>
+            <div class="seg seg-sm" role="group" aria-label="${t("Expiry alert window")}">
+              <button type="button" data-warn-days="30" aria-pressed="${warnDays === 30}">${t("30 days")}</button><button type="button" data-warn-days="60" aria-pressed="${warnDays === 60}">${t("60 days")}</button><button type="button" data-warn-days="90" aria-pressed="${warnDays === 90}">${t("90 days")}</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div><strong>${t("Easy mode")}</strong><small>${t("Larger cards with simplified pack details for seniors.")}</small></div>
+            <button type="button" class="btn quiet sm" id="easy" aria-pressed="${easy === "on"}">${easy === "on" ? t("On") : t("Off")}</button>
+          </div>
+          <div class="setting-row">
+            <div><strong>${t("Language")}</strong><small>${t("Switch UI, reference summaries, and Read Aloud voice.")}</small></div>
+            <div class="seg seg-sm" role="group" aria-label="${t("Language")}">
+              <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">English</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div><strong>${t("Sound")}</strong><small>${t("Play gentle chimes when popping tablets or checking shelves.")}</small></div>
+            <button type="button" class="btn quiet sm" id="sound" aria-pressed="${sound === "on"}">${t(sound === "on" ? "Sound on" : "Sound off")}</button>
+          </div>
+          <div class="setting-row">
+            <div style="width:100%">
+              <strong>${t("Emergency & doctor contact")}</strong>
+              <small>${lang === "hi" ? "होम पेज पर जल्दी दिखने के लिए सेव करें।" : "Shown on your Home card for quick family access."}</small>
+              <form id="careContactForm" class="doctor-form">
+                <input name="doctor" placeholder="${t("Doctor or clinic name")}" value="${esc(care.doctor || "")}" maxlength="48" ${lock()}>
+                <input name="phone" placeholder="${t("Phone / helpline")}" value="${esc(care.phone || "")}" maxlength="24" ${lock()}>
+                <button class="btn sm" ${lock()}>${t("Save contact")}</button>
+              </form>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div style="width:100%">
+              <strong>${t("Backup & household data")}</strong>
+              <small>${t("Move your cabinet to another device or save a JSON copy.")}</small>
+              <div class="row" style="margin-top:.65rem">
+                <button type="button" class="btn quiet sm" data-act="shareCabinet">${t("Copy link")}</button>
+                <button type="button" class="btn quiet sm" data-act="backup">${t("Copy backup")}</button>
+                <button type="button" class="btn quiet sm" data-act="restore" ${lock()}>${t("Restore backup")}</button>
+                <button type="button" class="btn danger sm" data-act="clear" ${lock()}>${t("Remove all medicines")}</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>`;
   }
 };
-const TABS = [["cabinet","Cabinet"],["info","Medicine info"],["alerts","Tidy up"],["check","Shelf check"],["settings","Family & settings"]];
-const current = () => { const h = location.hash.split("=")[0].slice(1); return views[h] ? h : h === "family" ? "settings" : "cabinet"; };
+const TABS = [["home","Home"],["cabinet","Cabinet"],["info","Info"],["check","Check"],["settings","Settings"]];
+const current = () => { const h = location.hash.split("=")[0].slice(1); if (h === "alerts") return "cabinet"; return views[h] ? h : h === "family" ? "settings" : "home"; };
 
 function authMarkup() {
   const titleKey = authMode === "signup" ? "Create account" : authMode === "code" ? "Family code" : "Sign in";
@@ -700,11 +1344,11 @@ function authMarkup() {
       <h2 style="margin:0">${t(titleKey)}</h2>
       <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
     </div>
-    ${pendingShare ? `<div class="banner info">Sign in or use the Demo User below to import the shared household link.</div>` : ""}
+    ${pendingShare ? `<div class="banner info">${t("Sign in or use the Demo User below to import the shared household link.")}</div>` : ""}
     <div class="auth-tabs" role="tablist">
-      <button type="button" class="btn quiet sm" data-auth-tab="login" aria-pressed="${authMode === "login"}">${t("Sign in")}</button>
-      <button type="button" class="btn quiet sm" data-auth-tab="code" aria-pressed="${authMode === "code"}">${t("Family code")}</button>
-      <button type="button" class="btn quiet sm" data-auth-tab="signup" aria-pressed="${authMode === "signup"}">${t("Create account")}</button>
+      <button type="button" data-auth-tab="login" aria-pressed="${authMode === "login"}">${t("Sign in")}</button>
+      <button type="button" data-auth-tab="code" aria-pressed="${authMode === "code"}">${t("Family code")}</button>
+      <button type="button" data-auth-tab="signup" aria-pressed="${authMode === "signup"}">${t("Create account")}</button>
     </div>
     ${authMode === "login" ? `<form id="loginForm" class="auth-form">
       <label class="full">${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
@@ -713,21 +1357,26 @@ function authMarkup() {
       <button class="btn full">${t("Sign in")}</button>
     </form>` : authMode === "code" ? `<form id="codeLoginForm" class="auth-form">
       <label class="full">${t("Family code")}<input name="code" required maxlength="10" placeholder="e.g. AZSH57" style="text-transform:uppercase;letter-spacing:.12em;font-weight:700"></label>
-      <label class="full">${t("Your name (optional)")}<input name="memberName" maxlength="40" placeholder="e.g. Dadaji or Meera"></label>
+      <p class="muted full" style="margin:-.15rem 0 .2rem;font-size:.82rem">${t("Demo family code")}: <strong>${DEMO_CODE}</strong> ${t("(or use a code created on this browser)")}</p>
+      <label class="full">${t("Your name (optional)")}<input name="memberName" maxlength="40" placeholder="${t("e.g. Dadaji or Meera")}"></label>
       <p class="auth-err" role="alert">${esc(authErr)}</p>
       <button class="btn full">${t("Sign in with family code")}</button>
     </form>` : `<form id="signupForm" class="auth-form">
       <label>${t("Your name")}<input name="fullName" required maxlength="40" autocomplete="name"></label>
       <label>${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
       <label>${t("Password")}<input name="password" type="password" required minlength="4" maxlength="60" autocomplete="new-password"></label>
-      <label>${t("Household name (optional)")}<input name="householdName" maxlength="40" placeholder="e.g. Sharma Home"></label>
-      <label class="full">${t("Join household code (optional)")}<input name="joinCode" maxlength="10" placeholder="6-char code"></label>
+      <label>${t("Household name (optional)")}<input name="householdName" maxlength="40" placeholder="${t("e.g. Sharma Home")}"></label>
+      <label class="full">${t("Join household code (optional)")}<input name="joinCode" maxlength="10" placeholder="${t("6-char code")}"></label>
       <p class="auth-err" role="alert">${esc(authErr)}</p>
       <button class="btn full">${t("Create account")}</button>
     </form>`}
-    <div class="auth-divider">or</div>
+    <div class="auth-divider">${t("or")}</div>
+    <button type="button" class="btn btn-google" data-act="googleSignIn" style="margin-bottom:.75rem">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8Z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.9-5H1.1v3.1C3.1 21.4 7.2 24 12 24Z"/><path fill="#FBBC05" d="M5.1 14.3c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3V6.6H1.1C.4 8.2 0 10.1 0 12s.4 3.8 1.1 5.4l4-3.1Z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.2 0 3.1 2.6 1.1 6.6l4 3.1c1-2.9 3.7-4.9 6.9-4.9Z"/></svg>
+      ${t("Continue with Google")}
+    </button>
     <div class="demo-box">
-      <div style="flex:1 1 14rem"><strong>${t("Local Demo User")}</strong><p class="muted" style="margin:.15rem 0 0;font-size:.86rem">Explore sample cabinet (Asha, Ravi &amp; Meera) in one tap.</p></div>
+      <div style="flex:1 1 14rem"><strong>${t("Local Demo User")}</strong><p class="muted" style="margin:.15rem 0 0;font-size:.86rem">${t("Explore sample cabinet (Asha, Ravi & Meera) in one tap.")}</p></div>
       <button type="button" class="btn quiet sm" data-act="signInDemo">${t("Sign in as Demo User")}</button>
     </div>`;
 }
@@ -737,90 +1386,45 @@ function openAuthModal(mode) {
   openDialog(authMarkup());
 }
 
-function filteredLandItems() {
-  const s = landQuery.trim().toLowerCase();
-  return landItems.filter(m => {
-    const catOk = landCat === "All" || m.cat === landCat || m.room === landCat;
-    const qOk = !s || [m.name, m.salt, m.room, m.cat, m.rule].some(x => x.toLowerCase().includes(s));
-    return catOk && qOk;
-  });
-}
-
-function renderLandCards() {
-  const items = filteredLandItems();
-  if (!items.length) {
-    return `<div class="land-empty"><p><strong>No matching packs in the sample cabinet.</strong></p><p class="muted">MediShelf never recommends medicines from symptoms — ask a doctor or pharmacist, or <button type="button" class="land-link-inline" data-land-cat="All">reset the room filter</button>.</p></div>`;
-  }
-  return items.map(m => `<article class="pack-card">
-    <div class="pack-thumb">
-      <span class="tag ${m.tag[0]}">${esc(t(m.tag[1]))}</span>
-      ${packArt(m)}
-    </div>
-    <div class="pack-body">
-      <small class="pack-room">${esc(m.room)}</small>
-      <h3>${esc(m.name)}</h3>
-      <p class="pack-salt">${esc(m.salt)}</p>
-      <div class="pack-meta-row">
-        <strong>${m.qty} ${esc(m.unit)}</strong>
-        <span class="muted">${esc(m.exp)}</span>
-      </div>
-      <div class="pack-actions">
-        <button type="button" class="btn quiet sm" data-land-inspect="${m.id}">Inspect</button>
-        ${m.canPop ? `<button type="button" class="btn sm" data-land-pop="${m.id}" ${m.qty <= 0 ? "disabled" : ""}>${m.qty > 0 ? "Take 1 out" : t("Out of stock")}</button>` : ""}
-      </div>
-    </div>
-  </article>`).join("");
-}
-
-function showLandInspect(id) {
-  const m = landItems.find(x => x.id === id);
-  if (!m) return;
-  const r = REFERENCES[m.ref];
-  const info = r ? (r[lang] || r.en) : null;
-  openDialog(`<div class="row between" style="margin-bottom:.6rem">
-      <span class="tag ${m.tag[0]}">${esc(t(m.tag[1]))}</span>
-      <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
-    </div>
-    <div class="pack-hero" style="margin-bottom:.9rem">
-      ${packArt(m)}
-      <div>
-        <h2>${esc(m.name)}</h2>
-        <p class="muted" style="margin:.15rem 0">${esc(m.salt)} &bull; ${esc(m.room)}</p>
-        <p style="margin:.25rem 0 0"><strong>${m.qty} ${esc(m.unit)}</strong> &bull; ${esc(m.exp)}</p>
-      </div>
-    </div>
-    <p class="banner ${m.tag[0] === "bad" ? "bad" : "info"}">${esc(m.rule)}</p>
-    ${info ? `<div class="panel" style="margin-top:.85rem">
-      <h3>${t("Uses")}</h3><p>${esc(info.uses)}</p>
-      <h3>${t("Warnings")}</h3><p>${esc(info.warnings)}</p>
-      <h3>${t("Storage guide")}</h3><p>${esc(info.storage)}</p>
-      <p class="muted" style="font-size:.85rem;margin-top:.6rem"><strong>${t("Source")}:</strong> ${esc(r.source)}</p>
-    </div>` : ""}
-    <div class="row between" style="margin-top:1rem">
-      <button type="button" class="btn quiet" data-act="close">${t("Close")}</button>
-      <button type="button" class="btn" data-act="signInDemo">${t("Try demo cabinet")}</button>
-    </div>`);
-}
-
 function landingView() {
-  const rooms = ["All", "Kitchen cabinet", "Bedroom drawer", "Fridge door", "Travel pouch"];
-  const st = landStories[(landStoryIdx % landStories.length + landStories.length) % landStories.length];
+  const hi = lang === "hi";
+  const idx = (landStoryIdx % landStories.length + landStories.length) % landStories.length;
+  const rawSt = landStories[idx];
+  const st = hi && rawSt.hi ? rawSt.hi : rawSt;
+
   return `<div class="land-page">
     <section class="land-hero" id="top">
-      <div class="wrap land-hero-grid">
-        <div>
-          <span class="land-pill-tag">Shared Home Medicine Cabinet</span>
-          <h1 class="land-h1">Organise Your Home,<br><em>Safely Together.</em></h1>
-          <p class="land-lead">${t("Know where every medicine at home is kept.")} Track box expiry, 28-day opened bottles, and MedlinePlus salt notes across rooms without suggesting doses.</p>
-          <div class="land-cta">
-            <button type="button" class="btn" data-act="signInDemo">${t("Try demo cabinet")} &rarr;</button>
-            <button type="button" class="btn quiet" data-act="openAuth" data-mode="signup">${t("Create household")}</button>
+      <div class="wrap">
+        <div class="land-hero-center" ${ac({ trigger: "mount", distance: 38, duration: 0.72, ease: "power3.out", blur: 3, stagger: 0.08 })}>
+          <h1 class="land-h1 land-brand-h1" data-rb="blur-text">Medi<em>Shelf.</em></h1>
+          <p class="land-sub">${hi ? "घर में कौन-सी दवा कहाँ रखी है, तुरंत पता चल जाए।" : "Know what medicines are at home, before anyone has to look."}</p>
+          <div class="land-cta" style="margin-top:.55rem">
+            <button type="button" class="btn rb-magnet" data-act="signInDemo">${hi ? "डेमो घर देख कर समझें" : "Open sample home"} &rarr;</button>
+            <button type="button" class="btn quiet rb-magnet" data-act="openAuth" data-mode="signup">${hi ? "अपना घर जोड़ें" : "Set up your home"}</button>
           </div>
-          <p class="land-note">Already have a family code? <button type="button" class="land-link-inline" data-act="openAuth" data-mode="code">${t("Sign in with family code")}</button></p>
+          <p class="land-note">${hi ? "क्या आपके पास पहले से फैमिली कोड है?" : "Already have a family code?"} <button type="button" class="land-link-inline" data-act="openAuth" data-mode="code">${hi ? "कोड से खोलें" : "Join with your code"}</button></p>
         </div>
-        <div class="hero-visual">
-          <div class="hero-sage-shape">
-            <img src="assets/hero-meds.jpg" alt="Studio 3D medicine capsule and dropper bottle" class="hero-img">
+        <div class="hero-facts" ${ac({ trigger: "mount", distance: 26, duration: 0.6, stagger: 0.06, delay: 0.18 })}>
+          <div class="hero-fact"><strong>17 ${hi ? "घरेलू साल्ट" : "common salts"}</strong><span>${hi ? "ऑफलाइन हिंदी व अंग्रेज़ी में" : "Saved offline in EN & हिन्दी"}</span></div>
+          <div class="hero-fact"><strong>OpenFDA + NLM</strong><span>${hi ? "किसी भी दवा की लाइव जानकारी" : "Live lookup for extra brands"}</span></div>
+          <div class="hero-fact"><strong>${hi ? "28-दिन टाइमर" : "28-day bottle clock"}</strong><span>${hi ? "खुली आई ड्रॉप्स व सिरप पर नज़र" : "Tracks opened drops & syrups"}</span></div>
+          <div class="hero-fact"><strong>${hi ? "कोई डोज़ सलाह नहीं" : "Zero dose advice"}</strong><span>${hi ? "सिर्फ पैक पर लिखी जानकारी" : "Always refers you to a doctor"}</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="land-sec soft-band" id="overview">
+      <div class="wrap land-intro-grid">
+        <div ${ac({ distance: 34, duration: 0.68, blur: 3, threshold: 0.12 })}>
+          <p class="land-kicker">${hi ? "MediShelf क्यों" : "WHY MEDISHELF"}</p>
+          <h2 class="serif-h2" style="margin-bottom:.85rem">${hi ? "पूरे घर की दवाओं की सीधी और साफ लिस्ट।" : "One simple household list, <em>without the guesswork.</em>"}</h2>
+          <p class="land-lead" style="margin:0">${hi
+            ? "हर घर में आधी बची गोलियों के पत्ते, सिरप और आई ड्रॉप्स अलग-अलग कमरों, दराज़ और फ्रिज में रखे रहते हैं। MediShelf इन सबको एक साफ जगह सँभाल कर रखता है, ताकि घर का कोई भी व्यक्ति देख सके कि कौन-सी दवा कहाँ है, तारीख बची है या नहीं, और वह किस काम आती है।"
+            : "Every home ends up with half-used tablet strips, syrups, and eye drops scattered across kitchen shelves, bedroom drawers, and the fridge. MediShelf keeps one simple list for your household so anyone can check where something is kept, see if it has expired, and read plain medicine info — without guessing."}</p>
+        </div>
+        <div class="hero-visual" ${ac({ direction: "horizontal", distance: 56, duration: 0.78, scale: 0.96, threshold: 0.12 })}>
+          <div class="hero-sage-shape rb-spotlight">
+            <img src="assets/hero-meds.jpg" alt="Medicine capsule and dropper bottle" class="hero-img">
           </div>
         </div>
       </div>
@@ -828,34 +1432,30 @@ function landingView() {
 
     <section class="land-sec" id="features">
       <div class="wrap">
-        <div class="land-sec-head">
-          <p class="land-kicker">WHAT MEDISHELF ORGANISES</p>
-          <h2 class="serif-h2">Comprehensive Household Care</h2>
+        <div class="land-sec-head" ${ac({ distance: 34, duration: 0.65, blur: 3, threshold: 0.12 })}>
+          <p class="land-kicker">${hi ? "यह वेबसाइट क्या करती है" : "WHAT IT HANDLES"}</p>
+          <h2 class="serif-h2">${hi ? "रोज़मर्रा की भागदौड़ में काम आने वाली बातें" : "Simple things that save time at home"}</h2>
         </div>
-        <div class="care-grid">
-          <div class="care-card">
-            <span class="care-ico">${placeArt("Kitchen cabinet")}</span>
-            <h3>Room Locator</h3>
-            <p>Find whether strips sit in the kitchen, bedroom drawer, fridge, or travel bag.</p>
-            <a class="care-go" href="#sample-packs" aria-label="Jump to sample cabinet">&rarr;</a>
+        <div class="care-grid" ${ac({ distance: 56, duration: 0.72, blur: 4, stagger: 0.08, threshold: 0.1 })}>
+          <div class="care-card rb-spotlight">
+            <div class="care-card-top"><span class="care-ico">${placeArt("Kitchen cabinet")}</span><span class="care-num">01</span></div>
+            <h3>${hi ? "तुरंत जानें दवा कहाँ रखी है" : "Find where things are kept"}</h3>
+            <p>${hi ? "जब किसी को पैरासिटामोल या ORS चाहिए हो, तो हर अलमारी खोलनी नहीं पड़ेगी। तुरंत दिखेगा कि दवा किस कमरे या दराज़ में है।" : "No more opening every cupboard when someone asks for Paracetamol or ORS. See right away whether it is in the bedroom drawer, fridge, or travel bag."}</p>
           </div>
-          <div class="care-card">
-            <span class="care-ico">${packArt({ form: "Drops", qty: 5, pack: 10 })}</span>
-            <h3>28-Day Opened</h3>
-            <p>Counts days from opening for eye drops and syrups separately from box expiry.</p>
-            <button type="button" class="care-go" data-land-cat="Drops" aria-label="Filter opened drops">&rarr;</button>
+          <div class="care-card rb-spotlight">
+            <div class="care-card-top"><span class="care-ico">${packArt({ form: "Drops", qty: 5, pack: 10 })}</span><span class="care-num">02</span></div>
+            <h3>${hi ? "एक्सपायर दवा और खुली बोतल पर नज़र" : "Catch expired strips and old bottles"}</h3>
+            <p>${hi ? "पत्ते की तारीख के साथ-साथ यह भी याद रहता है कि आई ड्रॉप या सिरप कब खोला गया था, क्योंकि खुलने के 28 दिन बाद वे खराब हो सकते हैं।" : "Spot packs past their expiry date, and keep track of when eye drops or syrups were opened — since open bottles often go bad after 28 days."}</p>
           </div>
-          <div class="care-card">
-            <span class="care-ico">${packArt({ form: "Tablet", qty: 10, pack: 10 })}</span>
-            <h3>Verified Salt Guides</h3>
-            <p>17 MedlinePlus &amp; MSF summaries with uses, warnings, and room storage rules.</p>
-            <button type="button" class="care-go" data-land-inspect="1" aria-label="Inspect Paracetamol summary">&rarr;</button>
+          <div class="care-card rb-spotlight">
+            <div class="care-card-top"><span class="care-ico">${packArt({ form: "Tablet", qty: 10, pack: 10 })}</span><span class="care-num">03</span></div>
+            <h3>${hi ? "दवा के काम और सावधानी की सीधी जानकारी" : "Plain notes on what a medicine is for"}</h3>
+            <p>${hi ? "आम दवाओं के बारे में भरोसेमंद जानकारी देखें — वे किस काम आती हैं, क्या सावधानी रखें, और उन्हें फ्रिज या ठंडी सूखी जगह में रखना है या नहीं।" : "Search home medicines or extra salts live via OpenFDA — see what they are used for, key warnings, and whether kitchen steam can spoil them."}</p>
           </div>
-          <div class="care-card">
-            <span class="care-ico">${placeArt("Travel pouch")}</span>
-            <h3>Family Code Sync</h3>
-            <p>Invite caregivers and elders into one household cabinet with a 6-character code.</p>
-            <button type="button" class="care-go" data-act="openAuth" data-mode="code" aria-label="Sign in with family code">&rarr;</button>
+          <div class="care-card rb-spotlight">
+            <div class="care-card-top"><span class="care-ico">${placeArt("Travel pouch")}</span><span class="care-num">04</span></div>
+            <h3>${hi ? "बुज़ुर्गों के लिए आसान और परिवार के साथ शेयर" : "Easy for elders and shared with family"}</h3>
+            <p>${hi ? "एक छोटे 6-अक्षर के कोड से घर के सभी लोग जुड़ सकते हैं। बड़े अक्षर, आसान हिंदी और बोलकर सुनने की सुविधा बुज़ुर्गों के लिए बहुत मददगार है।" : "One 6-character family code connects everyone at home. Parents can switch to bigger text, turn on Hindi, or listen instead of reading tiny labels."}</p>
           </div>
         </div>
       </div>
@@ -863,33 +1463,34 @@ function landingView() {
 
     <section class="land-sec" id="about">
       <div class="wrap about-grid">
-        <div class="about-photo-wrap">
-          <img src="assets/home-care.jpg" alt="Indian daughter and mother sorting home medicine packs together" class="about-photo">
-          <div class="float-badge">
-            <span class="float-check">&#10003;</span>
-            <div><strong>Safe &amp; Verified</strong><small>Never recommends doses &bull; Call 112</small></div>
-          </div>
+        <div class="about-photo-wrap" ${ac({ direction: "horizontal", reverse: true, distance: 56, duration: 0.78, wipe: "left", threshold: 0.12 })}>
+          <img src="assets/home-care.jpg" alt="Mother and daughter sorting home medicine packs together" class="about-photo">
         </div>
-        <div>
-          <span class="land-pill-tag">About MediShelf</span>
-          <h2 class="serif-h2">Your Trusted<br><em>Household Guide</em></h2>
-          <p class="muted">Unlike daily pill reminders, MediShelf tracks every medicine already sitting in your home—flagging expired strips, warm kitchen cupboards, and duplicate brands sharing the same active salt.</p>
-          <div class="row" style="margin-top:1.15rem">
-            <button type="button" class="btn" data-act="signInDemo">${t("Try demo cabinet")} &rarr;</button>
+        <div class="about-body" ${ac({ direction: "horizontal", distance: 56, duration: 0.78, stagger: 0.06, threshold: 0.12 })}>
+          <p class="land-kicker">${hi ? "MediShelf के बारे में" : "WHY MEDISHELF"}</p>
+          <h2 class="serif-h2">${hi ? "घर की दवा संभालने के लिए,<br><em>इलाज बताने के लिए नहीं।</em>" : "Made for organizing your shelf,<br><em>never for prescribing.</em>"}</h2>
+          <p class="muted">${hi
+            ? "ज़्यादातर ऐप सिर्फ रोज़ दवा खाने का अलार्म लगाते हैं। MediShelf एक दूसरी रोज़ की परेशानी हल करता है: घर में पहले से रखी दवाओं का हिसाब रखना, कौन-सी दवा किस दराज़ में है यह जानना, और एक ही साल्ट की दवा दोबारा खरीदने से बचना।"
+            : "Most health apps just send daily pill alarms. MediShelf solves a simpler everyday problem: keeping track of the medicines your household already bought, knowing which drawer they sit in, and spotting duplicate strips before anyone buys the same medicine twice."}</p>
+          <p class="muted" style="margin-top:.65rem">${hi
+            ? "सुरक्षा के लिए, यह वेबसाइट लक्षण देखकर कभी कोई दवा नहीं बताती — यह सिर्फ लिखी हुई जानकारी दिखाती है और सही सलाह के लिए डॉक्टर या केमिस्ट से पूछने को कहती है।"
+            : "To keep everyone safe, MediShelf never tells anyone what medicine to take for symptoms — it only shows verified pack information and reminds you to ask a doctor or pharmacist."}</p>
+          <div class="row" style="margin-top:1.1rem">
+            <button type="button" class="btn rb-magnet" data-act="signInDemo">${hi ? "डेमो देख कर समझें" : "Open sample home"} &rarr;</button>
           </div>
-        </div>
-        <div class="about-points">
-          <div class="about-pt">
-            <span class="pt-icon">${placeArt("Bedroom drawer")}</span>
-            <div><strong>3 Regional Languages</strong><small>Full UI &amp; voice Read Aloud in EN, हिन्दी &amp; मराठी</small></div>
-          </div>
-          <div class="about-pt">
-            <span class="pt-icon">${placeArt("Fridge door")}</span>
-            <div><strong>Storage Risk Alerts</strong><small>Flags moisture-sensitive packs in warm kitchens</small></div>
-          </div>
-          <div class="about-pt">
-            <span class="pt-icon">${placeArt("Shelf")}</span>
-            <div><strong>Custom Room Places</strong><small>Add shelves, drawers, or travel kits with storage alerts</small></div>
+          <div class="about-points">
+            <div class="about-pt">
+              <span class="pt-icon">${placeArt("Bedroom drawer")}</span>
+              <div><strong>${hi ? "अंग्रेज़ी और आसान हिंदी" : "English &amp; everyday Hindi"}</strong><small>${hi ? "पूरी वेबसाइट और बोलकर सुनने की सुविधा दोनों भाषाओं में" : "Read everything or tap Listen in whichever language feels easiest"}</small></div>
+            </div>
+            <div class="about-pt">
+              <span class="pt-icon">${placeArt("Fridge door")}</span>
+              <div><strong>${hi ? "गलत जगह रखने पर अलर्ट" : "Heat &amp; kitchen warnings"}</strong><small>${hi ? "किचन की भाप या नमी वाली जगह में दवा रखी हो तो तुरंत बताता है" : "Get a quick heads-up if tablets sit near stove steam or moisture"}</small></div>
+            </div>
+            <div class="about-pt">
+              <span class="pt-icon">${placeArt("Shelf")}</span>
+              <div><strong>${hi ? "अपनी पसंद की जगह बनाएँ" : "Your own room names"}</strong><small>${hi ? "किचन अलमारी, मम्मी की दराज़, फ्रिज या सफर का बैग अलग जोड़ें" : "Add places like kitchen shelf, Mum's drawer, fridge door, or travel bag"}</small></div>
+            </div>
           </div>
         </div>
       </div>
@@ -897,51 +1498,34 @@ function landingView() {
 
     <section class="land-sec" id="testimonials">
       <div class="wrap">
-        <div class="land-sec-head">
-          <p class="land-kicker">&mdash; HOUSEHOLD STORIES &mdash;</p>
-          <h2 class="serif-h2">How Families Use MediShelf</h2>
+        <div class="land-sec-head center" ${ac({ distance: 30, duration: 0.6, blur: 3, threshold: 0.12 })}>
+          <p class="land-kicker">${hi ? "रोज़मर्रा के उदाहरण" : "EVERYDAY MOMENTS"}</p>
+          <h2 class="serif-h2">${hi ? "घर में कब सबसे ज़्यादा काम आता है" : "Where this helps most"}</h2>
         </div>
-        <div class="story-carousel">
-          <button type="button" class="story-nav" data-land-story="-1" aria-label="Previous family story">&larr;</button>
-          <div class="story-avatar side"><span>${esc(landStories[(landStoryIdx + 2) % landStories.length].name[0])}</span></div>
-          <div class="story-quote-card">
+        <div class="story-carousel" ${ac({ distance: 44, scale: 0.96, duration: 0.72, threshold: 0.12 })}>
+          <button type="button" class="story-nav" data-land-story="-1" aria-label="Previous example">&larr;</button>
+          <div class="story-quote-card rb-spotlight" id="storyCard">
             <span class="quote-mark">&ldquo;</span>
             <p>${esc(st.quote)}</p>
             <strong>${esc(st.name)}</strong>
             <small class="muted">${esc(st.role)}</small>
+            <span class="story-step">${idx + 1} / ${landStories.length}</span>
           </div>
-          <div class="story-avatar side"><span>${esc(landStories[(landStoryIdx + 1) % landStories.length].name[0])}</span></div>
-          <button type="button" class="story-nav" data-land-story="1" aria-label="Next family story">&rarr;</button>
+          <button type="button" class="story-nav" data-land-story="1" aria-label="Next example">&rarr;</button>
         </div>
-      </div>
-    </section>
-
-    <section class="land-sec soft-band" id="sample-packs">
-      <div class="wrap">
-        <div class="land-sec-head">
-          <p class="land-kicker">LIVE SAMPLE CABINET</p>
-          <h2 class="serif-h2">Inside the sample cabinet</h2>
-          <p class="muted">Filter by room, inspect any pack for MedlinePlus notes, or tap <strong>Take 1 out</strong> live.</p>
-        </div>
-        <div class="land-search-pill">
-          ${customSelect({ value: landCat, options: rooms.map(r => [r, r === "All" ? t("All places") : r]), extra: 'data-land-room-select="1"' })}
-          <input id="lq" type="search" value="${esc(landQuery)}" placeholder="Search medicine name, salt, or room..." aria-label="Search sample cabinet">
-          <button type="button" class="btn quiet sm" data-land-cat="All">Reset</button>
-        </div>
-        <div class="land-grid" id="landGrid">${renderLandCards()}</div>
       </div>
     </section>
 
     <section class="wrap cta-banner-wrap">
-      <div class="cta-banner">
+      <div class="cta-banner" ${ac({ distance: 44, duration: 0.75, wipe: "up", scale: 0.97, threshold: 0.1 })}>
         <div class="cta-banner-left">
           <span class="cta-ico">${placeArt("Kitchen cabinet")}</span>
           <div>
-            <h2>Ready to Organise Your Home Cabinet?</h2>
-            <p>Start an empty household with a shareable Family Code, or load the sample cabinet in one click.</p>
+            <h2>${hi ? "अपने घर की दवाएँ एक जगह साफ-सुथरी रखें" : "Keep your home medicines tidy in one place"}</h2>
+            <p>${hi ? "चाहें तो पहले डेमो घर देख कर समझें, या एक मिनट में अपने घर का नया खाता शुरू करें।" : "Look around the ready-made sample home first, or start a clean list for your own family in under a minute."}</p>
           </div>
         </div>
-        <button type="button" class="btn cta-white" data-act="openAuth" data-mode="signup">${t("Create account")} &rarr;</button>
+        <button type="button" class="btn cta-white rb-magnet" data-act="openAuth" data-mode="signup">${hi ? "नया घर शुरू करें" : "Set up your home"} &rarr;</button>
       </div>
     </section>
 
@@ -949,43 +1533,424 @@ function landingView() {
       <div class="wrap land-foot-in">
         <div>
           <strong>MediShelf</strong>
-          <p class="muted" style="margin:.15rem 0 0;font-size:.86rem">MediShelf never recommends medicines or doses. Emergency (India): <strong>112</strong>. Local prototype.</p>
+          <p class="muted" style="margin:.15rem 0 0;font-size:.86rem">${t("MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.")}</p>
         </div>
         <div class="land-foot-links">
-          <a href="#top">Home</a>
-          <a href="#features">Care</a>
-          <a href="#about">About</a>
-          <a href="#sample-packs">Cabinet</a>
+          <a href="#top">${t("Home")}</a>
+          <a href="#features">${t("How it helps")}</a>
+          <a href="#about">${t("About")}</a>
         </div>
         <div class="land-foot-langs">
           <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button>
           <button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
-          <button type="button" data-set-lang="mr" aria-pressed="${lang === "mr"}">मराठी</button>
         </div>
       </div>
     </footer>
   </div>`;
 }
 
+const AC_WIPES = {
+  up: "linear-gradient(to top, #000 calc(var(--ac-wipe) * 140% - 40%), transparent calc(var(--ac-wipe) * 140%))",
+  down: "linear-gradient(to bottom, #000 calc(var(--ac-wipe) * 140% - 40%), transparent calc(var(--ac-wipe) * 140%))",
+  left: "linear-gradient(to left, #000 calc(var(--ac-wipe) * 140% - 40%), transparent calc(var(--ac-wipe) * 140%))",
+  right: "linear-gradient(to right, #000 calc(var(--ac-wipe) * 140% - 40%), transparent calc(var(--ac-wipe) * 140%))",
+  center: "radial-gradient(farthest-corner at 50% 50%, #000 calc(var(--ac-wipe) * 140% - 40%), transparent calc(var(--ac-wipe) * 140%))"
+};
+let acCleanups = [];
+
+function cleanupAnimatedContent() {
+  while (acCleanups.length) {
+    try { acCleanups.pop()(); } catch (e) {}
+  }
+}
+
+/* Port of React Bits <AnimatedContent /> powered by GSAP + ScrollTrigger */
+function mountAnimatedContent(el, opts = {}) {
+  const g = globalThis.gsap;
+  if (!el || !g) return;
+  const {
+    container = null,
+    distance = 100,
+    direction = "vertical",
+    reverse = false,
+    duration = 0.8,
+    ease = "power3.out",
+    initialOpacity = 0,
+    animateOpacity = true,
+    scale = 1,
+    blur = 0,
+    rotate = 0,
+    tilt = 0,
+    wipe = "none",
+    threshold = 0.1,
+    delay = 0,
+    stagger = 0,
+    staggerFrom = "start",
+    trigger = "scroll",
+    once = true,
+    scrub = false,
+    disappearAfter = 0,
+    disappearDuration = 0.5,
+    disappearEase = "power3.in"
+  } = opts;
+
+  let scroller = container || null;
+  if (typeof scroller === "string") scroller = document.querySelector(scroller);
+
+  const reduce = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+  if (reduce) {
+    g.set(el, { visibility: "visible" });
+    return;
+  }
+
+  const ctx = g.context(() => {
+    const targets = stagger > 0 && el.children?.length ? Array.from(el.children) : [el];
+    const horizontal = direction === "horizontal";
+    const axis = horizontal ? "x" : "y";
+    const sign = reverse ? -1 : 1;
+    const mask = AC_WIPES[wipe];
+
+    g.set(el, { visibility: "visible" });
+
+    const from = {
+      [axis]: distance * sign,
+      scale,
+      opacity: animateOpacity ? initialOpacity : 1
+    };
+    const to = {
+      [axis]: 0,
+      scale: 1,
+      opacity: 1,
+      duration,
+      ease
+    };
+
+    if (blur > 0) {
+      from.filter = `blur(${blur}px)`;
+      to.filter = "blur(0px)";
+    }
+    if (rotate) {
+      from.rotation = rotate * sign;
+      to.rotation = 0;
+    }
+    if (tilt) {
+      const tiltAxis = horizontal ? "rotationY" : "rotationX";
+      from[tiltAxis] = horizontal ? -tilt * sign : tilt * sign;
+      to[tiltAxis] = 0;
+      from.transformPerspective = 900;
+      to.transformPerspective = 900;
+    }
+    if (mask) {
+      g.set(targets, { maskImage: mask, webkitMaskImage: mask });
+      from["--ac-wipe"] = 0;
+      to["--ac-wipe"] = 1;
+    }
+    if (stagger > 0) to.stagger = { each: stagger, from: staggerFrom };
+
+    const settle = () => {
+      if (scrub) return;
+      g.set(targets, { clearProps: mask ? "filter,transform,maskImage,webkitMaskImage" : "filter,transform" });
+    };
+
+    const disappear = () => {
+      if (disappearAfter <= 0) return;
+      const out = {
+        [axis]: -distance * sign,
+        scale: 0.8,
+        opacity: animateOpacity ? initialOpacity : 0,
+        delay: disappearAfter,
+        duration: disappearDuration,
+        ease: disappearEase
+      };
+      if (blur > 0) out.filter = `blur(${blur}px)`;
+      if (stagger > 0) out.stagger = { each: stagger, from: staggerFrom };
+      g.to(targets, out);
+    };
+
+    const tl = g.timeline({
+      paused: true,
+      onComplete() {
+        settle();
+        if (once && !scrub) disappear();
+      }
+    });
+    tl.fromTo(targets, from, to, scrub ? 0 : Math.max(delay, 0));
+
+    if (trigger === "mount" || !globalThis.ScrollTrigger) {
+      tl.play();
+      return;
+    }
+
+    const start = `top ${(1 - threshold) * 100}%`;
+    if (scrub) {
+      globalThis.ScrollTrigger.create({
+        trigger: el,
+        scroller,
+        start,
+        end: `top ${Math.max((1 - threshold) * 100 - 45, 5)}%`,
+        scrub: scrub === true ? true : Math.max(Number(scrub) || 0, 0.01),
+        animation: tl
+      });
+      return;
+    }
+
+    globalThis.ScrollTrigger.create({
+      trigger: el,
+      scroller,
+      start,
+      once,
+      onEnter: () => tl.play(),
+      onLeaveBack: once
+        ? undefined
+        : () => {
+            if (mask) g.set(targets, { maskImage: mask, webkitMaskImage: mask });
+            tl.reverse();
+          }
+    });
+  }, el);
+
+  acCleanups.push(() => ctx.revert());
+}
+
+function triggerStageMotion(dir = 1) {
+  const st = $("#stage");
+  if (!st) return;
+  if (globalThis.gsap && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+    swipeStageEl(st, dir, 22);
+  } else {
+    st.classList?.remove("stage-enter");
+    void st.offsetWidth;
+    st.classList?.add("stage-enter");
+  }
+  initReactBits(st);
+}
+
+function refreshInfoGrid(animateReader = false) {
+  const g = $("#infoGrid");
+  if (!g) return;
+  g.innerHTML = views.infoCards();
+  initReactBits(g);
+  if (animateReader) {
+    const reader = $("#infoReader", g);
+    if (reader && globalThis.gsap && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      globalThis.gsap.fromTo(reader, { opacity: 0.45, y: 10 }, { opacity: 1, y: 0, duration: 0.3, ease: "power2.out", clearProps: "transform" });
+    }
+    const rRect = reader?.getBoundingClientRect?.();
+    if (rRect && (rRect.top < 72 || rRect.top > (globalThis.innerHeight || 900) * 0.65)) {
+      reader.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }
+  }
+}
+
+let gsapPluginsReady = false;
+function spawnClickSpark(x, y) {
+  const g = globalThis.gsap;
+  if (!g || !Number.isFinite(x) || !Number.isFinite(y) || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS?.(ns, "svg");
+  if (!svg) return;
+  svg.setAttribute("class", "click-spark");
+  svg.setAttribute("viewBox", "0 0 44 44");
+  svg.style.left = `${x}px`;
+  svg.style.top = `${y}px`;
+  const lines = [];
+  for (let i = 0; i < 8; i++) {
+    const line = document.createElementNS(ns, "line");
+    const ang = (i * Math.PI) / 4;
+    line.setAttribute("x1", "22"); line.setAttribute("y1", "22");
+    line.setAttribute("x2", "22"); line.setAttribute("y2", "22");
+    line._ang = ang;
+    svg.appendChild(line);
+    lines.push(line);
+  }
+  document.body.appendChild(svg);
+  const stateObj = { p: 0 };
+  g.to(stateObj, {
+    p: 1, duration: 0.38, ease: "power2.out",
+    onUpdate() {
+      const r1 = 6 + stateObj.p * 14, r2 = 10 + stateObj.p * 18;
+      lines.forEach(l => {
+        l.setAttribute("x1", String(22 + Math.cos(l._ang) * r1));
+        l.setAttribute("y1", String(22 + Math.sin(l._ang) * r1));
+        l.setAttribute("x2", String(22 + Math.cos(l._ang) * r2));
+        l.setAttribute("y2", String(22 + Math.sin(l._ang) * r2));
+        l.style.opacity = String(1 - stateObj.p);
+      });
+    },
+    onComplete() { svg.remove(); }
+  });
+}
+
+const pillCache = new Map();
+let lastAuthMode = authMode, prevRoomKey = null;
+function syncPillContainer(container, activeSel, cacheKey, animate = true) {
+  if (!container) return;
+  const active = $(activeSel, container);
+  if (!active || !(active.offsetWidth > 0)) return;
+  const next = { x: active.offsetLeft, y: active.offsetTop, w: active.offsetWidth, h: active.offsetHeight };
+  let glider = $(".pill-glider", container);
+  const existingGlider = !!glider;
+  if (!glider) {
+    glider = document.createElement("span");
+    glider.className = "pill-glider";
+    glider.setAttribute("aria-hidden", "true");
+    container.prepend(glider);
+  }
+  container.classList.add("has-glider");
+  if (container.scrollWidth > container.clientWidth + 4) {
+    active.scrollIntoView?.({ inline: "nearest", block: "nearest", behavior: "smooth" });
+  }
+  const prev = pillCache.get(cacheKey);
+  pillCache.set(cacheKey, next);
+  const g = globalThis.gsap;
+  const reduce = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const changed = prev && (Math.abs(prev.x - next.x) > 1 || Math.abs(prev.y - next.y) > 1 || Math.abs(prev.w - next.w) > 1);
+  if (animate && changed && !reduce) {
+    const dx = Math.abs(next.x - prev.x);
+    if (g) {
+      g.killTweensOf(glider);
+      const fromX = existingGlider ? (Number(g.getProperty?.(glider, "x")) || prev.x) : prev.x;
+      const fromY = existingGlider ? (Number(g.getProperty?.(glider, "y")) || prev.y) : prev.y;
+      const fromW = existingGlider ? (glider.offsetWidth || prev.w) : prev.w;
+      const fromH = existingGlider ? (glider.offsetHeight || prev.h) : prev.h;
+      g.fromTo(glider,
+        { x: fromX, y: fromY, width: fromW, height: fromH },
+        { x: next.x, y: next.y, width: next.w, height: next.h, duration: 0.44, ease: "power2.inOut" }
+      );
+      if (dx > 30) {
+        g.fromTo(glider, { scaleX: 1 }, { scaleX: 1.07, duration: 0.18, yoyo: true, repeat: 1, ease: "sine.inOut" });
+      }
+      return;
+    }
+    glider.style.transition = "none";
+    glider.style.transform = `translate3d(${prev.x}px, ${prev.y}px, 0)`;
+    glider.style.width = `${prev.w}px`;
+    glider.style.height = `${prev.h}px`;
+    glider.offsetWidth;
+    glider.style.transition = "transform .42s cubic-bezier(.34,1.18,.6,1),width .42s cubic-bezier(.34,1.18,.6,1),height .42s cubic-bezier(.34,1.18,.6,1)";
+  } else {
+    if (g) {
+      g.killTweensOf(glider);
+      g.set(glider, { x: next.x, y: next.y, width: next.w, height: next.h, scaleX: 1 });
+      return;
+    }
+    glider.style.transition = "none";
+  }
+  glider.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
+  glider.style.width = `${next.w}px`;
+  glider.style.height = `${next.h}px`;
+}
+function syncAllPillGliders(animate = true) {
+  syncPillContainer($("#tabs"), '[aria-current="page"]', "main-tabs", animate);
+  syncPillContainer($(".room-tabs"), '[aria-pressed="true"]', "room-tabs", animate);
+  $$(".seg", document).forEach((seg, idx) => {
+    const k = seg.getAttribute("aria-label") || seg.className || `seg-${idx}`;
+    syncPillContainer(seg, '[aria-pressed="true"]', `seg:${k}`, animate);
+  });
+  syncPillContainer($(".auth-tabs", dlg), '[aria-pressed="true"]', "auth-tabs", animate);
+}
+function swipeStageEl(el, dir = 1, dist = 28) {
+  const g = globalThis.gsap;
+  if (!el || !g || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+  g.killTweensOf(el);
+  g.fromTo(el, { x: dir * dist, opacity: 0.45 }, { x: 0, opacity: 1, duration: 0.34, ease: "power3.out", clearProps: "transform" });
+}
+window.addEventListener("resize", () => syncAllPillGliders(false));
+
+function initReactBits(scope = document) {
+  const g = globalThis.gsap;
+  if (!g || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+  if (!gsapPluginsReady && globalThis.ScrollTrigger) {
+    g.registerPlugin?.(globalThis.ScrollTrigger);
+    gsapPluginsReady = true;
+  }
+
+  /* 0. AnimatedContent elements */
+  $$("[data-ac]", scope).forEach(el => {
+    if (el.dataset.acDone) return;
+    el.dataset.acDone = "1";
+    let opts = {};
+    try { opts = JSON.parse(el.dataset.ac || "{}"); } catch (e) {}
+    mountAnimatedContent(el, opts);
+  });
+
+  /* 1. BlurText: preserve inner tags like <br> and <em> cleanly */
+  $$('[data-rb="blur-text"]', scope).forEach(el => {
+    if (el.dataset.rbDone) return;
+    el.dataset.rbDone = "1";
+    const html = el.innerHTML || "";
+    if (!html.trim()) return;
+    el.innerHTML = html.replace(/(^|>)([^<]+)/g, (_, pre, txt) =>
+      pre + txt.split(/(\s+)/).map(tok => (!tok || /^\s+$/.test(tok)) ? tok : `<span class="rb-word">${tok}</span>`).join("")
+    );
+    const words = $$(".rb-word", el);
+    if (words.length) {
+      g.fromTo(words, { opacity: 0, filter: "blur(8px)", y: 8 }, { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.42, stagger: 0.032, ease: "power3.out", clearProps: "filter,transform" });
+    }
+  });
+
+  /* 1b. Typewriter greeting */
+  $$('[data-rb="typewriter"]', scope).forEach(el => {
+    if (el.dataset.rbDone) return;
+    el.dataset.rbDone = "1";
+    const full = (el.textContent || "").trim();
+    if (!full) return;
+    el.innerHTML = `<span class="tw-text"></span><span class="tw-cursor" aria-hidden="true"></span>`;
+    const txtEl = $(".tw-text", el);
+    const obj = { n: 0 };
+    g.to(obj, {
+      n: full.length,
+      duration: Math.max(0.55, full.length * 0.055),
+      ease: "none",
+      onUpdate() { txtEl.textContent = full.slice(0, Math.round(obj.n)); }
+    });
+  });
+
+  /* 2. CountUp metrics */
+  $$('[data-rb="count-up"]', scope).forEach(el => {
+    if (el.dataset.rbDone) return;
+    el.dataset.rbDone = "1";
+    const target = Number(el.dataset.val ?? el.textContent) || 0;
+    if (target <= 0) { el.textContent = String(target); return; }
+    const obj = { v: 0 };
+    g.to(obj, { v: target, duration: 0.55, ease: "power2.out", onUpdate() { el.textContent = String(Math.round(obj.v)); } });
+  });
+
+  /* 3. AnimatedList stagger */
+  $$(".rb-anim-list", scope).forEach(list => {
+    if (list.dataset.rbDone) return;
+    list.dataset.rbDone = "1";
+    const items = $$(".rb-anim-item", list);
+    if (items.length) {
+      g.fromTo(items, { opacity: 0, y: 12, scale: 0.985 }, { opacity: 1, y: 0, scale: 1, duration: 0.34, stagger: 0.03, ease: "power2.out", clearProps: "transform" });
+    }
+  });
+}
+
 function render() {
+  cleanupAnimatedContent();
   document.documentElement.lang = lang;
   document.documentElement.style.setProperty("--scale", easy === "on" && +size < 1.15 ? "1.15" : size);
   document.body.classList.toggle("easy", easy === "on");
   $$("[data-t]").forEach(el => el.textContent = t(el.dataset.t));
+  $$("[data-set-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.setLang === lang)));
   const signedIn = !!(session && state);
   document.body.classList.toggle("landing", !signedIn);
   $("#appHeader").hidden = !signedIn;
   $("#appFoot").hidden = !signedIn;
   $("#landNav").hidden = signedIn;
-  $("#whoWrap").hidden = !signedIn;
+  const whoWrap = $("#whoWrap"); if (whoWrap) whoWrap.hidden = !signedIn;
   $("#signOut").hidden = !signedIn;
   $("#signOut").textContent = t("Sign out");
   if (!signedIn) {
-    $("#whoBtn").textContent = "";
-    $("#whoPop").innerHTML = "";
+    pillCache.delete("main-tabs");
+    if ($("#whoBtn")) $("#whoBtn").textContent = "";
+    if ($("#whoPop")) $("#whoPop").innerHTML = "";
     $("#tabs").innerHTML = "";
     $("#view").className = "";
     $("#view").innerHTML = landingView();
+    if (lastRoute !== "landing") { lastRoute = "landing"; if ((globalThis.scrollY || 0) > 80) window.scrollTo?.(0, 0); }
+    initReactBits($("#view"));
     if ($("#loginForm", dlg) || $("#codeLoginForm", dlg) || $("#signupForm", dlg)) {
       if (dlg.open) openDialog(authMarkup());
     }
@@ -994,13 +1959,41 @@ function render() {
   }
   $("#view").className = "wrap";
   if (personFilter !== "all" && !peopleList().some(p => p.toLowerCase() === personFilter.toLowerCase())) personFilter = "all";
-  if (place !== "all" && place >= places().length) place = 0;
+  if (place !== "all" && place !== "attn" && place >= places().length) place = 0;
   const v = current(), n = issues().length;
   const curMember = me();
-  $("#whoBtn").textContent = `${curMember.name}${curMember.role === "view" ? ` (${t("View only")})` : ""}`;
-  $("#whoPop").innerHTML = state.members.map(m => `<button type="button" data-who-id="${m.id}" aria-current="${m.id === curMember.id}">${esc(m.name)}${m.role === "view" ? ` (${t("View only")})` : ""}</button>`).join("");
-  $("#tabs").innerHTML = TABS.map(([k, l]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ""}>${t(l)}${k === "alerts" && n ? `<span class="count">${n}</span>` : ""}</a>`).join("");
+  if ($("#whoBtn")) $("#whoBtn").textContent = `${curMember.name}${curMember.role === "view" ? ` (${t("View only")})` : ""}`;
+  if ($("#whoPop")) $("#whoPop").innerHTML = state.members.map(m => `<button type="button" data-who-id="${m.id}" aria-current="${m.id === curMember.id}">${esc(m.name)}${m.role === "view" ? ` (${t("View only")})` : ""}</button>`).join("");
+  const tabsEl = $("#tabs");
+  const curLinks = $$("a[data-tab]", tabsEl);
+  if (curLinks.length !== TABS.length || tabsEl.dataset.lang !== lang) {
+    tabsEl.dataset.lang = lang;
+    tabsEl.innerHTML = TABS.map(([k, l]) => `<a href="#${k}" data-tab="${k}" ${k === v ? 'aria-current="page"' : ""}>${t(l)}${k === "cabinet" && n ? `<span class="count">${n}</span>` : ""}</a>`).join("");
+  } else {
+    curLinks.forEach(a => {
+      if (a.dataset.tab === v) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+      if (a.dataset.tab === "cabinet") {
+        let cnt = $(".count", a);
+        if (n) {
+          if (!cnt) { cnt = document.createElement("span"); cnt.className = "count"; a.appendChild(cnt); }
+          cnt.textContent = String(n);
+        } else if (cnt) cnt.remove();
+      }
+    });
+  }
+  const prevTab = lastRoute;
   $("#view").innerHTML = views[v]();
+  if (lastRoute !== v) {
+    const had = lastRoute !== "" && lastRoute !== "landing";
+    const order = TABS.map(([k]) => k);
+    const prevIdx = order.indexOf(prevTab), nextIdx = order.indexOf(v);
+    lastRoute = v;
+    if (had && (globalThis.scrollY || 0) > 80) window.scrollTo?.(0, 0);
+    if (had && prevIdx !== -1 && nextIdx !== -1 && prevIdx !== nextIdx) swipeStageEl($("#view"), nextIdx > prevIdx ? 1 : -1, 46);
+  }
+  initReactBits($("#view"));
+  syncAllPillGliders(true);
   swing = false;
 }
 
@@ -1011,8 +2004,17 @@ function openDialog(html) {
   dlg.innerHTML = `<div class="sheet">${html}</div>`;
   if (keep) dlg.appendChild(toastEl);
   if (!dlg.open) dlg.showModal();
+  syncPillContainer($(".auth-tabs", dlg), '[aria-pressed="true"]', "auth-tabs", true);
+  if ($(".auth-tabs", dlg) && lastAuthMode !== authMode) {
+    const authOrder = ["login", "code", "signup"];
+    const dIdx = authOrder.indexOf(authMode) - authOrder.indexOf(lastAuthMode);
+    lastAuthMode = authMode;
+    swipeStageEl($(".auth-form", dlg), dIdx >= 0 ? 1 : -1, 22);
+  } else {
+    lastAuthMode = authMode;
+  }
 }
-dlg.addEventListener("close", () => { window.speechSynthesis?.cancel(); speakingBtn = null; openId = null; showSeniorTools = false; document.body.appendChild(toastEl); });
+dlg.addEventListener("close", () => { stopBarcodeScanner(); window.speechSynthesis?.cancel(); speakingBtn = null; openId = null; showSeniorTools = false; document.body.appendChild(toastEl); });
 
 function holes(m, cap) {
   const set = new Set((Array.isArray(m.holes) ? m.holes : []).filter(i => Number.isInteger(i) && i < cap));
@@ -1034,12 +2036,12 @@ function showMed(id, back = false, flipped = false) {
     const safe = !isExpired(m);
     openDialog(`<div class="easy-card">
       <h1>${esc(m.name)} <span class="muted">${esc(m.strength)}</span></h1>
-      <div class="banner ${safe ? "" : "bad"}"><strong>${safe ? t("Safe to use") : t("Do not use")}</strong> — ${isBoxExpired(m) ? `${t("Expired")} (${fmtExp(m)})` : op?.expiredByOpen ? `${t("Opened expired")} (${op.daysAgo}d/${op.limit}d)` : `${t("Exp")}: ${fmtExp(m)}`}</div>
-      <div class="where">${placeArt(m.location)}<div><small>${t("Stored in")}</small>${esc(m.location)}</div></div>
+      <div class="banner ${safe ? "" : "bad"}"><strong>${safe ? t("Safe to use") : t("Do not use")}</strong> — ${isBoxExpired(m) ? `${t("Expired")} (${fmtExp(m)})` : op?.expiredByOpen ? `${t("Opened expired")} (${openedRatioNote(op)})` : `${t("Exp")}: ${fmtExp(m)}`}</div>
+      <div class="where">${placeArt(m.location)}<div><small>${t("Stored in")}</small>${esc(placeLabel(m.location))}</div></div>
       ${rt ? `<p><strong>${t("Uses")}:</strong> ${esc(rt.uses)}</p>` : ""}
       <button class="btn easy-big-btn" data-act="read" data-id="${id}">${t("Read aloud")}</button>
       <button class="btn quiet easy-big-btn" data-act="flip" data-id="${id}">${t("Uses and warnings")}</button>
-      ${usable && m.qty > 0 ? `<button class="btn quiet easy-big-btn" data-act="use" data-id="${id}">${t("Take 1 out")} (${m.qty} ${esc(m.unit)})</button>` : ""}
+      ${usable && m.qty > 0 ? `<button class="btn quiet easy-big-btn" data-act="use" data-id="${id}">${t("Take 1 out")} (${m.qty} ${esc(unitLabel(m.unit))})</button>` : ""}
       <div class="row between"><button class="btn quiet sm" data-act="toggleSeniorTools">${t("Caregiver options")}</button><button class="btn quiet" data-act="close">${t("Close")}</button></div>
       ${showSeniorTools ? `<div class="row"><button class="btn quiet sm" data-act="edit" data-id="${id}" ${lock()}>${t("Edit")}</button><button class="btn danger sm" data-act="del" data-id="${id}" ${lock()}>${t("Delete")}</button></div>` : ""}
     </div>`);
@@ -1049,48 +2051,52 @@ function showMed(id, back = false, flipped = false) {
 
   const openSection = needsOpenTrack
     ? (op
-      ? `<div class="banner ${op.expiredByOpen ? "bad" : op.soonByOpen ? "warn" : "info"}">Opened ${op.daysAgo} day(s) ago (on ${esc(m.opened)}). Use within ${op.limit} days — ${op.expiredByOpen ? "discard now." : `${op.left} day(s) left.`}</div>`
+      ? `<div class="banner ${op.expiredByOpen ? "bad" : op.soonByOpen ? "warn" : "info"}">${lang === "hi"
+        ? `${op.daysAgo} दिन पहले खोली गई (${esc(m.opened)})। खोलने के ${op.limit} दिन के अंदर इस्तेमाल करें — ${op.expiredByOpen ? "अब इस्तेमाल न करें।" : `${op.left} दिन बाकी हैं।`}`
+        : `Opened ${op.daysAgo} day(s) ago (on ${esc(m.opened)}). Use within ${op.limit} days — ${op.expiredByOpen ? "discard now." : `${op.left} day(s) left.`}`}</div>`
       : (canEdit() ? `<p><button class="btn quiet sm" data-act="markOpened" data-id="${id}">${t("Mark as opened today")}</button></p>` : ""))
     : "";
 
-  const front = `<div class="where">${placeArt(m.location)}<div><small>${t("Stored in")}</small>${esc(m.location)}</div></div>
+  const front = `<div class="where">${placeArt(m.location)}<div><small>${t("Stored in")}</small>${esc(placeLabel(m.location))}</div></div>
     ${storWarn ? `<div class="banner warn"><strong>${t("Storage check")}:</strong> ${esc(storWarn)}</div>` : ""}
     ${openSection}
     ${m.photo ? `<p><img src="${esc(m.photo)}" alt="Photo of ${esc(m.name)}" style="max-width:100%;max-height:12rem;border-radius:12px"></p>` : ""}
-    ${isExpired(m) ? `<div class="banner bad">This pack is expired (${isBoxExpired(m) ? fmtExp(m) : `opened ${op.daysAgo} days ago`}). Do not use it.</div>` : ""}
-    ${pills ? `<p><strong>${m.qty} ${esc(m.unit)} left.</strong> ${usable ? "Tap a tablet when you take one out of the strip." : ""}</p>
+    ${isExpired(m) ? `<div class="banner bad">${t("This pack is expired — do not use it.")}</div>` : ""}
+    ${pills ? `<p><strong>${m.qty} ${esc(unitLabel(m.unit))}</strong> &mdash; ${usable ? t("Tap a tablet when you take one out of the strip.") : ""}</p>
       <div class="blister ${m.form === "Capsule" ? "caps" : ""}">${Array.from({ length: cap }, (_, i) => `<button class="pocket ${empty.has(i) ? "gone" : ""}" data-pop="${i}" aria-label="${empty.has(i) ? "Empty" : "Take out one"}" ${usable && !empty.has(i) ? "" : "disabled"}></button>`).join("")}</div>`
-    : `<div class="row">${packArt(m)}<p><strong>${m.qty} ${esc(m.unit)} left</strong></p><button class="btn" data-act="use" data-id="${id}" ${usable && m.qty > 0 ? "" : "disabled"}>${t("Used 1")}</button></div>`}
-    <p class="muted">${t("Exp")} ${fmtExp(m)}. ${t("For")}: ${esc(m.forWhom || "not set")}.${m.rx ? " " + t("Prescription") + "." : ""}${m.notes ? " Note: " + esc(m.notes) : ""}</p>
-    ${canEdit() ? `<h3>${t("Move to")}</h3><div class="chips">${places().filter(l => l !== m.location).map(l => `<button class="btn quiet" data-move="${places().indexOf(l)}">${esc(l)}</button>`).join("")}</div>` : ""}`;
+    : `<div class="row">${packArt(m)}<p><strong>${m.qty} ${esc(unitLabel(m.unit))}</strong></p><button class="btn sm" data-act="use" data-id="${id}" ${usable && m.qty > 0 ? "" : "disabled"}>${t("Used 1")}</button></div>`}
+    <p class="muted">${t("Exp")} ${fmtExp(m)}. ${t("For")}: ${esc(m.forWhom ? personLabel(m.forWhom) : t("not set"))}.${m.rx ? " " + t("Prescription") + "." : ""}${m.notes ? ` ${t("Note")}: ` + esc(m.notes) : ""}</p>
+    ${canEdit() ? `<h3>${t("Move to")}</h3><div class="chips">${places().filter(l => l !== m.location).map(l => `<button class="btn quiet sm" data-move="${places().indexOf(l)}">${esc(placeLabel(l))}</button>`).join("")}</div>` : ""}`;
 
   const about = rt ? `<h3>${t("Uses")}</h3><p>${esc(rt.uses)}</p><h3>${t("Warnings")}</h3><ul>${rt.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>
       <div class="banner info"><strong>${t("Storage guide")}:</strong> ${esc(rt.storageNote)}</div>
-      <p class="muted">${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}, ${esc(rt.name)}</a>. Revised ${esc(rt.revised)}. Summary not yet reviewed by a pharmacist.</p>`
-    : `<p>There is no checked information for this medicine yet. Read the leaflet in the pack or ask a pharmacist.</p>`;
+      <p class="muted">${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}, ${esc(rt.name)}</a>. ${esc(rt.revised)}. ${t("Not reviewed by a pharmacist.")}</p>`
+    : `<p>${lang === "hi"
+      ? "इस दवा के लिए अभी जाँची हुई जानकारी नहीं है। पैक का पर्चा पढ़ें या केमिस्ट से पूछें।"
+      : "There is no checked information for this medicine yet. Read the leaflet in the pack or ask a pharmacist."}</p>`;
 
   openDialog(`<div class="row between" style="margin-bottom:.35rem"><h1>${esc(m.name)} <span class="muted">${esc(m.strength)}</span></h1><button class="btn quiet sm" data-act="close">${t("Close")}</button></div>
-    <div class="row between" style="margin-bottom:.45rem"><div class="row">${tags(m)}</div><div class="seg" role="group" aria-label="Language"><button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button><button type="button" data-set-lang="mr" aria-pressed="${lang === "mr"}">मराठी</button></div></div>
-    <div class="row" style="margin-top:.55rem"><button class="btn" data-act="flip" data-id="${id}" data-back="${back ? 1 : ""}">${t(back ? "Back to the pack" : "Uses and warnings")}</button><button class="btn quiet" data-act="read" data-id="${id}">${t("Read aloud")}</button></div>
+    <div class="row between" style="margin-bottom:.45rem"><div class="row">${tags(m)}</div><div class="seg seg-sm" role="group" aria-label="Language"><button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button></div></div>
+    <div class="row" style="margin-top:.55rem"><button class="btn sm" data-act="flip" data-id="${id}" data-back="${back ? 1 : ""}">${t(back ? "Back to the pack" : "Uses and warnings")}</button><button class="btn quiet sm" data-act="read" data-id="${id}">${t("Read aloud")}</button></div>
     <div class="${flipped ? "flip" : ""}">${back ? about : front}</div>
     <div class="row" style="margin-top:1.2rem;padding-top:.85rem;border-top:1px solid var(--line)"><button class="btn quiet sm" data-act="edit" data-id="${id}" ${lock()}>${t("Edit")}</button><button class="btn danger sm" data-act="del" data-id="${id}" ${lock()}>${t("Delete")}</button></div>`);
   if (dlg.contains(document.activeElement) === false) $('[data-act="close"]', dlg)?.focus();
 }
 
-function takeOne(id, index) {
+function takeOne(id, index, openModal = true) {
   const m = byId(id);
   if (!m || !canEdit() || isExpired(m) || m.qty <= 0) return;
   commit(`used 1 of ${m.name}`, () => {
     const cap = capOf(m);
     if (cap <= 30) { const e = holes(m, cap); if (index !== undefined) e.add(index); m.holes = [...e]; }
     m.pack = cap; m.qty -= 1;
-  }, `Took out 1. ${m.qty - 1} left.`);
-  showMed(id);
+  }, lang === "hi" ? `1 निकाली गई। ${m.qty - 1} बाकी हैं।` : `Took out 1. ${m.qty - 1} left.`);
+  if (openModal) showMed(id);
 }
 function move(id, loc) {
   const m = byId(id);
   if (!m || !canEdit() || m.location === loc) return;
-  commit(`moved ${m.name} to ${loc}`, () => m.location = loc, `${m.name} moved to ${loc}`);
+  commit(`moved ${m.name} to ${loc}`, () => m.location = loc, lang === "hi" ? `${m.name} को ${placeLabel(loc)} में रखा गया` : `${m.name} moved to ${loc}`);
   beep(300, 520);
 }
 function dispose(id) {
@@ -1099,7 +2105,7 @@ function dispose(id) {
   commit(`set aside expired ${m.name} for disposal`, () => {
     state.disposal.unshift({ id: m.id, name: m.name, strength: m.strength, location: m.location, at: Date.now() });
     state.meds = state.meds.filter(x => x.id !== id);
-  }, `${m.name} moved to Disposal bag.`);
+  }, lang === "hi" ? `${m.name} खराब दवा बैग में रखी गई।` : `${m.name} moved to Disposal bag.`);
   beep(420, 120, .22);
 }
 
@@ -1110,10 +2116,10 @@ function showAddPlaceModal() {
       <h2>${t("Add place")}</h2>
       <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
     </div>
-    <p class="muted" style="margin-bottom:.85rem">Add a room, drawer, shelf, or bag where household medicines are kept.</p>
+    <p class="muted" style="margin-bottom:.85rem">${t("Add a room, drawer, shelf, or bag where household medicines are kept.")}</p>
     <form id="addPlaceModal" class="form">
-      <label class="full">Storage place name<input name="place" placeholder="e.g. Pooja room shelf" required maxlength="40"></label>
-      <label class="full">Room condition${customSelect({ name: "kind", value: "dry", options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]) })}</label>
+      <label class="full">${t("Storage place name")}<input name="place" placeholder="${t("e.g. Pooja room shelf")}" required maxlength="40"></label>
+      <label class="full">${t("Room condition")}${customSelect({ name: "kind", value: "dry", options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]) })}</label>
       <div class="row between full" style="margin-top:.5rem">
         <button type="button" class="btn quiet" data-act="close">${t("Cancel")}</button>
         <button class="btn">${t("Add place")}</button>
@@ -1129,33 +2135,45 @@ function checkDupWarning(refKey, editingId) {
   if (!refKey) { box.innerHTML = ""; return; }
   const existing = state.meds.filter(m => m.ref === refKey && m.id !== editingId && m.qty > 0 && !isExpired(m));
   if (!existing.length) { box.innerHTML = ""; return; }
-  const r = REFERENCES[refKey];
-  box.innerHTML = `<div class="banner warn"><strong>Already at home:</strong> ${existing.map(m => `${esc(m.name)} (${esc(m.location)}, ${m.qty} ${esc(m.unit)})`).join(", ")} also contain(s) ${esc(r.name)}.</div>`;
+  const rt = refText(REFERENCES[refKey]);
+  box.innerHTML = `<div class="banner warn"><strong>${lang === "hi" ? "घर में पहले से है:" : "Already at home:"}</strong> ${existing.map(m => `${esc(m.name)} (${esc(placeLabel(m.location))}, ${m.qty} ${esc(unitLabel(m.unit))})`).join(", ")} ${lang === "hi" ? `में भी ${esc(rt.name)} है।` : `also contain(s) ${esc(rt.name)}.`}</div>`;
 }
 
-function showForm(id, prefillRef = "", prefillLoc = "") {
+function showForm(id, prefillRef = "", prefillLoc = "", prefillName = "", prefillNote = "") {
+  stopBarcodeScanner();
   openId = null;
   const all = places(), here = prefillLoc || (current() === "cabinet" && place !== "all" ? all[place] : all[0]);
-  const m = byId(id) || { name: "", ref: prefillRef || "", strength: "", form: "Tablet", qty: 10, unit: "tablets", low: 4, expiry: "", opened: "", location: here || "Cabinet", rx: false, forWhom: personFilter !== "all" ? personFilter : "Everyone", notes: "", photo: "" };
+  const m = byId(id) || { name: prefillName || "", ref: prefillRef || "", barcode: "", strength: "", form: "Tablet", qty: 10, unit: "tablets", low: 4, expiry: "", opened: "", location: here || "Cabinet", rx: false, forWhom: personFilter !== "all" ? personFilter : "Everyone", notes: prefillNote || "", photo: "" };
   const opt = (list, sel) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === sel ? "selected" : ""}>${esc(l)}</option>`).join("");
-  const datalist = `<datalist id="presetList">${PRESETS.map(p => `<option value="${esc(p.name)}">${esc(REFERENCES[p.ref]?.name || "")}</option>`).join("")}</datalist>`;
+  const datalist = `<datalist id="presetList">${PRESETS.map(p => `<option value="${esc(p.name)}">${esc(refText(REFERENCES[p.ref])?.name || "")}</option>`).join("")}</datalist>`;
 
   openDialog(`<div class="row between" style="margin-bottom:.75rem"><h1 style="margin:0">${id ? t("Edit") : t("Add medicine")}</h1><button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button></div>
     <form id="medForm" class="form" data-id="${id || ""}">
     ${!id ? `<div class="full chips" aria-label="Quick presets"><span class="muted" style="width:100%;font-size:.88rem">${t("Quick fill common packs:")}</span>${PRESETS.slice(0, 6).map(p => `<button type="button" class="btn quiet sm" data-preset="${esc(p.name)}">${esc(p.name)}</button>`).join("")}</div>` : ""}
+    ${!id ? `<div class="full barcode-bar">
+      <label>${t("Barcode / QR (optional)")}<input name="barcode" maxlength="180" placeholder="8901148000650" value="${esc(m.barcode || "")}" autocomplete="off"></label>
+      <div class="barcode-actions">
+        <button type="button" class="btn quiet sm" id="scanBarcodeBtn">${t("Scan barcode")}</button>
+        <button type="button" class="btn quiet sm" id="scanFileBtn">${t("Scan image / QR")}</button>
+        <button type="button" class="btn quiet sm" id="lookupBarcodeBtn">${t("Look up")}</button>
+        <input type="file" id="barcodeFile" accept="image/*" hidden>
+      </div>
+      <div id="camWrap" class="cam-viewfinder" style="display:none;flex-basis:100%"><video id="camVideo" playsinline muted></video><div class="scan-laser" aria-hidden="true"></div><span class="cam-hint">${t("Point camera at box barcode")}</span></div>
+      <div id="barcodeStatus" class="muted" style="flex-basis:100%;font-size:.85rem"></div>
+    </div>` : `<input type="hidden" name="barcode" value="${esc(m.barcode || "")}">`}
     <label class="full">${t("Name on the pack")}<input name="name" list="presetList" required maxlength="60" value="${esc(m.name)}" autocomplete="off"></label>
     ${datalist}
     <label class="full">${t("Salt printed on the pack")}${customSelect({ name: "ref", value: m.ref, options: [["", t("Not listed, or a combination")], ...Object.entries(REFERENCES).map(([k, r]) => [k, refText(r).name])] })}</label>
     <div id="dupWarn" class="full"></div>
     <label>${t("Strength")}<input name="strength" maxlength="30" placeholder="500 mg" value="${esc(m.strength)}"></label>
-    <label>${t("Form")}${customSelect({ name: "form", value: m.form, options: ["Tablet","Capsule","Syrup","Sachet","Drops","Ointment","Other"].map(f => [f, f]) })}</label>
+    <label>${t("Form")}${customSelect({ name: "form", value: m.form, options: ["Tablet","Capsule","Syrup","Sachet","Drops","Ointment","Other"].map(f => [f, formLabel(f)]) })}</label>
     <label>${t("Quantity")}<input name="qty" type="number" min="0" required value="${m.qty}"></label>
     <label>${t("Counted in")}<input name="unit" required maxlength="20" value="${esc(m.unit)}"></label>
     <label>${t("Tell me when it drops to")}<input name="low" type="number" min="0" required value="${m.low}"></label>
     <label>${t("Expiry month")}<input name="expiry" type="month" required pattern="\\d{4}-\\d{2}" placeholder="YYYY-MM" value="${esc(m.expiry)}">
       <span class="chips" style="margin-top:.25rem"><button type="button" class="btn quiet sm" data-exp-add="6">+6m</button><button type="button" class="btn quiet sm" data-exp-add="12">+1y</button><button type="button" class="btn quiet sm" data-exp-add="24">+2y</button></span>
     </label>
-    <label>${t("Stored in")}${customSelect({ name: "location", value: m.location, options: places().map(l => [l, l]) })}</label>
+    <label>${t("Stored in")}${customSelect({ name: "location", value: m.location, options: places().map(l => [l, placeLabel(l)]) })}</label>
     <label>${t("For")}<input name="forWhom" maxlength="30" value="${esc(m.forWhom)}"></label>
     <label class="full">${t("Opened on (optional, for drops / syrups / tubes)")}
       <span class="row"><input name="opened" type="date" max="${localToday()}" value="${esc(m.opened || "")}"><button type="button" class="btn quiet sm" data-open-today="1">${t("Today")}</button></span>
@@ -1179,6 +2197,30 @@ function showForm(id, prefillRef = "", prefillLoc = "") {
       const p = PRESETS.find(x => x.name.toLowerCase() === form.name.value.trim().toLowerCase());
       if (p) applyPreset(form, p, 0);
     });
+    const scanBtn = $("#scanBarcodeBtn", form);
+    const scanFileBtn = $("#scanFileBtn", form);
+    const barcodeFile = $("#barcodeFile", form);
+    const lookupBtn = $("#lookupBarcodeBtn", form);
+    if (scanBtn) scanBtn.onclick = () => (barcodeStream ? stopBarcodeScanner(form) : startBarcodeScanner(form, 0));
+    if (scanFileBtn && barcodeFile) scanFileBtn.onclick = () => barcodeFile.click();
+    if (barcodeFile) {
+      barcodeFile.addEventListener("change", async () => {
+        const bf = barcodeFile.files?.[0];
+        if (!bf) return;
+        const st = $("#barcodeStatus", form);
+        if (st) st.textContent = "Decoding barcode / QR from image...";
+        const raw = await detectBarcodeFromFile(bf);
+        barcodeFile.value = "";
+        if (raw) {
+          beep(760, 980, .08);
+          await applyBarcodeLookup(form, raw, 0);
+        } else if (st) {
+          st.textContent = "No barcode or QR code detected in that photo. Try a sharper, closer shot or type the digits.";
+        }
+      });
+    }
+    if (lookupBtn) lookupBtn.onclick = () => applyBarcodeLookup(form, form.barcode.value, 0);
+    form.barcode?.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); applyBarcodeLookup(form, form.barcode.value, 0); } });
   }
   const rmBtn = $("#rmPhotoBtn", form);
   if (rmBtn) rmBtn.onclick = () => { form.removePhoto.value = "1"; $("#scanPrev", form).style.display = "none"; rmBtn.remove(); };
@@ -1187,9 +2229,12 @@ function showForm(id, prefillRef = "", prefillLoc = "") {
     if (!f) return;
     form.removePhoto.value = "";
     try {
+      const fullDecode = detectBarcodeFromFile(f);
       const dataUrl = await shrink(f);
       const img = $("#scanPrev", form);
       img.src = dataUrl; img.style.display = "block";
+      const decoded = await fullDecode;
+      if (decoded && form.barcode) await applyBarcodeLookup(form, decoded, id || 0);
       await tryStripScan(img, form, id || 0);
     } catch (e) { /* ignore preview error */ }
   });
@@ -1205,6 +2250,338 @@ function applyPreset(form, p, editingId) {
   setField(form, "low", p.low);
   form.rx.checked = p.rx;
   checkDupWarning(p.ref, editingId);
+}
+
+let barcodeStream = null, barcodeRaf = 0, barcodeZxing = null;
+function stopBarcodeScanner(formEl) {
+  globalThis.cancelAnimationFrame?.(barcodeRaf); barcodeRaf = 0;
+  if (barcodeZxing) { try { barcodeZxing.reset(); } catch (e) {} barcodeZxing = null; }
+  if (barcodeStream) {
+    barcodeStream.getTracks().forEach(tr => tr.stop());
+    barcodeStream = null;
+  }
+  const root = formEl || dlg;
+  const wrap = $("#camWrap", root);
+  if (wrap) wrap.style.display = "none";
+  const btn = $("#scanBarcodeBtn", root);
+  if (btn) btn.textContent = t("Scan barcode");
+}
+
+function parseGs1Barcode(raw) {
+  const clean = String(raw || "").trim();
+  const norm = clean.replace(/[\x1d()]/g, "");
+  let gtin = clean.replace(/\D/g, "");
+  let expiry = "";
+  const gtinM = norm.match(/^01(\d{14})/);
+  if (gtinM) gtin = gtinM[1];
+  const tail = gtinM ? norm.slice(gtinM[0].length) : norm;
+  const expParen = clean.match(/\(17\)(\d{2})(0[1-9]|1[0-2])(\d{2})/);
+  const expTail = gtinM ? tail.match(/^17(\d{2})(0[1-9]|1[0-2])(\d{2})/) : null;
+  const expPlain = norm.match(/(?:^|\D)17(\d{2})(0[1-9]|1[0-2])(\d{2})/);
+  const em = expParen || expTail || expPlain;
+  if (em) expiry = `20${em[1]}-${em[2]}`;
+  const digits = gtin.length >= 14 && gtin.startsWith("0") ? gtin.slice(1) : gtin;
+  return { raw: clean, digits: digits || clean, gtin, expiry };
+}
+
+function mapFdaDosageForm(rawForm) {
+  const s = String(rawForm || "").toLowerCase();
+  if (/tablet/.test(s)) return ["Tablet", "tablets"];
+  if (/capsule/.test(s)) return ["Capsule", "capsules"];
+  if (/syrup|solution|suspension|liquid|elixir/.test(s)) return ["Syrup", "bottle"];
+  if (/drop|ophthalmic|otic/.test(s)) return ["Drops", "bottle"];
+  if (/ointment|cream|gel|lotion/.test(s)) return ["Ointment", "tube"];
+  if (/powder|granule|sachet/.test(s)) return ["Sachet", "sachets"];
+  return ["Other", "packs"];
+}
+
+function findLocalRef(text) {
+  const s = String(text || "").trim().toLowerCase();
+  if (!s) return "";
+  const brand = typeof resolveBrandEntry === "function" ? resolveBrandEntry(s) : null;
+  if (brand?.ref && Object.hasOwn(REFERENCES, brand.ref)) return brand.ref;
+  if (s.includes("acetaminophen") || s.includes("paracetamol")) return "paracetamol";
+  for (const [k, r] of Object.entries(REFERENCES)) {
+    if (s.includes(k) || s.includes(String(r.name || "").toLowerCase())) return k;
+  }
+  return "";
+}
+
+function parseQrTextPayload(raw) {
+  const clean = String(raw || "").trim();
+  if (!clean) return { expiry: "", hit: null };
+  // JSON QR payloads e.g. {"name":"Azithral 500","expiry":"2028-03"}
+  if (clean.startsWith("{") && clean.endsWith("}")) {
+    try {
+      const obj = JSON.parse(clean);
+      if (obj && typeof obj === "object" && obj.name) {
+        const refKey = findLocalRef(obj.salt || obj.ref || obj.name);
+        return {
+          expiry: /^\d{4}-(0[1-9]|1[0-2])$/.test(obj.expiry || "") ? obj.expiry : "",
+          hit: {
+            name: String(obj.name).slice(0, 60),
+            ref: refKey || "",
+            strength: String(obj.strength || ""),
+            form: obj.form || "Tablet",
+            qty: Number(obj.qty) || 10,
+            unit: obj.unit || "tablets",
+            low: Number(obj.low) || 4,
+            rx: !!obj.rx,
+            notes: obj.notes ? String(obj.notes) : ""
+          }
+        };
+      }
+    } catch (e) {}
+  }
+  const expText = clean.match(/\b(20\d{2})[-/](0[1-9]|1[0-2])\b/) || clean.match(/\b(0[1-9]|1[0-2])[-/](20\d{2})\b/);
+  const expiry = expText ? (expText[1].length === 4 ? `${expText[1]}-${expText[2]}` : `${expText[2]}-${expText[1]}`) : "";
+  if (!/[a-z]/i.test(clean)) return { expiry, hit: null };
+  const normalized = clean.replace(/^https?:\/\/[^/]+/i, " ").replace(/[-_/+?&=]+/g, " ");
+  const presetHit = PRESETS.find(p => normalized.toLowerCase().includes(p.name.toLowerCase()));
+  if (presetHit) return { expiry, hit: { ...presetHit } };
+  const brandPair = Object.entries(BRAND_SALTS).find(([k]) => new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(normalized));
+  const brandHit = brandPair ? { brand: toTitleCase(brandPair[0]), ...brandPair[1] } : (typeof resolveBrandEntry === "function" ? resolveBrandEntry(normalized) : null);
+  const strengthM = normalized.match(/\b(\d+(?:\.\d+)?\s?(?:mg|ml|mcg|g|%))\b/i);
+  if (brandHit) {
+    return {
+      expiry,
+      hit: {
+        name: brandHit.brand,
+        ref: brandHit.ref || findLocalRef(brandHit.salt),
+        strength: strengthM ? strengthM[1] : "",
+        form: "Tablet",
+        qty: 10,
+        unit: "tablets",
+        low: 4,
+        rx: false,
+        notes: `Salt: ${brandHit.label || toTitleCase(brandHit.salt)}`
+      }
+    };
+  }
+  const localRef = findLocalRef(normalized);
+  if (localRef) {
+    const r = REFERENCES[localRef];
+    return {
+      expiry,
+      hit: {
+        name: r.name.split(" (")[0],
+        ref: localRef,
+        strength: strengthM ? strengthM[1] : "",
+        form: "Tablet",
+        qty: 10,
+        unit: "tablets",
+        low: 4,
+        rx: false
+      }
+    };
+  }
+  return { expiry, hit: null };
+}
+
+async function lookupBarcode(rawCode) {
+  const parsed = parseGs1Barcode(rawCode);
+  const qr = parseQrTextPayload(rawCode);
+  const expiry = parsed.expiry || qr.expiry || "";
+  const keys = [...new Set([
+    parsed.raw,
+    parsed.digits,
+    parsed.gtin,
+    parsed.digits.replace(/^0+/, ""),
+    parsed.digits.length === 12 ? "0" + parsed.digits : ""
+  ].filter(Boolean))];
+  const savedMap = state?.barcodeMap || {};
+  for (const k of keys) {
+    if (savedMap[k]) return { source: "Household memory", ...parsed, expiry, hit: savedMap[k] };
+  }
+  const demoMap = typeof DEMO_BARCODES !== "undefined" ? DEMO_BARCODES : {};
+  for (const k of keys) {
+    if (demoMap[k]) return { source: "Pack database", ...parsed, expiry, hit: demoMap[k] };
+  }
+  if (qr.hit) {
+    return { source: "QR code data", ...parsed, expiry, hit: qr.hit };
+  }
+  const isNumericBarcode = /^01\d{14}/.test(parsed.raw.replace(/[\x1d()]/g, "")) || !/[a-z]/i.test(parsed.raw);
+  const upcDigits = isNumericBarcode ? parsed.digits.replace(/\D/g, "") : "";
+  if (upcDigits.length >= 8 && typeof fetch === "function") {
+    try {
+      const candidates = [upcDigits, upcDigits.slice(-12), upcDigits.length === 12 ? "0" + upcDigits : ""].filter(Boolean);
+      const q = candidates.map(c => `openfda.upc:"${c}"`).join("+OR+");
+      const res = await fetch(`https://api.fda.gov/drug/label.json?search=${encodeURIComponent(q)}&limit=1`);
+      if (res.ok) {
+        const json = await res.json();
+        const doc = json?.results?.[0];
+        if (doc) {
+          const brand = doc.openfda?.brand_name?.[0] || doc.openfda?.generic_name?.[0] || "";
+          const generic = doc.openfda?.generic_name?.[0] || doc.openfda?.substance_name?.[0] || "";
+          const refKey = findLocalRef(generic) || findLocalRef(brand);
+          const [form, unit] = mapFdaDosageForm(doc.openfda?.dosage_form?.[0]);
+          const rx = /PRESCRIPTION/i.test(doc.openfda?.product_type?.[0] || "");
+          return {
+            source: "OpenFDA",
+            ...parsed,
+            expiry,
+            hit: { name: toTitleCase(brand).slice(0, 60), ref: refKey || "", strength: "", form, qty: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 10, unit, low: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 4, rx, notes: generic && !refKey ? `Salt: ${toTitleCase(generic)}` : "" }
+          };
+        }
+      }
+    } catch (e) { /* offline or not indexed on OpenFDA */ }
+    for (const host of ["world.openproductsfacts.org", "world.openfoodfacts.org"]) {
+      try {
+        const res = await fetch(`https://${host}/api/v2/product/${encodeURIComponent(upcDigits)}.json`);
+        if (!res.ok) continue;
+        const json = await res.json();
+        const prod = json?.product;
+        const pName = (prod?.product_name || prod?.generic_name || "").trim();
+        if (json?.status === 1 && pName) {
+          const refKey = findLocalRef(pName) || findLocalRef(prod?.brands || "");
+          const [form, unit] = mapFdaDosageForm(`${pName} ${prod?.quantity || ""}`);
+          return {
+            source: host.includes("products") ? "OpenProductsFacts" : "OpenFoodFacts",
+            ...parsed,
+            expiry,
+            hit: {
+              name: pName.slice(0, 60),
+              ref: refKey || "",
+              strength: "",
+              form,
+              qty: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 10,
+              unit,
+              low: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 4,
+              rx: false,
+              notes: prod?.brands ? `Brand: ${prod.brands}` : ""
+            }
+          };
+        }
+      } catch (e) { /* continue to next live source */ }
+    }
+  }
+  return { source: "none", ...parsed, expiry, hit: null };
+}
+
+async function applyBarcodeLookup(form, rawCode, editingId) {
+  const clean = String(rawCode || "").trim();
+  const status = $("#barcodeStatus", form);
+  if (!clean) {
+    if (status) status.textContent = "Enter or scan a barcode number first.";
+    return null;
+  }
+  if (form.barcode) form.barcode.value = clean;
+  if (status) status.textContent = "Checking barcode...";
+  const res = await lookupBarcode(clean);
+  if (res.expiry && form.expiry && !form.expiry.value) form.expiry.value = res.expiry;
+  if (res.hit) {
+    applyPreset(form, res.hit, editingId);
+    if (res.hit.notes && form.notes && !form.notes.value.trim()) setField(form, "notes", res.hit.notes);
+    if (status) status.textContent = `Matched "${res.hit.name}" (${res.source})${res.expiry ? ` • Expiry ${res.expiry}` : ""}. Verify strength & expiry on the pack.`;
+  } else {
+    if (status) status.textContent = `Barcode ${res.digits} captured${res.expiry ? ` (Expiry ${res.expiry})` : ""} — not in local or OpenFDA/OpenProducts directories yet. Save once and this household will remember it next time.`;
+  }
+  return res;
+}
+
+async function detectBarcodeFromFile(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, fail) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = fail;
+      i.src = url;
+    });
+    return await detectBarcodeFromImage(img);
+  } catch (e) {
+    return "";
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function detectBarcodeFromImage(imgEl) {
+  if ("BarcodeDetector" in window) {
+    try {
+      const det = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code", "data_matrix"] });
+      const hits = await det.detect(imgEl);
+      if (hits?.[0]?.rawValue) return hits[0].rawValue;
+    } catch (e) {}
+  }
+  if (globalThis.ZXing?.BrowserMultiFormatReader) {
+    try {
+      const reader = new globalThis.ZXing.BrowserMultiFormatReader();
+      const res = await reader.decodeFromImageElement(imgEl);
+      if (res?.getText?.()) return res.getText();
+    } catch (e) {}
+  }
+  return "";
+}
+
+function startZxingStream(video, form, editingId) {
+  barcodeZxing = new globalThis.ZXing.BrowserMultiFormatReader();
+  barcodeZxing.decodeFromStream(barcodeStream, video, result => {
+    if (result?.getText?.() && barcodeStream) {
+      const val = result.getText();
+      beep(760, 980, .08);
+      stopBarcodeScanner(form);
+      applyBarcodeLookup(form, val, editingId);
+    }
+  });
+}
+
+async function startBarcodeScanner(form, editingId) {
+  const status = $("#barcodeStatus", form);
+  const wrap = $("#camWrap", form);
+  const video = $("#camVideo", form);
+  const btn = $("#scanBarcodeBtn", form);
+  if (!navigator.mediaDevices?.getUserMedia) {
+    if (status) status.textContent = "Live camera is unavailable here — click 'Scan image / QR' or enter the code manually.";
+    return;
+  }
+  try {
+    if (status) status.textContent = "Starting rear camera...";
+    barcodeStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+    video.srcObject = barcodeStream;
+    await video.play();
+    if (wrap) wrap.style.display = "block";
+    if (btn) btn.textContent = t("Stop camera");
+    if (status) status.textContent = "Hold any barcode or QR code inside the green frame.";
+    let canNative = false;
+    if ("BarcodeDetector" in window) {
+      try {
+        const fmts = await window.BarcodeDetector.getSupportedFormats?.();
+        canNative = !fmts || fmts.length > 0;
+      } catch (e) { canNative = false; }
+    }
+    if (canNative) {
+      const det = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code", "data_matrix"] });
+      let lastTick = 0;
+      const tick = async ts => {
+        if (!barcodeStream) return;
+        if (ts - lastTick > 150 && video.readyState >= 2) {
+          lastTick = ts;
+          try {
+            const hits = await det.detect(video);
+            if (hits?.[0]?.rawValue) {
+              beep(760, 980, .08);
+              stopBarcodeScanner(form);
+              await applyBarcodeLookup(form, hits[0].rawValue, editingId);
+              return;
+            }
+          } catch (e) {
+            if (globalThis.ZXing?.BrowserMultiFormatReader) return startZxingStream(video, form, editingId);
+          }
+        }
+        barcodeRaf = requestAnimationFrame(tick);
+      };
+      barcodeRaf = requestAnimationFrame(tick);
+    } else if (globalThis.ZXing?.BrowserMultiFormatReader) {
+      startZxingStream(video, form, editingId);
+    } else {
+      stopBarcodeScanner(form);
+      if (status) status.textContent = "Barcode decoder library could not load offline — enter the barcode digits or upload a photo.";
+    }
+  } catch (e) {
+    stopBarcodeScanner(form);
+    if (status) status.textContent = "Camera permission blocked or no camera found — enter the barcode number or upload a photo.";
+  }
 }
 
 async function tryStripScan(imgEl, form, editingId) {
@@ -1279,7 +2656,9 @@ function readAloud(id, btn) {
 }
 
 function readRef(refKey, btn) {
-  const rt = refText(REFERENCES[refKey]);
+  const entry = getInfoEntry(refKey);
+  if (!entry) return;
+  const rt = entry.isLive ? entry.ref : refText(entry.ref);
   if (!rt) return;
   const text = `${rt.name}. ${t("Uses")}. ${rt.uses}. ${t("Storage guide")}. ${rt.storageNote}. ${t("Warnings")}. ${rt.warnings.join(" ")}`;
   speakText(text, btn, t("Read aloud"));
@@ -1334,17 +2713,38 @@ function answerCard(kind) {
   }, 250);
 }
 
+function showEditShopModal(extraId) {
+  if (!canEdit()) return;
+  const x = (state.shopExtra || []).find(i => i.id === extraId);
+  if (!x) return;
+  openDialog(`<div class="row between" style="margin-bottom:.65rem">
+      <h2>${t("Edit item")}</h2>
+      <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
+    </div>
+    <form id="shopEditForm" class="form" data-extra-id="${x.id}">
+      <label class="full">${t("Name on the pack")}<input name="name" required maxlength="60" value="${esc(x.name)}"></label>
+      <label class="full">${t("Note (optional, e.g. 2 strips)")}<input name="note" maxlength="60" value="${esc(x.note || "")}"></label>
+      <label class="full check"><input name="rx" type="checkbox" ${x.rx ? "checked" : ""}>${t("Prescription")}</label>
+      <div class="row between full" style="margin-top:.5rem">
+        <button type="button" class="btn quiet" data-act="close">${t("Cancel")}</button>
+        <button class="btn">${t("Save")}</button>
+      </div>
+    </form>`);
+  $("input[name=name]", dlg)?.focus();
+}
+
 /* ---------- validation & sharing ---------- */
 function validateState(d) {
   return d && ["meds","members","locations","log"].every(k => Array.isArray(d[k])) && d.members.length && d.checks &&
+    (!d.shopExtra || Array.isArray(d.shopExtra)) && (!d.shopHide || Array.isArray(d.shopHide)) &&
     d.meds.every(m => Number.isInteger(m.id) && typeof m.name === "string" && typeof m.location === "string" && /^\d{4}-\d{2}$/.test(m.expiry) && Number.isFinite(m.qty) && m.qty >= 0 && Number.isFinite(m.low) && m.low >= 0 && (!m.opened || /^\d{4}-\d{2}-\d{2}$/.test(m.opened)) && (!m.photo || /^data:image\/jpeg;base64,[\w+/=]+$/.test(m.photo))) &&
     d.members.every(m => Number.isInteger(m.id) && typeof m.name === "string");
 }
 
 function buildShoppingText() {
   return "MediShelf " + t("Shopping list") + "\n" +
-    state.meds.filter(m => (isLow(m) || isExpired(m)) && !bought.has(m.id))
-      .map(m => `- ${m.name} ${m.strength}${m.rx ? ` (${t("Prescription")})` : ""}`).join("\n");
+    shoppingEntries().filter(x => !x.done)
+      .map(x => `- ${x.label}${x.rx ? ` (${t("Prescription")})` : ""}`).join("\n");
 }
 
 function encodeShare(obj) {
@@ -1396,6 +2796,7 @@ const actions = {
     state = loaded;
     place = 0; personFilter = "all"; run = null; bought.clear();
     swing = true;
+    if (!pendingShare) history.replaceState(null, "", "#home");
     render();
     toast("Signed in as Local Demo User");
     if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
@@ -1408,7 +2809,70 @@ const actions = {
       save(); render(); toast("Demo data reset");
     });
   },
+  async googleSignIn() {
+    if (!firebaseConfigured()) {
+      authErr = "Add your Firebase keys in firebase-config.js to enable Google OAuth & cloud sync.";
+      return dlg.open ? openDialog(authMarkup()) : render();
+    }
+    if (location?.protocol === "file:") {
+      authErr = "Google Sign-In needs http://localhost (e.g. VS Code Live Server or python -m http.server), not file://.";
+      return dlg.open ? openDialog(authMarkup()) : render();
+    }
+    try {
+      authErr = "";
+      const fb = await ensureFirebase();
+      const provider = new fb.GoogleAuthProvider();
+      provider.setCustomParameters?.({ prompt: "select_account" });
+      const cred = await fb.signInWithPopup(fb.auth, provider);
+      const u = cred.user;
+      const uName = (u.displayName || u.email?.split("@")[0] || "Member").slice(0, 36);
+      const userRef = fb.doc(fb.db, "users", u.uid);
+      const userSnap = await fb.getDoc(userRef);
+      let hhId, hhName, code, loaded;
+      if (userSnap.exists() && userSnap.data()?.hhId) {
+        hhId = userSnap.data().hhId;
+        const hhSnap = await fb.getDoc(fb.doc(fb.db, "households", hhId));
+        if (hhSnap.exists()) {
+          const hd = hhSnap.data();
+          hhName = hd.name || `${uName}'s Home`;
+          code = hd.code || generateFamilyCode();
+          loaded = normalizeState(hd.state) || emptyHousehold(uName);
+        }
+      }
+      if (!loaded) {
+        hhId = "hh_" + u.uid.slice(0, 12);
+        hhName = `${uName}'s Home`;
+        code = generateFamilyCode();
+        loaded = emptyHousehold(uName);
+        await fb.setDoc(fb.doc(fb.db, "households", hhId), { name: hhName, code, ownerUid: u.uid, state: loaded, updatedAt: Date.now(), updatedBy: uName });
+        await fb.setDoc(fb.doc(fb.db, "codes", code), { hhId, name: hhName });
+        await fb.setDoc(userRef, { hhId, name: uName, email: u.email || "", updatedAt: Date.now() }, { merge: true });
+      }
+      const sess = { type: "cloud", userId: u.uid, hhId, hhName, code, email: u.email || "", memberName: uName };
+      setSession(sess);
+      state = loaded;
+      try { localStorage.setItem(hhStorageKey(sess), JSON.stringify(state)); } catch (e) {}
+      if (dlg.open) dlg.close();
+      place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
+      subscribeCloudHousehold(hhId);
+      if (!pendingShare) history.replaceState(null, "", "#home");
+      render();
+      toast(`Signed in with Google (${uName})`);
+      if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
+    } catch (err) {
+      const c = err?.code || "";
+      authErr = c === "auth/popup-closed-by-user" ? "Google sign-in was cancelled."
+        : c === "auth/unauthorized-domain" ? `Add "${location.hostname}" under Firebase Auth -> Settings -> Authorized domains.`
+        : c === "auth/popup-blocked" ? "Allow popups for this site and try Continue with Google again."
+        : c === "permission-denied" ? "Firestore Rules blocked access — publish the Firestore Rules for users/households/codes in Firebase Console."
+        : (err?.message || "Google sign-in failed.");
+      return dlg.open ? openDialog(authMarkup()) : render();
+    }
+  },
   signOut() {
+    stopBarcodeScanner();
+    stopCloudSync();
+    if (fbCtx?.signOut && fbCtx?.auth) { try { fbCtx.signOut(fbCtx.auth); } catch (e) {} }
     window.speechSynthesis?.cancel(); speakingBtn = null;
     if (dlg.open) dlg.close();
     setSession(null);
@@ -1416,7 +2880,15 @@ const actions = {
     render();
   },
   add: () => canEdit() && showForm(),
-  addRef: (id, b) => canEdit() && showForm(null, b.dataset.ref),
+  addRef(id, b) {
+    if (!canEdit()) return;
+    const entry = getInfoEntry(b.dataset.ref);
+    if (entry?.isLive) {
+      const r = entry.ref;
+      return showForm(null, "", "", r.brandHint || r.generic || r.name, r.generic ? `Salt: ${r.generic}` : "");
+    }
+    showForm(null, b.dataset.ref);
+  },
   edit: id => showForm(id),
   close: () => dlg.close(),
   read: (id, b) => readAloud(id, b),
@@ -1435,7 +2907,7 @@ const actions = {
     const dryPlace = state.locations.find(l => placeKind(l) === "dry");
     if (dryPlace) move(id, dryPlace);
   },
-  dispose(id, b) { b.disabled = true; b.closest("li").classList.add("leaving"); setTimeout(() => dispose(id), 420); },
+  dispose(id, b) { b.disabled = true; b.closest("li,tr")?.classList.add("leaving"); setTimeout(() => dispose(id), 420); },
   confirmDispose(id) {
     const d = state.disposal.find(x => x.id === id);
     if (!d || !canEdit()) return;
@@ -1449,6 +2921,30 @@ const actions = {
   },
   copylist: () => copy(buildShoppingText(), "Shopping list copied"),
   copyCode: (id, b) => copy(b?.dataset.code || "", "Family code copied"),
+  async regenCode() {
+    if (!canEdit()) return;
+    if (session?.type === "cloud" && firebaseConfigured()) {
+      try {
+        const fb = await ensureFirebase();
+        const oldCode = session.code;
+        const nextCode = generateFamilyCode();
+        await fb.setDoc(fb.doc(fb.db, "codes", nextCode), { hhId: session.hhId, name: session.hhName || "Family Home" });
+        await fb.setDoc(fb.doc(fb.db, "households", session.hhId), { code: nextCode, updatedAt: Date.now(), updatedBy: me().name }, { merge: true });
+        if (oldCode && oldCode !== nextCode && fb.deleteDoc) { try { await fb.deleteDoc(fb.doc(fb.db, "codes", oldCode)); } catch (e) {} }
+        session.code = nextCode; setSession(session);
+        render();
+        return toast(`New family code: ${nextCode}`);
+      } catch (e) { return toast("Could not update cloud code."); }
+    }
+    if (session?.type !== "user") return;
+    const auth = readAuth();
+    const hh = auth.households[session.hhId];
+    if (!hh) return;
+    hh.code = generateFamilyCode(auth);
+    writeAuth(auth);
+    render();
+    toast(`New family code: ${hh.code}`);
+  },
   sharelist: () => shareText(buildShoppingText()),
   here: () => answerCard("here"), missing: () => answerCard("missing"), skip: () => answerCard("skip"),
   back() {
@@ -1525,7 +3021,26 @@ document.addEventListener("pointerdown", e => {
     card.onpointerup = card.onpointercancel = end;
   }
 });
+let activeMagnet = null;
 document.addEventListener("pointermove", e => {
+  const spot = e.target?.closest?.(".rb-spotlight");
+  if (spot) {
+    const r = spot.getBoundingClientRect();
+    spot.style.setProperty("--mx", `${e.clientX - r.left}px`);
+    spot.style.setProperty("--my", `${e.clientY - r.top}px`);
+  }
+  const mag = e.target?.closest?.(".rb-magnet");
+  if (activeMagnet && activeMagnet !== mag && globalThis.gsap) {
+    globalThis.gsap.to(activeMagnet, { x: 0, y: 0, duration: 0.35, ease: "elastic.out(1, 0.5)" });
+    activeMagnet = null;
+  }
+  if (mag && globalThis.gsap && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+    activeMagnet = mag;
+    const r = mag.getBoundingClientRect();
+    const dx = ((e.clientX - r.left) / r.width - 0.5) * 8;
+    const dy = ((e.clientY - r.top) / r.height - 0.5) * 6;
+    globalThis.gsap.to(mag, { x: dx, y: dy, duration: 0.2, ease: "power2.out" });
+  }
   if (!drag) return;
   drag.x = e.clientX; drag.y = e.clientY;
   if (drag.on) return moveGhost(e.clientX, e.clientY);
@@ -1543,22 +3058,48 @@ document.addEventListener("keydown", e => {
   }
 });
 
+function closeAllDropdowns() {
+  $$(".lang-pop,.ms-dd-pop").forEach(p => { p.hidden = true; p.style.maxHeight = ""; });
+  $$("[data-lang-toggle],[data-dd-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
+  $$(".ms-dd.is-open").forEach(el => el.classList.remove("is-open", "flip-up"));
+  $$(".dd-elevate").forEach(el => el.classList.remove("dd-elevate"));
+}
+
 /* ---------- events ---------- */
 document.addEventListener("click", e => {
   const b = e.target.closest("button");
-  if (!e.target.closest(".lang-dd,.ms-dd")) {
-    $$(".lang-pop,.ms-dd-pop").forEach(p => p.hidden = true);
-    $$("[data-lang-toggle],[data-dd-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
-  }
+  if (!e.target.closest(".lang-dd,.ms-dd")) closeAllDropdowns();
   if (!b || ignoreClick) return;
   const d = b.dataset;
   if ("langToggle" in d || "ddToggle" in d) {
     const dd = b.closest(".lang-dd,.ms-dd"), pop = $(".lang-pop,.ms-dd-pop", dd);
     const open = pop.hidden;
-    $$(".lang-pop,.ms-dd-pop").forEach(p => p.hidden = true);
-    $$("[data-lang-toggle],[data-dd-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
+    closeAllDropdowns();
     pop.hidden = !open;
     b.setAttribute("aria-expanded", String(open));
+    if (open && dd.classList.contains("ms-dd")) {
+      dd.classList.add("is-open");
+      dd.closest(".setting-row")?.classList.add("dd-elevate");
+      dd.closest(".place-setting-row")?.classList.add("dd-elevate");
+      dd.closest("li")?.classList.add("dd-elevate");
+      dd.closest(".panel")?.classList.add("dd-elevate");
+      const btnRect = b.getBoundingClientRect?.();
+      const popRect = pop.getBoundingClientRect?.();
+      const sheet = !dd.closest("#addPlaceModal") ? dd.closest(".sheet") : null;
+      const sheetRect = sheet?.getBoundingClientRect?.();
+      const minTop = sheetRect ? Math.max(sheetRect.top + 8, 8) : 8;
+      const maxBot = sheetRect ? Math.min(sheetRect.bottom - 8, (globalThis.innerHeight || 900) - 8) : (globalThis.innerHeight || 900) - 8;
+      if (btnRect && popRect) {
+        const spaceBelow = maxBot - btnRect.bottom - 8;
+        const spaceAbove = btnRect.top - minTop - 8;
+        if (popRect.height > spaceBelow && spaceAbove > spaceBelow) {
+          dd.classList.add("flip-up");
+          pop.style.maxHeight = `${Math.max(115, Math.min(240, spaceAbove))}px`;
+        } else {
+          pop.style.maxHeight = `${Math.max(115, Math.min(240, spaceBelow))}px`;
+        }
+      }
+    }
     return;
   }
   if (d.setLang) {
@@ -1581,8 +3122,7 @@ document.addEventListener("click", e => {
   if ("ddVal" in d) {
     const dd = b.closest(".ms-dd");
     const pop = $(".ms-dd-pop", dd), btn = $(".ms-dd-btn", dd);
-    pop.hidden = true;
-    btn.setAttribute("aria-expanded", "false");
+    closeAllDropdowns();
     btn.textContent = b.textContent;
     $$(".ms-dd-pop button", dd).forEach(opt => opt.setAttribute("aria-current", opt === b ? "true" : "false"));
     const hid = $("input[type=hidden]", dd);
@@ -1590,8 +3130,13 @@ document.addEventListener("click", e => {
       hid.value = d.ddVal;
       hid.dispatchEvent(new Event("change", { bubbles: true }));
     }
-    if (d.landRoomSelect) {
-      landCat = d.ddVal;
+    if (d.personSelect && session && state) {
+      personFilter = d.ddVal;
+      if (personFilter !== "all" && place !== "all") {
+        const all = places(), here = state.meds.some(m => m.location === all[place] && matches(m)), hit = state.meds.find(matches);
+        swing = !here && !!hit;
+        if (swing) place = all.indexOf(hit.location);
+      } else swing = false;
       render();
       return;
     }
@@ -1607,18 +3152,43 @@ document.addEventListener("click", e => {
   if (b.id === "easy") { easy = easy === "on" ? "off" : "on"; pref("easy", easy); return render(); }
   if (b.id === "sound") { sound = sound === "on" ? "off" : "on"; pref("sound", sound); beep(660); return render(); }
   if (d.size) { size = d.size; pref("size", size); return render(); }
+  if (d.warnDays) { warnDays = +d.warnDays; pref("warnDays", String(warnDays)); return render(); }
+  if (d.toggleRole && session && state && canEdit()) {
+    const m = state.members.find(x => x.id === +d.toggleRole);
+    const editCnt = state.members.filter(x => x.role === "edit").length;
+    if (m && (m.role === "view" || editCnt > 1)) {
+      m.role = m.role === "edit" ? "view" : "edit";
+      logIt(`changed ${m.name} role to ${m.role}`);
+      save(); render();
+    }
+    return;
+  }
+  if (d.delMember && session && state && canEdit() && state.members.length > 1) {
+    const m = state.members.find(x => x.id === +d.delMember);
+    if (!m) return;
+    const remainingEditors = state.members.filter(x => x.id !== m.id && x.role === "edit");
+    if (!remainingEditors.length) return toast("Keep at least one member who can update.");
+    state.members = state.members.filter(x => x.id !== m.id);
+    if (state.me === m.id) state.me = state.members[0].id;
+    logIt(`removed ${m.name}`);
+    save(); render(); toast(`Removed ${m.name}`);
+    return;
+  }
   if (d.act === "openAuth") return actions.openAuth(0, b);
   if (d.act === "close" && (!session || !state)) return dlg.close();
   if (d.act === "signInDemo") return actions.signInDemo();
-  if (d.landCat) {
-    landCat = d.landCat;
+  if (d.act === "googleSignIn") return actions.googleSignIn();
+  if (b.id === "iqSearchBtn" && session && state) { clearTimeout(iqTimer); return searchLiveInfo(true); }
+  if (d.landStory) {
+    const dir = +d.landStory;
+    landStoryIdx = (landStoryIdx + dir + landStories.length) % landStories.length;
     render();
-    $("#sample-packs")?.scrollIntoView?.({ behavior: "smooth" });
+    const sc = $("#storyCard");
+    if (sc && globalThis.gsap && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      globalThis.gsap.fromTo(sc, { opacity: 0.4, x: dir * 24 }, { opacity: 1, x: 0, duration: 0.3, ease: "power2.out", clearProps: "transform" });
+    }
     return;
   }
-  if (d.landInspect) return showLandInspect(+d.landInspect);
-  if (d.landStory) { landStoryIdx = (landStoryIdx + +d.landStory + landStories.length) % landStories.length; return render(); }
-  if (d.landPop) { const item = landItems.find(x => x.id === +d.landPop); if (item && item.qty > 0) { item.qty--; beep(900, 180); } return render(); }
   if (!session || !state) return;
   if (d.quickAdd && canEdit()) {
     const p = PRESETS.find(x => x.name === d.quickAdd);
@@ -1629,14 +3199,73 @@ document.addEventListener("click", e => {
     commit(`added ${p.name}`, () => state.meds.push({ id: Date.now(), name: p.name, ref: p.ref, strength: p.strength, form: p.form, qty: p.qty, unit: p.unit, low: p.low, expiry: exp, opened: "", location: loc, rx: p.rx, forWhom: "Everyone", notes: "", photo: "" }), `${p.name} added`);
     return;
   }
-  if (d.infoRef) {
-    infoSel = d.infoRef;
-    const grid = $("#infoGrid");
-    if (grid) grid.innerHTML = views.infoCards();
+  if (d.infoInhome) {
+    infoInHomeOnly = !infoInHomeOnly;
+    return render();
+  }
+  if (d.infoQuick !== undefined) {
+    infoInHomeOnly = false;
+    infoQuery = d.infoQuick;
+    liveInfoResults = []; liveInfoErr = ""; liveInfoQueryDone = "";
+    render();
     return;
   }
+  if (d.infoRef) {
+    infoSel = d.infoRef;
+    refreshInfoGrid(true);
+    return;
+  }
+  if (d.shopToggle && canEdit()) {
+    const m = byId(+d.shopToggle);
+    if (!m) return;
+    if (inShoppingList(m)) {
+      if ((state.shopExtra || []).some(x => x.medId === m.id)) {
+        state.shopExtra = state.shopExtra.filter(x => x.medId !== m.id);
+      } else {
+        state.shopHide = [...new Set([...(state.shopHide || []), m.id])];
+      }
+      save(); render(); toast(t("Removed from shopping list"));
+    } else {
+      spawnClickSpark(e.clientX, e.clientY);
+      if ((state.shopHide || []).includes(m.id) && (isLow(m) || isExpired(m))) {
+        state.shopHide = state.shopHide.filter(id => id !== m.id);
+      } else {
+        state.shopExtra.unshift({ id: Date.now(), medId: m.id, name: `${m.name}${m.strength ? ` ${m.strength}` : ""}`, note: `${m.qty} ${unitLabel(m.unit)}`, rx: !!m.rx, done: false });
+      }
+      beep(620, 860, .07); save(); render(); toast(t("Added to shopping list"));
+    }
+    return;
+  }
+  if (d.shopEdit && canEdit()) return showEditShopModal(+d.shopEdit);
+  if (d.shopRmAuto && canEdit()) {
+    const medId = +d.shopRmAuto;
+    const m = byId(medId);
+    commit(`removed ${m?.name || "item"} from shopping list`, () => {
+      state.shopHide = [...new Set([...(state.shopHide || []), medId])];
+    }, t("Removed from shopping list"));
+    return;
+  }
+  if (d.shopRmExtra && canEdit()) {
+    const extraId = +d.shopRmExtra;
+    const x = (state.shopExtra || []).find(i => i.id === extraId);
+    commit(`removed ${x?.name || "item"} from shopping list`, () => {
+      state.shopExtra = state.shopExtra.filter(i => i.id !== extraId);
+    }, t("Removed from shopping list"));
+    return;
+  }
+  if (d.homeAttn) { place = "attn"; history.replaceState(null, "", "#cabinet"); return render(); }
+  if (d.homePlace !== undefined) { place = +d.homePlace; history.replaceState(null, "", "#cabinet"); return render(); }
+  if (d.quickUse) { spawnClickSpark(e.clientX, e.clientY); beep(900, 180); return takeOne(+d.quickUse, undefined, false); }
+  if (d.cabView) { const prevC = cabView; cabView = d.cabView; render(); return triggerStageMotion(cabView === "list" && prevC === "cards" ? 1 : -1); }
   if (d.open) { beep(600, 760, .06); return showMed(+d.open); }
-  if (d.place) { place = d.place === "all" ? "all" : +d.place; swing = true; beep(180, 320, .2); return render(); }
+  if (d.place) {
+    const order = [...places().map((_, i) => String(i)), "all", "attn"];
+    const prevIdx = order.indexOf(String(place));
+    place = (d.place === "all" || d.place === "attn") ? d.place : +d.place;
+    const nextIdx = order.indexOf(String(place));
+    swing = true; beep(180, 320, .2); render();
+    return triggerStageMotion(prevIdx !== -1 && nextIdx !== -1 && nextIdx < prevIdx ? -1 : 1);
+  }
   if (d.person !== undefined) {
     personFilter = d.person;
     if (personFilter !== "all" && place !== "all") {
@@ -1663,7 +3292,7 @@ document.addEventListener("click", e => {
     if (form) form.opened.value = localToday();
     return;
   }
-  if (d.pop) { b.classList.add("popping"); b.disabled = true; beep(900, 180); const id = openId; return void setTimeout(() => takeOne(id, +d.pop), 230); }
+  if (d.pop) { spawnClickSpark(e.clientX, e.clientY); b.classList.add("popping"); b.disabled = true; beep(900, 180); const id = openId; return void setTimeout(() => takeOne(id, +d.pop), 230); }
   if (d.move) { const id = openId; move(id, places()[+d.move]); return showMed(id); }
   if (d.step) { run.count = Math.max(0, run.count + +d.step); $("#count").value = run.count; return beep(500 + 100 * +d.step, 500, .05); }
   if (d.member) { state.me = +d.member; save(); return render(); }
@@ -1671,18 +3300,21 @@ document.addEventListener("click", e => {
   if (d.act) actions[d.act](+d.id, b);
 });
 document.addEventListener("input", e => {
-  if (e.target.id === "lq") {
-    landQuery = e.target.value;
-    const grid = $("#landGrid");
-    if (grid) grid.innerHTML = renderLandCards();
-    return;
-  }
   if (!session || !state) return;
   if (e.target.id === "q") { query = e.target.value; searchChanged(); }
   if (e.target.id === "iq") {
     infoQuery = e.target.value;
-    const grid = $("#infoGrid");
-    if (grid) grid.innerHTML = views.infoCards();
+    infoInHomeOnly = false;
+    refreshInfoGrid(false);
+    clearTimeout(iqTimer);
+    if (infoQuery.trim().length >= 3) iqTimer = setTimeout(() => searchLiveInfo(false), 480);
+  }
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target?.id === "iq" && session && state) {
+    e.preventDefault();
+    clearTimeout(iqTimer);
+    searchLiveInfo(true);
   }
 });
 document.addEventListener("change", e => {
@@ -1695,6 +3327,10 @@ document.addEventListener("change", e => {
     save(); render();
   }
   if (e.target.dataset.buy) { const id = +e.target.dataset.buy; e.target.checked ? bought.add(id) : bought.delete(id); e.target.closest("li").classList.toggle("done", e.target.checked); if (e.target.checked) beep(700, 1000); }
+  if (e.target.dataset.buyExtra) {
+    const x = (state.shopExtra || []).find(i => i.id === +e.target.dataset.buyExtra);
+    if (x) { x.done = e.target.checked; e.target.closest("li").classList.toggle("done", x.done); save(); if (x.done) beep(700, 1000); }
+  }
 });
 document.addEventListener("submit", async e => {
   e.preventDefault();
@@ -1704,10 +3340,35 @@ document.addEventListener("submit", async e => {
     const memberName = (d.get("memberName") || "").trim();
     const auth = readAuth();
     const entry = Object.entries(auth.households).find(([, h]) => h.code === code);
-    if (!entry) { authErr = "Family code not found on this browser."; return render(); }
-    const [hhId, hh] = entry;
-    const sess = { type: "user", userId: "code_" + hhId, hhId };
-    const loaded = loadHousehold(sess);
+    let sess, hh, loaded;
+    if (entry) {
+      const [hhId, foundHh] = entry;
+      hh = foundHh;
+      sess = { type: "user", userId: "code_" + hhId, hhId };
+      loaded = loadHousehold(sess);
+    } else if (code === DEMO_CODE) {
+      hh = { name: "Demo Home", code: DEMO_CODE };
+      sess = { type: "demo" };
+      loaded = loadHousehold(sess);
+    } else if (firebaseConfigured()) {
+      try {
+        const cloudJoin = await joinCloudByCode(code, memberName);
+        if (cloudJoin) {
+          hh = { name: cloudJoin.hhName, code: cloudJoin.code };
+          sess = { type: "cloud", userId: cloudJoin.uid, hhId: cloudJoin.hhId, hhName: cloudJoin.hhName, code: cloudJoin.code, memberName };
+          loaded = cloudJoin.state;
+        }
+      } catch (err) {
+        authErr = "Could not verify cloud code. Check Firebase rules or sign in with Google first.";
+        return render();
+      }
+    }
+    if (!sess) {
+      authErr = firebaseConfigured()
+        ? "Family code not found. Check the 6-character code or try AZSH57."
+        : "Family code not found on this browser. Try demo code AZSH57.";
+      return render();
+    }
     if (!loaded) { authErr = "Household data could not be loaded."; return render(); }
     if (memberName) {
       const existing = loaded.members.find(m => m.name.toLowerCase() === memberName.toLowerCase());
@@ -1723,7 +3384,9 @@ document.addEventListener("submit", async e => {
     setSession(sess);
     state = loaded;
     save();
+    if (sess.type === "cloud") subscribeCloudHousehold(sess.hhId);
     place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
+    if (!pendingShare) history.replaceState(null, "", "#home");
     render();
     toast(`Signed in to ${hh.name}`);
     if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
@@ -1746,6 +3409,7 @@ document.addEventListener("submit", async e => {
     setSession(sess);
     state = loaded;
     place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
+    if (!pendingShare) history.replaceState(null, "", "#home");
     render();
     toast(`Welcome back, ${user.name}`);
     if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
@@ -1774,7 +3438,7 @@ document.addEventListener("submit", async e => {
       }
     } else {
       hhId = "hh_" + Date.now();
-      const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+      const code = generateFamilyCode(auth);
       auth.households[hhId] = { name: hhName, code };
       hhState = emptyHousehold(fullName);
     }
@@ -1789,12 +3453,37 @@ document.addEventListener("submit", async e => {
     authErr = "";
     if (dlg.open) dlg.close();
     place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
+    if (!pendingShare) history.replaceState(null, "", "#home");
     render();
     toast(`Account created for ${fullName}`);
     if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
     return;
   }
   if (!session || !state || !canEdit()) return;
+  if (f.dataset.shopAddForm) {
+    const name = (d.get("name") || "").trim();
+    if (!name) return;
+    state.shopExtra.unshift({ id: Date.now(), medId: 0, name, note: "", rx: false, done: false });
+    logIt(`added ${name} to shopping list`);
+    beep(620, 860, .07); save(); render(); toast(t("Added to shopping list"));
+    return;
+  }
+  if (f.id === "shopEditForm") {
+    const extraId = +f.dataset.extraId;
+    const x = (state.shopExtra || []).find(i => i.id === extraId);
+    const name = (d.get("name") || "").trim();
+    if (!x || !name) return;
+    x.name = name;
+    x.note = (d.get("note") || "").trim();
+    x.rx = d.has("rx");
+    dlg.close(); save(); render(); toast(t("Saved"));
+    return;
+  }
+  if (f.id === "careContactForm") {
+    state.careContact = { doctor: (d.get("doctor") || "").trim(), phone: (d.get("phone") || "").trim() };
+    save(); render(); toast(t("Saved"));
+    return;
+  }
   if (f.id === "addMember") { const name = d.get("name").trim(); if (!name) return; state.members.push({ id: Date.now(), name, role: d.get("role") }); logIt(`added ${name}`); }
   if (f.id === "addPlace" || f.id === "addPlaceModal") {
     const p = d.get("place").trim();
@@ -1817,13 +3506,25 @@ document.addEventListener("submit", async e => {
       rx: d.has("rx"),
       qty: Math.max(0, parseInt(d.get("qty"), 10) || 0),
       low: Math.max(0, parseInt(d.get("low"), 10) || 0),
-      opened: (d.get("opened") || "").trim()
+      opened: (d.get("opened") || "").trim(),
+      barcode: (d.get("barcode") || "").trim()
     };
     ["name","ref","strength","form","unit","expiry","location","forWhom","notes"].forEach(k => med[k] = d.get(k).trim());
+    if (med.barcode) {
+      state.barcodeMap = state.barcodeMap || {};
+      const parsedBc = parseGs1Barcode(med.barcode);
+      const entry = { name: med.name, ref: med.ref, strength: med.strength, form: med.form, qty: med.qty || 10, unit: med.unit, low: med.low, rx: med.rx };
+      state.barcodeMap[med.barcode] = entry;
+      if (parsedBc.digits) state.barcodeMap[parsedBc.digits] = entry;
+    }
     if (!state.locations.includes(med.location)) state.locations.push(med.location);
     if (old) {
       if (med.qty > old.qty || med.form !== old.form) { delete old.pack; delete old.holes; }
-      if (med.qty > old.qty || med.expiry !== old.expiry) bought.delete(id);
+      if (med.qty > old.qty || med.expiry !== old.expiry) {
+        bought.delete(id);
+        state.shopHide = (state.shopHide || []).filter(h => h !== id);
+        state.shopExtra = (state.shopExtra || []).filter(x => x.medId !== id);
+      }
       Object.assign(old, med);
     } else state.meds.push(med);
     logIt(`${old ? "updated" : "added"} ${med.name}`);
