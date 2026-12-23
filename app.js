@@ -160,11 +160,28 @@ function setSession(sess) {
 }
 
 /* ---------- Firebase Google OAuth + Real-Time Firestore Sync ---------- */
-let fbCtx = null, cloudUnsub = null, cloudPushTimer = null, syncingFromCloud = false;
+let fbCtx = null, cloudUnsub = null, cloudPushTimer = null, syncingFromCloud = false, pendingCloudPush = false;
+let cloudStatus = "idle", cloudErrMsg = "", lastCloudSyncAt = 0;
 const firebaseConfigured = () => !!String(globalThis.MEDISHELF_FIREBASE?.apiKey || "").trim();
+const syncSignature = s => s ? JSON.stringify({
+  locations: s.locations || [],
+  placeKinds: s.placeKinds || {},
+  members: s.members || [],
+  meds: s.meds || [],
+  disposal: s.disposal || [],
+  shopExtra: s.shopExtra || [],
+  shopHide: s.shopHide || [],
+  checks: s.checks || {},
+  log: s.log || [],
+  barcodeMap: s.barcodeMap || {},
+  careContact: s.careContact || {}
+}) : "";
 
 async function ensureFirebase() {
-  if (fbCtx) return fbCtx;
+  if (fbCtx) {
+    await fbCtx.auth?.authStateReady?.();
+    return fbCtx;
+  }
   if (!firebaseConfigured()) return null;
   const base = "https://www.gstatic.com/firebasejs/13.5.1";
   const [appMod, authMod, dbMod] = await Promise.all([
@@ -175,13 +192,56 @@ async function ensureFirebase() {
   const app = appMod.getApps?.().length ? appMod.getApp() : appMod.initializeApp(globalThis.MEDISHELF_FIREBASE);
   const auth = authMod.getAuth(app);
   const db = dbMod.getFirestore(app);
+  await auth.authStateReady?.();
   fbCtx = { ...authMod, ...dbMod, app, auth, db };
   return fbCtx;
 }
 
 function stopCloudSync() {
   clearTimeout(cloudPushTimer); cloudPushTimer = null;
+  pendingCloudPush = false; cloudStatus = "idle"; cloudErrMsg = "";
   if (cloudUnsub) { try { cloudUnsub(); } catch (e) {} cloudUnsub = null; }
+}
+
+async function flushCloudPush(showToast = false) {
+  clearTimeout(cloudPushTimer); cloudPushTimer = null;
+  if (syncingFromCloud || session?.type !== "cloud" || !state || !firebaseConfigured()) return false;
+  cloudStatus = "syncing";
+  try {
+    const fb = await ensureFirebase();
+    if (!fb || session?.type !== "cloud" || !state) return false;
+    if (!fb.auth.currentUser) {
+      cloudStatus = "error";
+      cloudErrMsg = "Session expired — sign in again to sync.";
+      if (showToast) toast(cloudErrMsg);
+      if (current() === "settings") render();
+      return false;
+    }
+    const payload = {
+      name: session.hhName || "Family Home",
+      code: session.code || "",
+      ownerUid: session.ownerUid || fb.auth.currentUser.uid,
+      state,
+      updatedAt: Date.now(),
+      updatedBy: me().name
+    };
+    await fb.setDoc(fb.doc(fb.db, "households", session.hhId), payload);
+    pendingCloudPush = false;
+    cloudStatus = "synced";
+    cloudErrMsg = "";
+    lastCloudSyncAt = payload.updatedAt;
+    if (showToast) toast("Synced with cloud");
+    if (current() === "settings") render();
+    return true;
+  } catch (err) {
+    cloudStatus = "error";
+    cloudErrMsg = err?.code === "permission-denied"
+      ? "Firestore Rules blocked write — check rules in Firebase Console."
+      : (err?.message || "Sync failed — saved locally.");
+    if (showToast) toast(cloudErrMsg);
+    if (current() === "settings") render();
+    return false;
+  }
 }
 
 async function subscribeCloudHousehold(hhId) {
@@ -189,10 +249,18 @@ async function subscribeCloudHousehold(hhId) {
   try {
     const fb = await ensureFirebase();
     if (!fb) return;
-    stopCloudSync();
+    if (cloudUnsub) { try { cloudUnsub(); } catch (e) {} cloudUnsub = null; }
+    if (!fb.auth.currentUser && session?.uidFallbackAnon && fb.signInAnonymously) {
+      try { await fb.signInAnonymously(fb.auth); } catch (e) {}
+    }
+    if (pendingCloudPush) await flushCloudPush(false);
     cloudUnsub = fb.onSnapshot(fb.doc(fb.db, "households", hhId), snap => {
       if (!snap.exists() || !session || session.hhId !== hhId) return;
       const d = snap.data();
+      cloudStatus = "synced";
+      cloudErrMsg = "";
+      lastCloudSyncAt = d.updatedAt || Date.now();
+      if (pendingCloudPush) return;
       const incoming = normalizeState(d?.state);
       if (!incoming) return;
       if (d.code && session.code !== d.code) { session.code = d.code; setSession(session); }
@@ -200,43 +268,50 @@ async function subscribeCloudHousehold(hhId) {
       const myName = state ? me()?.name : session.memberName;
       const matched = myName ? incoming.members.find(m => m.name.toLowerCase() === myName.toLowerCase()) : null;
       if (matched) incoming.me = matched.id;
-      const prevStr = state ? JSON.stringify(state.meds) + JSON.stringify(state.shopExtra) + JSON.stringify(state.locations) : "";
-      const nextStr = JSON.stringify(incoming.meds) + JSON.stringify(incoming.shopExtra) + JSON.stringify(incoming.locations);
-      if (prevStr === nextStr && state) return;
+      const prevSig = state ? syncSignature(state) : "";
+      const nextSig = syncSignature(incoming);
+      if (prevSig === nextSig && state) return;
       syncingFromCloud = true;
       state = incoming;
       try { localStorage.setItem(hhStorageKey(), JSON.stringify(state)); } catch (e) {}
       syncingFromCloud = false;
       render();
-      if (prevStr && d.updatedBy && d.updatedBy !== me().name) toast(`${d.updatedBy} synced an update`);
+      if (prevSig && d.updatedBy && d.updatedBy !== me().name) toast(`${d.updatedBy} synced an update`);
+    }, err => {
+      cloudStatus = "error";
+      cloudErrMsg = err?.code === "permission-denied"
+        ? "Firestore Rules blocked read — publish rules for households/users/codes."
+        : (err?.message || "Real-time sync disconnected.");
+      if (current() === "settings") render();
     });
-  } catch (e) { /* keep local cache if offline */ }
+  } catch (e) {
+    cloudStatus = "error";
+    cloudErrMsg = e?.message || "Could not connect cloud sync.";
+  }
 }
 
 function scheduleCloudPush() {
   if (syncingFromCloud || session?.type !== "cloud" || !state || !firebaseConfigured()) return;
+  pendingCloudPush = true;
+  cloudStatus = "syncing";
   clearTimeout(cloudPushTimer);
-  cloudPushTimer = setTimeout(async () => {
-    try {
-      const fb = await ensureFirebase();
-      if (!fb || session?.type !== "cloud" || !state) return;
-      await fb.setDoc(fb.doc(fb.db, "households", session.hhId), {
-        name: session.hhName || "Family Home",
-        code: session.code || "",
-        state,
-        updatedAt: Date.now(),
-        updatedBy: me().name
-      }, { merge: true });
-    } catch (e) { /* offline: stays cached in localStorage */ }
-  }, 220);
+  cloudPushTimer = setTimeout(() => flushCloudPush(false), 120);
 }
 
-async function joinCloudByCode(rawCode, memberName) {
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && pendingCloudPush) flushCloudPush(false); });
+}
+if (typeof window !== "undefined") {
+  window.addEventListener?.("pagehide", () => { if (pendingCloudPush) flushCloudPush(false); });
+}
+
+async function joinCloudByCode(rawCode, memberName, authedUid = "") {
   const code = String(rawCode || "").trim().toUpperCase();
   const fb = await ensureFirebase();
   if (!fb) return null;
+  let anon = false;
   if (!fb.auth.currentUser && fb.signInAnonymously) {
-    try { await fb.signInAnonymously(fb.auth); } catch (e) {}
+    try { await fb.signInAnonymously(fb.auth); anon = true; } catch (e) {}
   }
   const codeSnap = await fb.getDoc(fb.doc(fb.db, "codes", code));
   if (!codeSnap.exists()) return null;
@@ -253,9 +328,20 @@ async function joinCloudByCode(rawCode, memberName) {
       loaded.members.push({ id: nextId, name: memberName, role: "edit" });
       loaded.me = nextId;
     }
-    await fb.setDoc(fb.doc(fb.db, "households", hhId), { state: loaded, updatedAt: Date.now(), updatedBy: memberName }, { merge: true });
+    await fb.setDoc(fb.doc(fb.db, "households", hhId), {
+      name: hhData.name || name || "Family Home",
+      code: hhData.code || code,
+      ownerUid: hhData.ownerUid || fb.auth.currentUser?.uid || "",
+      state: loaded,
+      updatedAt: Date.now(),
+      updatedBy: memberName
+    });
   }
-  return { hhId, hhName: hhData.name || name || "Family Home", code: hhData.code || code, state: loaded, uid: fb.auth.currentUser?.uid || ("code_" + hhId) };
+  const uid = authedUid || fb.auth.currentUser?.uid || ("code_" + hhId);
+  if (authedUid || (fb.auth.currentUser && !fb.auth.currentUser.isAnonymous)) {
+    await fb.setDoc(fb.doc(fb.db, "users", uid), { hhId, name: memberName || "Member", email: fb.auth.currentUser?.email || "", updatedAt: Date.now() }, { merge: true });
+  }
+  return { hhId, hhName: hhData.name || name || "Family Home", code: hhData.code || code, ownerUid: hhData.ownerUid || "", state: loaded, uid, uidFallbackAnon: anon };
 }
 
 try {
@@ -394,7 +480,10 @@ const HI = {
   "Emergency & doctor contact":"फैमिली डॉक्टर और मदद नंबर", "Doctor or clinic name":"डॉक्टर या क्लिनिक का नाम",
   "Phone / helpline":"फ़ोन / हेल्पलाइन नंबर", "Save contact":"संपर्क सेव करें",
   "Make view only":"सिर्फ देखने का अधिकार दें", "Allow updates":"बदलाव का अधिकार दें", "Remove member":"हटाएँ", "On":"चालू", "Off":"बंद", "New code":"नया कोड",
-  "Continue with Google":"Google से साइन इन करें", "Cloud sync":"क्लाउड सिंक"
+  "Continue with Google":"Google से साइन इन करें", "Cloud sync":"क्लाउड सिंक",
+  "Delete account":"अकाउंट हटाएँ", "Account deleted":"अकाउंट हटा दिया गया", "Delete permanently":"हमेशा के लिए हटाएँ",
+  "I understand this action cannot be undone.":"मैं समझता/समझती हूँ कि यह वापस नहीं हो सकता।",
+  "This permanently removes your MediShelf account and sign-in data.":"इससे आपका MediShelf अकाउंट और लॉगिन डेटा हमेशा के लिए हट जाएगा।"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -1097,10 +1186,9 @@ const views = {
         </div>
       </div>
       <p class="answer" id="answer" role="status">${answer()}</p>
-      ${emptyStarter}
       <div class="room-tabs" id="places">${placeRow()}</div>
       <div class="cab-layout">
-        <div class="cab-main">${dupHtml}<div id="stage">${stage()}</div></div>
+        <div class="cab-main">${emptyStarter}${dupHtml}<div id="stage">${stage()}</div></div>
         <div class="cab-shop-col" ${ac({ trigger: "mount", distance: 30, duration: 0.58, delay: 0.08 })}><div id="cabShop">${renderShoppingPanel(true)}</div>${disposalHtml}</div>
       </div>`;
   },
@@ -1253,7 +1341,7 @@ const views = {
           <h2>${t("Household")} &amp; ${t("Storage places")}</h2>
           ${session?.type === "demo"
             ? `<div class="code-line"><span>${t("Signed in as")} <strong>${t("Local Demo User")}</strong> &bull; ${t("Family code")}: <strong>${DEMO_CODE}</strong></span><span class="row" style="gap:.4rem"><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${DEMO_CODE}">${t("Copy code")}</button><button type="button" class="quiet-link-btn" data-act="resetDemo">${t("Reset demo data")}</button></span></div>`
-            : hh?.code ? `<div class="code-line"><span>${esc(hh.name)} &bull; ${t("Family code")}: <strong>${esc(hh.code)}</strong> ${hh.cloud ? `<span class="cloud-pill"><i class="cloud-dot"></i>${t("Cloud sync")}</span>` : ""}</span><span class="row" style="gap:.4rem"><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button>${canEdit() ? `<button type="button" class="quiet-link-btn" data-act="regenCode">${t("New code")}</button>` : ""}</span></div>` : ""}
+            : hh?.code ? `<div class="code-line"><span>${esc(hh.name)} &bull; ${t("Family code")}: <strong>${esc(hh.code)}</strong> ${hh.cloud ? `<span class="cloud-pill" style="${cloudStatus === "error" ? "background:var(--red-soft);color:var(--red)" : ""}"><i class="cloud-dot" style="${cloudStatus === "error" ? "background:var(--red)" : ""}"></i>${cloudStatus === "syncing" ? "Syncing..." : cloudStatus === "error" ? "Sync issue" : t("Cloud sync")}</span>` : ""}</span><span class="row" style="gap:.4rem">${hh.cloud ? `<button type="button" class="quiet-link-btn" data-act="syncNow">Sync now</button>` : ""}<button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button>${canEdit() ? `<button type="button" class="quiet-link-btn" data-act="regenCode">${t("New code")}</button>` : ""}</span></div>${hh.cloud && cloudErrMsg ? `<p class="auth-err" style="margin:.25rem 0 0;font-size:.82rem">${esc(cloudErrMsg)}</p>` : ""}` : ""}
           <div class="setting-row">
             <div style="width:100%">
               <strong>${t("Who is using MediShelf?")}</strong>
@@ -1328,6 +1416,7 @@ const views = {
                 <button type="button" class="btn quiet sm" data-act="backup">${t("Copy backup")}</button>
                 <button type="button" class="btn quiet sm" data-act="restore" ${lock()}>${t("Restore backup")}</button>
                 <button type="button" class="btn danger sm" data-act="clear" ${lock()}>${t("Remove all medicines")}</button>
+                ${session?.type !== "demo" ? `<button type="button" class="btn danger sm" data-act="deleteAccount">${t("Delete account")}</button>` : ""}
               </div>
             </div>
           </div>
@@ -1842,6 +1931,7 @@ function syncPillContainer(container, activeSel, cacheKey, animate = true) {
 }
 function syncAllPillGliders(animate = true) {
   syncPillContainer($("#tabs"), '[aria-current="page"]', "main-tabs", animate);
+  syncPillContainer($(".land-links"), ".pill-active", "land-nav", animate);
   syncPillContainer($(".room-tabs"), '[aria-pressed="true"]', "room-tabs", animate);
   $$(".seg", document).forEach((seg, idx) => {
     const k = seg.getAttribute("aria-label") || seg.className || `seg-${idx}`;
@@ -1951,6 +2041,7 @@ function render() {
     $("#view").innerHTML = landingView();
     if (lastRoute !== "landing") { lastRoute = "landing"; if ((globalThis.scrollY || 0) > 80) window.scrollTo?.(0, 0); }
     initReactBits($("#view"));
+    syncAllPillGliders(true);
     if ($("#loginForm", dlg) || $("#codeLoginForm", dlg) || $("#signupForm", dlg)) {
       if (dlg.open) openDialog(authMarkup());
     }
@@ -2682,6 +2773,102 @@ function confirmBox(title, text, yes, onYes) {
   $("#yes").onclick = () => { dlg.close(); onYes(); };
 }
 
+function showDeleteAccountModal() {
+  openId = null;
+  const hh = currentHousehold();
+  const isCloud = session?.type === "cloud";
+  const singleMember = (state?.members?.length || 1) <= 1;
+  const isOwner = !isCloud || !session?.ownerUid || session.ownerUid === session.userId;
+  const deletesHousehold = isOwner || singleMember;
+  const detail = deletesHousehold
+    ? (lang === "hi"
+      ? `आपका खाता और पूरा "${esc(hh?.name || "Household")}" कैबिनेट (${state?.meds?.length || 0} दवाएँ व कोड ${esc(hh?.code || "")}) हमेशा के लिए हट जाएगा।`
+      : `Your account and the "${esc(hh?.name || "Household")}" cabinet (${state?.meds?.length || 0} medicines${hh?.code ? `, code ${esc(hh.code)}` : ""}) will be permanently deleted.`)
+    : (lang === "hi"
+      ? `आपका खाता हट जाएगा और आपको "${esc(hh?.name || "Household")}" से अलग कर दिया जाएगा। परिवार के अन्य सदस्यों के लिए कैबिनेट बना रहेगा।`
+      : `Your sign-in account will be deleted and removed from "${esc(hh?.name || "Household")}". Other family members will keep the shared cabinet.`);
+  openDialog(`<div class="row between" style="margin-bottom:.75rem">
+      <span class="row" style="gap:.6rem"><span class="danger-dlg-ico" aria-hidden="true">!</span><h2 style="margin:0">${t("Delete account")}?</h2></span>
+      <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
+    </div>
+    <div class="banner bad" style="margin-top:0"><strong>${t("This permanently removes your MediShelf account and sign-in data.")}</strong><p style="margin:.35rem 0 0">${detail}</p></div>
+    <label class="check" style="margin:.85rem 0 1.1rem;cursor:pointer"><input type="checkbox" id="confirmDelAcc"><span>${t("I understand this action cannot be undone.")}</span></label>
+    <p class="auth-err" id="delAccErr" role="alert" style="margin:0 0 .65rem"></p>
+    <div class="row between">
+      <button type="button" class="btn quiet" data-act="close">${t("Cancel")}</button>
+      <button type="button" class="btn danger-solid" id="confirmDelAccBtn" disabled>${t("Delete permanently")}</button>
+    </div>`);
+  const chk = $("#confirmDelAcc", dlg), btn = $("#confirmDelAccBtn", dlg);
+  if (chk && btn) chk.onchange = () => { btn.disabled = !chk.checked; };
+  if (btn) btn.onclick = () => performDeleteAccount(deletesHousehold);
+}
+
+async function performDeleteAccount(deletesHousehold) {
+  const errEl = $("#delAccErr", dlg);
+  const btn = $("#confirmDelAccBtn", dlg);
+  if (btn) btn.disabled = true;
+  if (errEl) errEl.textContent = "";
+  const curSess = session;
+  if (!curSess || curSess.type === "demo") return dlg.close();
+  const hhKey = hhStorageKey(curSess);
+  try {
+    stopBarcodeScanner();
+    stopCloudSync();
+    if (curSess.type === "cloud" && firebaseConfigured()) {
+      const fb = await ensureFirebase();
+      if (fb) {
+        const curUser = fb.auth?.currentUser;
+        if (curUser) {
+          if (fb.deleteUser) {
+            try { await fb.deleteUser(curUser); }
+            catch (e) {
+              if (e?.code === "auth/requires-recent-login") {
+                if (errEl) errEl.textContent = "For security, please sign out, sign back in once, and delete again.";
+                if (btn) btn.disabled = false;
+                return;
+              }
+            }
+          }
+          if (fb.deleteDoc) {
+            try { await fb.deleteDoc(fb.doc(fb.db, "users", curUser.uid)); } catch (e) {}
+            if (deletesHousehold) {
+              if (curSess.code) { try { await fb.deleteDoc(fb.doc(fb.db, "codes", curSess.code)); } catch (e) {} }
+              try { await fb.deleteDoc(fb.doc(fb.db, "households", curSess.hhId)); } catch (e) {}
+            } else if (state) {
+              const myName = me()?.name;
+              const nextMembers = state.members.filter(m => m.name.toLowerCase() !== (myName || "").toLowerCase());
+              if (nextMembers.length) {
+                state.members = nextMembers;
+                state.me = nextMembers[0].id;
+                try { await fb.setDoc(fb.doc(fb.db, "households", curSess.hhId), { name: curSess.hhName || "Family Home", code: curSess.code || "", ownerUid: curSess.ownerUid || "", state, updatedAt: Date.now(), updatedBy: myName || "Member" }); } catch (e) {}
+              }
+            }
+          }
+        }
+      }
+    } else if (curSess.type === "user") {
+      const auth = readAuth();
+      auth.users = auth.users.filter(u => u.id !== curSess.userId);
+      const stillUsed = auth.users.some(u => u.hhId === curSess.hhId);
+      if (!stillUsed || deletesHousehold) {
+        delete auth.households[curSess.hhId];
+        if (hhKey) { try { localStorage.removeItem(hhKey); } catch (e) {} }
+      }
+      writeAuth(auth);
+    }
+    if (hhKey && deletesHousehold) { try { localStorage.removeItem(hhKey); } catch (e) {} }
+    window.speechSynthesis?.cancel(); speakingBtn = null;
+    setSession(null);
+    state = null; run = null; query = ""; infoQuery = ""; personFilter = "all"; place = 0; bought.clear(); authErr = "";
+    if (dlg.open) dlg.close();
+    render();
+    toast(t("Account deleted"));
+  } catch (err) {
+    if (errEl) errEl.textContent = err?.message || "Could not delete account.";
+    if (btn) btn.disabled = false;
+  }
+}
+
 /* ---------- shelf check ---------- */
 function startCheck(loc) {
   const ids = state.meds.filter(m => m.location === loc).map(m => m.id);
@@ -2809,6 +2996,7 @@ const actions = {
       save(); render(); toast("Demo data reset");
     });
   },
+  syncNow: () => flushCloudPush(true),
   async googleSignIn() {
     if (!firebaseConfigured()) {
       authErr = "Add your Firebase keys in firebase-config.js to enable Google OAuth & cloud sync.";
@@ -2828,7 +3016,7 @@ const actions = {
       const uName = (u.displayName || u.email?.split("@")[0] || "Member").slice(0, 36);
       const userRef = fb.doc(fb.db, "users", u.uid);
       const userSnap = await fb.getDoc(userRef);
-      let hhId, hhName, code, loaded;
+      let hhId, hhName, code, ownerUid = u.uid, loaded;
       if (userSnap.exists() && userSnap.data()?.hhId) {
         hhId = userSnap.data().hhId;
         const hhSnap = await fb.getDoc(fb.doc(fb.db, "households", hhId));
@@ -2836,6 +3024,7 @@ const actions = {
           const hd = hhSnap.data();
           hhName = hd.name || `${uName}'s Home`;
           code = hd.code || generateFamilyCode();
+          ownerUid = hd.ownerUid || u.uid;
           loaded = normalizeState(hd.state) || emptyHousehold(uName);
         }
       }
@@ -2843,12 +3032,13 @@ const actions = {
         hhId = "hh_" + u.uid.slice(0, 12);
         hhName = `${uName}'s Home`;
         code = generateFamilyCode();
+        ownerUid = u.uid;
         loaded = emptyHousehold(uName);
-        await fb.setDoc(fb.doc(fb.db, "households", hhId), { name: hhName, code, ownerUid: u.uid, state: loaded, updatedAt: Date.now(), updatedBy: uName });
+        await fb.setDoc(fb.doc(fb.db, "households", hhId), { name: hhName, code, ownerUid, state: loaded, updatedAt: Date.now(), updatedBy: uName });
         await fb.setDoc(fb.doc(fb.db, "codes", code), { hhId, name: hhName });
         await fb.setDoc(userRef, { hhId, name: uName, email: u.email || "", updatedAt: Date.now() }, { merge: true });
       }
-      const sess = { type: "cloud", userId: u.uid, hhId, hhName, code, email: u.email || "", memberName: uName };
+      const sess = { type: "cloud", userId: u.uid, hhId, hhName, code, ownerUid, email: u.email || "", memberName: uName };
       setSession(sess);
       state = loaded;
       try { localStorage.setItem(hhStorageKey(sess), JSON.stringify(state)); } catch (e) {}
@@ -2913,6 +3103,7 @@ const actions = {
     if (!d || !canEdit()) return;
     commit(`confirmed disposal of ${d.name}`, () => state.disposal = state.disposal.filter(x => x.id !== id), `${d.name} removed from disposal bag`);
   },
+  deleteAccount: () => session && session.type !== "demo" && showDeleteAccountModal(),
   del(id) { const m = byId(id); confirmBox(`Delete ${esc(m.name)}?`, "It will be removed from the shared cabinet.", t("Delete"), () => commit(`deleted ${m.name}`, () => state.meds = state.meds.filter(x => x.id !== id), `${m.name} deleted`)); },
   delPlace(id, b) {
     const loc = b.dataset.placeName;
@@ -3065,8 +3256,34 @@ function closeAllDropdowns() {
   $$(".dd-elevate").forEach(el => el.classList.remove("dd-elevate"));
 }
 
+let landScrollLock = 0;
+function setActiveLandLink(href) {
+  const nav = $(".land-links");
+  if (!nav) return;
+  const links = $$("a", nav);
+  if (!links.length) return;
+  links.forEach(a => a.classList.toggle("pill-active", a.getAttribute("href") === href));
+  syncPillContainer(nav, ".pill-active", "land-nav", true);
+}
+if (typeof window !== "undefined") {
+  window.addEventListener?.("scroll", () => {
+    if (session && state) return;
+    if (Date.now() < landScrollLock) return;
+    const feats = $("#features"), about = $("#about");
+    const y = (globalThis.scrollY || 0) + 140;
+    const target = about && y >= about.offsetTop ? "#about" : feats && y >= feats.offsetTop ? "#features" : "#top";
+    const cur = $(".land-links a.pill-active")?.getAttribute("href");
+    if (cur && cur !== target) setActiveLandLink(target);
+  }, { passive: true });
+}
+
 /* ---------- events ---------- */
 document.addEventListener("click", e => {
+  const landA = e.target.closest?.(".land-links a");
+  if (landA) {
+    landScrollLock = Date.now() + 700;
+    setActiveLandLink(landA.getAttribute("href") || "#top");
+  }
   const b = e.target.closest("button");
   if (!e.target.closest(".lang-dd,.ms-dd")) closeAllDropdowns();
   if (!b || ignoreClick) return;
@@ -3355,11 +3572,13 @@ document.addEventListener("submit", async e => {
         const cloudJoin = await joinCloudByCode(code, memberName);
         if (cloudJoin) {
           hh = { name: cloudJoin.hhName, code: cloudJoin.code };
-          sess = { type: "cloud", userId: cloudJoin.uid, hhId: cloudJoin.hhId, hhName: cloudJoin.hhName, code: cloudJoin.code, memberName };
+          sess = { type: "cloud", userId: cloudJoin.uid, hhId: cloudJoin.hhId, hhName: cloudJoin.hhName, code: cloudJoin.code, ownerUid: cloudJoin.ownerUid, uidFallbackAnon: cloudJoin.uidFallbackAnon, memberName };
           loaded = cloudJoin.state;
         }
       } catch (err) {
-        authErr = "Could not verify cloud code. Check Firebase rules or sign in with Google first.";
+        authErr = err?.code === "permission-denied"
+          ? "Firestore Rules blocked code lookup. Enable Anonymous Auth or publish Firestore Rules."
+          : "Could not verify cloud code. Check Firebase setup or try AZSH57.";
         return render();
       }
     }
@@ -3395,6 +3614,56 @@ document.addEventListener("submit", async e => {
   if (f.id === "loginForm") {
     const username = (d.get("username") || "").trim().toLowerCase();
     const password = String(d.get("password") || "");
+    if (firebaseConfigured() && username.includes("@")) {
+      try {
+        const fb = await ensureFirebase();
+        if (fb?.signInWithEmailAndPassword) {
+          const cred = await fb.signInWithEmailAndPassword(fb.auth, username, password);
+          const u = cred.user;
+          const uName = (u.displayName || username.split("@")[0] || "Member").slice(0, 36);
+          const userSnap = await fb.getDoc(fb.doc(fb.db, "users", u.uid));
+          let hhId, hhName, code, ownerUid = u.uid, loaded;
+          if (userSnap.exists() && userSnap.data()?.hhId) {
+            hhId = userSnap.data().hhId;
+            const hhSnap = await fb.getDoc(fb.doc(fb.db, "households", hhId));
+            if (hhSnap.exists()) {
+              const hd = hhSnap.data();
+              hhName = hd.name || `${uName}'s Home`;
+              code = hd.code || generateFamilyCode();
+              ownerUid = hd.ownerUid || u.uid;
+              loaded = normalizeState(hd.state) || emptyHousehold(uName);
+            }
+          }
+          if (!loaded) {
+            hhId = "hh_" + u.uid.slice(0, 12);
+            hhName = `${uName}'s Home`;
+            code = generateFamilyCode();
+            loaded = emptyHousehold(uName);
+            await fb.setDoc(fb.doc(fb.db, "households", hhId), { name: hhName, code, ownerUid, state: loaded, updatedAt: Date.now(), updatedBy: uName });
+            await fb.setDoc(fb.doc(fb.db, "codes", code), { hhId, name: hhName });
+            await fb.setDoc(fb.doc(fb.db, "users", u.uid), { hhId, name: uName, email: username, updatedAt: Date.now() }, { merge: true });
+          }
+          const sess = { type: "cloud", userId: u.uid, hhId, hhName, code, ownerUid, email: username, memberName: uName };
+          authErr = "";
+          if (dlg.open) dlg.close();
+          setSession(sess);
+          state = loaded;
+          try { localStorage.setItem(hhStorageKey(sess), JSON.stringify(state)); } catch (e) {}
+          subscribeCloudHousehold(hhId);
+          place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
+          if (!pendingShare) history.replaceState(null, "", "#home");
+          render();
+          toast(`Welcome back, ${uName}`);
+          if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
+          return;
+        }
+      } catch (err) {
+        if (err?.code === "auth/wrong-password" || err?.code === "auth/invalid-credential") {
+          authErr = "Invalid email or password.";
+          return render();
+        }
+      }
+    }
     const auth = readAuth();
     const passHash = await hashSecret(password);
     const user = auth.users.find(u => u.username === username && u.passHash === passHash);
@@ -3422,6 +3691,50 @@ document.addEventListener("submit", async e => {
     const hhName = (d.get("householdName") || "").trim() || `${fullName}'s Home`;
     const joinCode = (d.get("joinCode") || "").trim().toUpperCase();
     if (!fullName || !username || password.length < 4) { authErr = "Enter name, username, and a 4+ character password."; return render(); }
+    if (firebaseConfigured() && username.includes("@")) {
+      try {
+        const fb = await ensureFirebase();
+        if (fb?.createUserWithEmailAndPassword) {
+          const cred = await fb.createUserWithEmailAndPassword(fb.auth, username, password);
+          const u = cred.user;
+          let hhId, finalHhName = hhName, code, ownerUid = u.uid, loaded;
+          if (joinCode) {
+            const joined = await joinCloudByCode(joinCode, fullName, u.uid);
+            if (!joined) { authErr = "Cloud household code not found."; return render(); }
+            hhId = joined.hhId; finalHhName = joined.hhName; code = joined.code; ownerUid = joined.ownerUid || u.uid; loaded = joined.state;
+          } else {
+            hhId = "hh_" + u.uid.slice(0, 12);
+            code = generateFamilyCode();
+            loaded = emptyHousehold(fullName);
+            await fb.setDoc(fb.doc(fb.db, "households", hhId), { name: finalHhName, code, ownerUid, state: loaded, updatedAt: Date.now(), updatedBy: fullName });
+            await fb.setDoc(fb.doc(fb.db, "codes", code), { hhId, name: finalHhName });
+            await fb.setDoc(fb.doc(fb.db, "users", u.uid), { hhId, name: fullName, email: username, updatedAt: Date.now() }, { merge: true });
+          }
+          const sess = { type: "cloud", userId: u.uid, hhId, hhName: finalHhName, code, ownerUid, email: username, memberName: fullName };
+          authErr = "";
+          if (dlg.open) dlg.close();
+          setSession(sess);
+          state = loaded;
+          try { localStorage.setItem(hhStorageKey(sess), JSON.stringify(state)); } catch (e) {}
+          subscribeCloudHousehold(hhId);
+          place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
+          if (!pendingShare) history.replaceState(null, "", "#home");
+          render();
+          toast(`Account created for ${fullName}`);
+          if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
+          return;
+        }
+      } catch (err) {
+        if (err?.code === "auth/email-already-in-use") {
+          authErr = "An account with this email already exists in Firebase. Sign in instead.";
+          return render();
+        }
+        if (err?.code && err.code !== "auth/operation-not-allowed") {
+          authErr = err.message || "Could not create cloud account.";
+          return render();
+        }
+      }
+    }
     const auth = readAuth();
     if (auth.users.some(u => u.username === username)) { authErr = "An account with that email or username already exists."; return render(); }
     let hhId = "";
