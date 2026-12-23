@@ -473,7 +473,7 @@ const HI = {
   "or":"या", "Already have a family code?":"क्या आपके पास पहले से फैमिली कोड है?",
   "e.g. Dadaji or Meera":"जैसे: दादाजी या मीरा", "e.g. Sharma Home":"जैसे: शर्मा परिवार", "6-char code":"6-अक्षर का कोड",
   "Search online":"ऑनलाइन खोजें", "Total packs":"कुल दवाएँ", "Storage places":"रखने की जगहें",
-  "Welcome back.":"वापस स्वागत है।", "Review":"देखें", "packs OK":"दवाएँ ठीक", "flagged":"पर ध्यान दें",
+  "Welcome back.":"वापस स्वागत है।", "Review":"देखें", "View":"देखें", "packs OK":"दवाएँ ठीक", "flagged":"पर ध्यान दें",
   "Opened bottle clocks":"खुलने के बाद की समय-सीमा", "Household safety snapshot":"घर की सुरक्षा झलक",
   "Everyday OTC":"सामान्य दवाएँ", "Emergency (India): 112":"इमरजेंसी (भारत): 112",
   "No duplicate salts across rooms.":"एक ही साल्ट की दो दवाएँ नहीं मिलीं।",
@@ -511,26 +511,29 @@ const openedNote = op => lang === "hi" ? `${op.daysAgo} दिन पहले �
 const openedAgoNote = op => lang === "hi" ? `${op.daysAgo} दिन पहले खोली गई` : `Opened ${op.daysAgo}d ago`;
 const openedRatioNote = op => lang === "hi" ? `खुली हुई: ${op.daysAgo}/${op.limit} दिन` : `${op.daysAgo}d/${op.limit}d`;
 
-function formatLogEntry(e) {
-  const who = esc(e.who);
+function formatLogEntry(e, hideSelf = false) {
   const txt = String(e.text || "");
-  if (lang !== "hi") return `<strong>${who}</strong> ${esc(txt)}`;
+  const isSelf = hideSelf && me()?.name && String(e.who || "").toLowerCase() === me().name.toLowerCase();
+  const who = esc(e.who);
+  const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+  if (lang !== "hi") return isSelf ? esc(cap(txt)) : `<strong>${who}</strong> ${esc(txt)}`;
+  const prefix = isSelf ? "" : `<strong>${who}</strong> `;
   let m;
-  if ((m = txt.match(/^used 1 of (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} में से 1 इस्तेमाल की`;
-  if ((m = txt.match(/^moved (.+?) to (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} को ${esc(placeLabel(m[2]))} में रखा`;
-  if ((m = txt.match(/^added the storage place (.+)$/))) return `<strong>${who}</strong> ने नई जगह "${esc(placeLabel(m[1]))}" जोड़ी`;
-  if ((m = txt.match(/^removed empty place (.+)$/))) return `<strong>${who}</strong> ने खाली जगह "${esc(placeLabel(m[1]))}" हटाई`;
-  if ((m = txt.match(/^updated storage condition for (.+)$/))) return `<strong>${who}</strong> ने "${esc(placeLabel(m[1]))}" की स्थिति बदली`;
-  if ((m = txt.match(/^marked (.+?) opened on (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} खोलने की तारीख (${esc(m[2])}) दर्ज की`;
-  if ((m = txt.match(/^set aside expired (.+?) for disposal$/))) return `<strong>${who}</strong> ने एक्सपायर ${esc(m[1])} को फेंकने के लिए अलग रखा`;
-  if ((m = txt.match(/^confirmed disposal of (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} को फेंकने की पुष्टि की`;
-  if ((m = txt.match(/^deleted (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} हटा दी`;
-  if ((m = txt.match(/^updated (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} की जानकारी बदली`;
-  if ((m = txt.match(/^added (.+)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} जोड़ी`;
-  if (txt === "removed all medicines") return `<strong>${who}</strong> ने सभी दवाएँ हटा दीं`;
-  if ((m = txt.match(/^counted (.+?): (\d+) (\S+) \(was (\d+)\)$/))) return `<strong>${who}</strong> ने ${esc(m[1])} की गिनती की: ${m[2]} ${esc(unitLabel(m[3]))} (पहले ${m[4]})`;
-  if ((m = txt.match(/^could not find (.+?) in (.+)$/))) return `<strong>${who}</strong> को ${esc(placeLabel(m[2]))} में ${esc(m[1])} नहीं मिली`;
-  return `<strong>${who}</strong> ${esc(txt)}`;
+  if ((m = txt.match(/^used 1 of (.+)$/))) return `${prefix}${isSelf ? "" : "ने "}${esc(m[1])} में से 1 इस्तेमाल की`;
+  if ((m = txt.match(/^moved (.+?) to (.+)$/))) return `${prefix}${isSelf ? "" : "ने "}${esc(m[1])} को ${esc(placeLabel(m[2]))} में रखा`;
+  if ((m = txt.match(/^added the storage place (.+)$/))) return `${prefix}${isSelf ? "" : "ने "}नई जगह "${esc(placeLabel(m[1]))}" जोड़ी`;
+  if ((m = txt.match(/^removed empty place (.+)$/))) return `${prefix}${isSelf ? "" : "ने "}खाली जगह "${esc(placeLabel(m[1]))}" हटाई`;
+  if ((m = txt.match(/^updated storage condition for (.+)$/))) return `${prefix}${isSelf ? "" : "ने "}"${esc(placeLabel(m[1]))}" की स्थिति बदली`;
+  if ((m = txt.match(/^marked (.+?) opened on (.+)$/))) return `${prefix}${isSelf ? "" : "ने "}${esc(m[1])} खोलने की तारीख (${esc(m[2])}) दर्ज की`;
+  if ((m = txt.match(/^set aside expired (.+?) for disposal$/))) return `${prefix}${isSelf ? "" : "ने "}एक्सपायर ${esc(m[1])} को फेंकने के लिए अलग रखा`;
+  if ((m = txt.match(/^confirmed disposal of (.+)$/))) return `${prefix}${isSelf ? "" : "ने "}${esc(m[1])} को फेंकने की पुष्टि की`;
+  if ((m = txt.match(/^deleted (.+)$/))) return `${prefix}${isSelf ? "" : "ने "}${esc(m[1])} हटा दी`;
+  if ((m = txt.match(/^updated (.+)$/))) return `${prefix}${isSelf ? "" : "ने "}${esc(m[1])} की जानकारी बदली`;
+  if ((m = txt.match(/^added (.+)$/))) return `${prefix}${isSelf ? "" : "ने "}${esc(m[1])} जोड़ी`;
+  if (txt === "removed all medicines") return `${prefix}${isSelf ? "" : "ने "}सभी दवाएँ हटा दीं`;
+  if ((m = txt.match(/^counted (.+?): (\d+) (\S+) \(was (\d+)\)$/))) return `${prefix}${isSelf ? "" : "ने "}${esc(m[1])} की गिनती की: ${m[2]} ${esc(unitLabel(m[3]))} (पहले ${m[4]})`;
+  if ((m = txt.match(/^could not find (.+?) in (.+)$/))) return `${prefix}${isSelf ? "" : "को "}${esc(placeLabel(m[2]))} में ${esc(m[1])} नहीं मिली`;
+  return `${prefix}${esc(txt)}`;
 }
 function refText(r) {
   if (!r) return null;
@@ -1073,6 +1076,8 @@ const views = {
     const dupList = duplicates();
     const rxCount = state.meds.filter(m => m.rx).length;
     const otcCount = Math.max(0, total - rxCount);
+    const memberStripHtml = `<div class="member-pill-strip">${state.members.map(m => `<span class="member-chip" data-me="${m.id === me().id ? 1 : 0}"><b>${esc(m.name[0]?.toUpperCase())}</b>${esc(m.name)}</span>`).join("")}</div>`;
+
     const safetyHtml = `
       ${dupList.length
         ? `<div class="banner warn" style="margin:.65rem 0 0"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. ${t("Taking both together can mean a double dose.")}</div>`
@@ -1081,9 +1086,9 @@ const views = {
         <div class="safety-stat"><strong>${rxCount}</strong><small>${t("Prescription")}</small></div>
         <div class="safety-stat"><strong>${otcCount}</strong><small>${t("Everyday OTC")}</small></div>
       </div>
-      <p class="muted" style="margin:.65rem 0 0;font-size:.84rem">${t("Emergency (India): 112")}</p>`;
-
-    const memberStripHtml = `<div class="member-pill-strip">${state.members.map(m => `<span class="member-chip" data-me="${m.id === me().id ? 1 : 0}"><b>${esc(m.name[0]?.toUpperCase())}</b>${esc(m.name)}</span>`).join("")}</div>`;
+      ${memberStripHtml}
+      ${(state.careContact?.doctor || state.careContact?.phone) ? `<div class="code-line" style="margin-top:.65rem"><span><strong>${esc(state.careContact.doctor || t("Emergency & doctor contact"))}</strong></span>${state.careContact.phone ? `<a class="btn quiet sm" href="tel:${esc(state.careContact.phone)}">${esc(state.careContact.phone)}</a>` : ""}</div>` : ""}
+      <p class="muted" style="margin:.65rem 0 0;font-size:var(--fs-sm)">${t("Emergency (India): 112")}</p>`;
 
     const emptyStarter = !total && canEdit() ? `<div class="empty-start" style="margin-bottom:1.25rem">
       <div><strong>${t("Start your household cabinet in 30 seconds")}</strong><p class="muted" style="margin:.2rem 0 0">${t("Add a common pack in one tap, or use + Add medicine above.")}</p></div>
@@ -1095,7 +1100,7 @@ const views = {
     </div>` : "";
 
     const logHtml = state.log.length
-      ? `<ul class="lines rb-anim-list">${state.log.slice(0, 6).map(e => `<li class="rb-anim-item"><span>${formatLogEntry(e)}</span><span class="muted" style="font-size:.82rem">${fmtDay(e.at)}</span></li>`).join("")}</ul>`
+      ? `<ul class="lines compact-log rb-anim-list">${state.log.slice(0, 5).map(e => `<li class="rb-anim-item"><span>${formatLogEntry(e, true)}</span><span class="log-date">${fmtDay(e.at)}</span></li>`).join("")}</ul>`
       : `<p class="muted" style="margin-top:.5rem">${t("Changes made by anyone in the household appear here.")}</p>`;
 
     const todayStr = new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" });
@@ -1128,7 +1133,7 @@ const views = {
         <div class="pulse-col rb-spotlight">
           <div class="pulse-head">
             <span class="pulse-kicker info"><i class="pulse-dot"></i>${t("Shelf check")}</span>
-            <a href="#check" class="btn quiet sm">${t("Check")} &#8599;</a>
+            <a href="#check" class="btn quiet sm">${t("Check")} &rarr;</a>
           </div>
           <div>
             <strong class="pulse-title">${latestCheck ? esc(placeLabel(latestCheck[0])) : esc(placeLabel(allPlaces[0] || "Cabinet"))}</strong>
@@ -1138,10 +1143,10 @@ const views = {
         <div class="pulse-col rb-spotlight">
           <div class="pulse-head">
             <span class="pulse-kicker"><i class="pulse-dot"></i>${t("Cabinet readiness")}</span>
-            <span class="pulse-pct"><span data-rb="count-up" data-val="${readyPct}">${readyPct}</span>%</span>
+            <a href="#cabinet" class="btn quiet sm">${t("View")} &rarr;</a>
           </div>
           <div>
-            <strong class="pulse-title">${okCount} ${t("packs OK")} <span class="muted" style="font-weight:500;font-size:.88rem">&bull; ${iss.length} ${t("flagged")}</span></strong>
+            <strong class="pulse-title">${okCount} ${t("packs OK")} <span class="pulse-pct">&bull; <span data-rb="count-up" data-val="${readyPct}">${readyPct}</span>%</span></strong>
             <div class="pulse-track"><i style="width:${readyPct}%"></i></div>
           </div>
         </div>
@@ -1153,7 +1158,7 @@ const views = {
             <h2>${t("Opened bottle clocks")}</h2>
             ${clocksHtml}
           </section>
-          <section class="panel rb-spotlight" style="margin-top:1.1rem" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.14 })}>
+          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.14 })}>
             <h2>${t("Household safety snapshot")}</h2>
             ${safetyHtml}
           </section>
@@ -1161,9 +1166,7 @@ const views = {
         <div class="home-side">
           <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.14 })}>
             <h2>${t("Recent changes")}</h2>
-            ${hh?.code ? `<div class="code-line"><span>${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
-            ${(state.careContact?.doctor || state.careContact?.phone) ? `<div class="code-line" style="margin-top:.45rem"><span><strong>${esc(state.careContact.doctor || t("Emergency & doctor contact"))}</strong></span>${state.careContact.phone ? `<a class="quiet-link" href="tel:${esc(state.careContact.phone)}">${esc(state.careContact.phone)}</a>` : ""}</div>` : ""}
-            ${memberStripHtml}
+            ${hh?.code ? `<div class="code-line"><span>${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
             ${logHtml}
           </section>
         </div>
