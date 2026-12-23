@@ -857,12 +857,15 @@ body:not(.landing) .top {
   box-shadow: 0 6px 14px rgba(22, 84, 72, .22)
 }
 
-.ph-search-input {
+.ph-search-box input.ph-search-input {
   width: 0;
   min-width: 0;
+  min-height: 0;
   height: 100%;
   border: 0;
+  border-radius: 0;
   outline: none;
+  box-shadow: none;
   background: transparent;
   padding: 0;
   font: inherit;
@@ -873,16 +876,18 @@ body:not(.landing) .top {
   transition: opacity .22s ease, padding .28s ease
 }
 
-.ph-search-box.is-open .ph-search-input {
+.ph-search-box.is-open input.ph-search-input {
   flex: 1;
   width: auto;
-  padding: 0 .88rem 0 .52rem;
+  padding: 0 .9rem 0 .52rem;
   opacity: 1;
   pointer-events: auto
 }
 
-.ph-search-input:focus {
-  outline: none
+.ph-search-box input.ph-search-input:focus {
+  border: 0;
+  outline: none;
+  box-shadow: none
 }
 
 .ph-home-grid {
