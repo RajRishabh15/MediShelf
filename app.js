@@ -87,6 +87,8 @@ function emptyHousehold(ownerName) {
     me: 1,
     meds: [],
     disposal: [],
+    shopExtra: [],
+    shopHide: [],
     checks: {},
     log: []
   };
@@ -94,6 +96,8 @@ function emptyHousehold(ownerName) {
 function normalizeState(s) {
   if (!s || !Array.isArray(s.meds)) return null;
   if (!Array.isArray(s.disposal)) s.disposal = [];
+  if (!Array.isArray(s.shopExtra)) s.shopExtra = [];
+  if (!Array.isArray(s.shopHide)) s.shopHide = [];
   if (!s.placeKinds || typeof s.placeKinds !== "object") s.placeKinds = {};
   if (!Array.isArray(s.locations) || !s.locations.length) s.locations = ["Kitchen cabinet", "Bedroom drawer", "Fridge door", "Travel pouch"];
   if (!Array.isArray(s.members) || !s.members.length) s.members = [{ id: 1, name: "Member", role: "edit" }];
@@ -240,7 +244,15 @@ const HI = {
   "or":"या", "Already have a family code?":"क्या आपके पास पहले से फैमिली कोड है?",
   "e.g. Dadaji or Meera":"जैसे: दादाजी या मीरा", "e.g. Sharma Home":"जैसे: शर्मा परिवार", "6-char code":"6-अक्षर का कोड",
   "Search online":"ऑनलाइन खोजें", "Total packs":"कुल दवाएँ", "Storage places":"रखने की जगहें",
-  "Welcome back.":"वापस स्वागत है।", "Review":"देखें", "packs OK":"दवाएँ ठीक", "flagged":"पर ध्यान दें"
+  "Welcome back.":"वापस स्वागत है।", "Review":"देखें", "packs OK":"दवाएँ ठीक", "flagged":"पर ध्यान दें",
+  "Opened bottle clocks":"खुलने के बाद की समय-सीमा", "Household safety snapshot":"घर की सुरक्षा झलक",
+  "Everyday OTC":"सामान्य दवाएँ", "Emergency (India): 112":"इमरजेंसी (भारत): 112",
+  "No duplicate salts across rooms.":"एक ही साल्ट की दो दवाएँ नहीं मिलीं।",
+  "No drops or syrups marked opened yet.":"अभी कोई ड्रॉप या सिरप खुली हुई दर्ज नहीं है।",
+  "Add medicine to buy...":"खरीदने वाली दवा जोड़ें...", "Add":"जोड़ें", "Remove":"हटाएँ",
+  "In list":"लिस्ट में है", "+ List":"+ लिस्ट", "Added to shopping list":"खरीदने की लिस्ट में जोड़ा गया",
+  "Removed from shopping list":"लिस्ट से हटाया गया", "Edit item":"लिस्ट की दवा बदलें",
+  "Note (optional, e.g. 2 strips)":"नोट (जैसे: 2 पत्ते)", "Future buy":"बाद में खरीदनी है"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -433,10 +445,72 @@ function setField(form, name, val) {
     }
   }
 }
+function inShoppingList(m) {
+  if ((isLow(m) || isExpired(m)) && !(state.shopHide || []).includes(m.id)) return true;
+  return (state.shopExtra || []).some(x => x.medId === m.id);
+}
+function shoppingEntries() {
+  const hide = new Set(state.shopHide || []);
+  const auto = state.meds
+    .filter(m => (isLow(m) || isExpired(m)) && !hide.has(m.id))
+    .map(m => ({
+      kind: "auto",
+      medId: m.id,
+      label: `${m.name}${m.strength ? ` ${m.strength}` : ""}`,
+      sub: isExpired(m) ? t("Expired") : `${m.qty} ${unitLabel(m.unit)}`,
+      rx: !!m.rx,
+      done: bought.has(m.id)
+    }));
+  const extra = (state.shopExtra || []).map(x => ({
+    kind: "extra",
+    extraId: x.id,
+    medId: x.medId || 0,
+    label: x.name,
+    sub: x.note || (x.medId ? t("Cabinet") : t("Future buy")),
+    rx: !!x.rx,
+    done: !!x.done
+  }));
+  return [...auto, ...extra];
+}
+function renderShoppingPanel(inSidebar = false) {
+  const entries = shoppingEntries();
+  const listHtml = entries.length
+    ? `<ul class="lines">${entries.map(x => x.kind === "auto"
+      ? `<li class="${x.done ? "done" : ""}">
+          <label class="shop-item-label"><input type="checkbox" class="tick" data-buy="${x.medId}" ${x.done ? "checked" : ""}><span class="shop-item-txt"><strong>${esc(x.label)}</strong>${x.rx ? ` <small class="muted">(${t("Prescription")})</small>` : ""}<small class="muted" style="display:block">${esc(x.sub)}</small></span></label>
+          <span class="shop-row-actions">
+            <button type="button" class="btn quiet sm" data-act="edit" data-id="${x.medId}" ${lock()}>${t("Restocked")}</button>
+            <button type="button" class="shop-ico-btn del" data-shop-rm-auto="${x.medId}" title="${t("Remove")}" aria-label="${t("Remove")} ${esc(x.label)}" ${lock()}>&times;</button>
+          </span>
+        </li>`
+      : `<li class="${x.done ? "done" : ""}">
+          <label class="shop-item-label"><input type="checkbox" class="tick" data-buy-extra="${x.extraId}" ${x.done ? "checked" : ""}><span class="shop-item-txt"><strong>${esc(x.label)}</strong>${x.rx ? ` <small class="muted">(${t("Prescription")})</small>` : ""}${x.sub ? `<small class="muted" style="display:block">${esc(x.sub)}</small>` : ""}</span></label>
+          <span class="shop-row-actions">
+            <button type="button" class="shop-ico-btn" data-shop-edit="${x.extraId}" title="${t("Edit")}" aria-label="${t("Edit")} ${esc(x.label)}" ${lock()}>&#9998;</button>
+            <button type="button" class="shop-ico-btn del" data-shop-rm-extra="${x.extraId}" title="${t("Remove")}" aria-label="${t("Remove")} ${esc(x.label)}" ${lock()}>&times;</button>
+          </span>
+        </li>`).join("")}</ul>`
+    : `<p class="muted" style="margin-top:.55rem">${t("Nothing to buy.")}</p>`;
+
+  return `<aside class="panel rb-spotlight ${inSidebar ? "cab-shop-panel" : ""}">
+    <div class="row between">
+      <h2 style="border:0;padding:0">${t("Shopping list")} <small class="muted" style="font-size:.82rem;font-weight:600">(${entries.length})</small></h2>
+    </div>
+    ${!inSidebar ? `<p class="muted" style="margin:.25rem 0 0">${t("Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.")}</p>` : ""}
+    <form class="shop-add-form" data-shop-add-form="1">
+      <input name="name" required maxlength="60" placeholder="${t("Add medicine to buy...")}" aria-label="${t("Add medicine to buy...")}" ${lock()}>
+      <button class="btn sm" ${lock()}>${t("Add")}</button>
+    </form>
+    ${listHtml}
+    ${entries.length ? `<div class="row" style="margin-top:.85rem"><button type="button" class="btn sm" data-act="copylist">${t("Copy list")}</button><button type="button" class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : ""}
+  </aside>`;
+}
+
 function item(m) {
   const hasFilter = q() || personFilter !== "all";
   const found = hasFilter ? (matches(m) ? "found" : "dim") : "";
   const canTake = !isExpired(m) && m.qty > 0 && canEdit();
+  const inShop = inShoppingList(m);
   const pTag = priorityTag(m);
   const sub = easy === "on"
     ? `${m.qty} ${esc(unitLabel(m.unit))}`
@@ -450,7 +524,10 @@ function item(m) {
           <span class="pack-meta">${sub}</span>
         </span>
       </button>
-      ${canTake ? `<button type="button" class="quick-use-btn" data-quick-use="${m.id}" title="${t("Used 1")}" aria-label="Take 1 of ${esc(m.name)}">&minus;1</button>` : ""}
+      ${canEdit() ? `<div class="pack-quick-bar">
+        <button type="button" class="quick-shop-btn" data-shop-toggle="${m.id}" aria-pressed="${inShop}" title="${t(inShop ? "In list" : "+ List")}">${inShop ? `&#10003; ${t("In list")}` : t("+ List")}</button>
+        ${canTake ? `<button type="button" class="quick-use-btn" data-quick-use="${m.id}" title="${t("Used 1")}" aria-label="Take 1 of ${esc(m.name)}">&minus;1</button>` : ""}
+      </div>` : ""}
     </div>
   </div>`;
 }
@@ -458,28 +535,33 @@ function listRow(m) {
   const hasFilter = q() || personFilter !== "all";
   const found = hasFilter ? (matches(m) ? "found" : "dim") : "";
   const canTake = !isExpired(m) && m.qty > 0 && canEdit();
+  const inShop = inShoppingList(m);
   const pTag = priorityTag(m) || `<span class="tag ok">${t("In date")}</span>`;
   return `<tr class="rb-anim-item ${found}" data-drag="${m.id}">
     <td><button type="button" class="list-pack-btn" data-open="${m.id}"><span class="mini">${packArt(m)}<span><strong>${esc(m.name)}${m.rx ? ` <span class="rx-stamp">Rx</span>` : ""}</strong><small class="muted">${esc(placeLabel(m.location))} &bull; ${fmtExp(m)}</small></span></span></button></td>
     <td>${pTag}</td>
-    <td><span class="row" style="justify-content:flex-end;gap:.45rem"><strong>${m.qty} ${esc(unitLabel(m.unit))}</strong>${canTake ? `<button type="button" class="btn quiet sm" data-quick-use="${m.id}" title="${t("Used 1")}">&minus;1</button>` : ""}</span></td>
+    <td><span class="row" style="justify-content:flex-end;gap:.35rem"><strong>${m.qty} ${esc(unitLabel(m.unit))}</strong>${canEdit() ? `<button type="button" class="btn quiet sm" data-shop-toggle="${m.id}" aria-pressed="${inShop}">${inShop ? `&#10003; ${t("In list")}` : t("+ List")}</button>` : ""}${canTake ? `<button type="button" class="btn quiet sm" data-quick-use="${m.id}" title="${t("Used 1")}">&minus;1</button>` : ""}</span></td>
   </tr>`;
 }
 function placeRow() {
   const hasFilter = q() || personFilter !== "all";
+  const iss = issues();
   return places().map((loc, i) => {
     const list = state.meds.filter(m => m.location === loc);
     const bad = list.filter(m => isExpired(m) || isSoon(m) || isLow(m) || !!storageIssue(m)).length;
     const cls = hasFilter ? (list.some(matches) ? "hit" : "dim") : "";
     return `<button type="button" class="room-tab ${cls}" data-place="${i}" aria-pressed="${place === i}">${placeArt(loc)}<span>${esc(placeLabel(loc))}</span><small class="room-cnt">${list.length}</small>${bad ? `<span class="dot" title="${bad} ${t("need attention")}">${bad}</span>` : ""}</button>`;
-  }).join("") + `<button type="button" class="room-tab" data-place="all" aria-pressed="${place === "all"}">${placeArt("shelves")}<span>${t("All places")}</span><small class="room-cnt">${state.meds.length}</small></button>` + (canEdit() ? `<button type="button" class="room-tab add-room" data-act="addPlaceDlg">+ ${t("Add place")}</button>` : "");
+  }).join("") +
+    `<button type="button" class="room-tab" data-place="all" aria-pressed="${place === "all"}">${placeArt("shelves")}<span>${t("All places")}</span><small class="room-cnt">${state.meds.length}</small></button>` +
+    (iss.length ? `<button type="button" class="room-tab" data-place="attn" aria-pressed="${place === "attn"}"><span>${t("Needs attention")}</span><span class="dot">${iss.length}</span></button>` : "") +
+    (canEdit() ? `<button type="button" class="room-tab add-room" data-act="addPlaceDlg">+ ${t("Add place")}</button>` : "");
 }
 function cabinet(loc) {
   const list = state.meds.filter(m => m.location === loc && (easy !== "on" || matchesPerson(m)));
   const last = state.checks[loc];
   const metaHeader = place === "all"
     ? `<div class="cab-head"><div><h2>${esc(placeLabel(loc))}</h2><span class="tag info">${t(kindLabels[placeKind(loc)])}</span></div><span class="muted">${last ? `${t("Checked")} ${fmtDay(last.at)}` : t("Not checked yet")}</span></div>`
-    : `<div class="cab-subhead"><span class="tag info">${t(kindLabels[placeKind(loc)])}</span><span class="muted">${last ? `${t("Checked")} ${fmtDay(last.at)} — ${esc(last.who)}` : t("Not checked yet")}</span></div>`;
+    : `<div class="cab-subhead"><div><strong>${esc(placeLabel(loc))}</strong><span class="tag info">${t(kindLabels[placeKind(loc)])}</span></div><span class="muted">${last ? `${t("Checked")} ${fmtDay(last.at)} — ${esc(last.who)}` : t("Not checked yet")}</span></div>`;
   const body = list.length
     ? (cabView === "list"
       ? `<div class="table-wrap"><table class="alerts-table cab-table"><tbody ${ac({ trigger: "mount", distance: 20, duration: 0.45, stagger: 0.035 })}>${list.map(listRow).join("")}</tbody></table></div>`
@@ -487,8 +569,30 @@ function cabinet(loc) {
     : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`;
   return `<section class="cabinet" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 2 })}>${metaHeader}<div class="inside">${body}</div></section>`;
 }
+function attentionSection() {
+  const gone = state.meds.filter(isExpired), soon = state.meds.filter(isSoon), stor = state.meds.map(m => [m, storageIssue(m)]).filter(([, msg]) => msg);
+  const dryPlace = state.locations.find(l => placeKind(l) === "dry");
+  const rows = [
+    ...gone.map(m => {
+      const op = openStatus(m);
+      return { m, kind: "bad", tag: t(op?.expiredByOpen ? "Opened expired" : "Expired"), note: op?.expiredByOpen ? openedAgoNote(op) : `${t("Exp")}: ${fmtExp(m)}`, action: `<button type="button" class="btn danger sm" data-act="dispose" data-id="${m.id}" ${lock()}>${t("Set aside for disposal")}</button>` };
+    }),
+    ...soon.map(m => {
+      const op = openStatus(m);
+      return { m, kind: "warn", tag: t(op?.soonByOpen ? "Opened soon" : "Expires soon"), note: op?.soonByOpen ? openedNote(op) : `${t("Exp")}: ${fmtExp(m)}`, action: `<button type="button" class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` };
+    }),
+    ...stor.map(([m, msg]) => ({ m, kind: "warn", tag: t("Storage check"), note: msg, action: `${dryPlace && m.location !== dryPlace && placeKind(m.location) === "humid" ? `<button type="button" class="btn quiet sm" data-act="quickDry" data-id="${m.id}" ${lock()}>${t("Move to")} ${esc(placeLabel(dryPlace))}</button> ` : ""}<button type="button" class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` }))
+  ];
+  return `<section class="cabinet" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 2 })}>
+    <div class="cab-subhead"><div><strong>${t("Needs attention")}</strong><span class="tag warn">${rows.length}</span></div><span class="muted">${t("Storage checks")} &bull; ${t("Expired")}</span></div>
+    <div class="inside" style="padding:${rows.length ? "0" : "1rem 1.2rem"}">${rows.length
+      ? `<div class="table-wrap"><table class="alerts-table"><thead><tr><th>${t("Medicine")}</th><th>${t("Room")}</th><th>${t("Issue")}</th><th>${t("Action")}</th></tr></thead><tbody>${rows.map(r => `<tr data-row="${r.m.id}"><td><button type="button" class="list-pack-btn" data-open="${r.m.id}"><span class="mini">${packArt(r.m)}<span><strong>${esc(r.m.name)}</strong><small class="muted">${r.m.qty} ${esc(unitLabel(r.m.unit))}</small></span></span></button></td><td>${esc(placeLabel(r.m.location))}</td><td><span class="tag ${r.kind}">${esc(r.tag)}</span><p class="issue-note">${esc(r.note)}</p></td><td><span class="table-actions">${r.action}</span></td></tr>`).join("")}</tbody></table></div>`
+      : `<p class="muted">${t("No expired strips, 28-day deadlines, or room warnings.")}</p>`}</div>
+  </section>`;
+}
 function stage() {
   const all = places();
+  if (place === "attn") return attentionSection();
   if (place === "all" && cabView === "list") {
     const allList = state.meds.filter(m => easy !== "on" || matchesPerson(m));
     return `<section class="cabinet" ${ac({ trigger: "mount", distance: 24, duration: 0.5 })}><div class="inside">${allList.length ? `<div class="table-wrap"><table class="alerts-table cab-table"><tbody ${ac({ trigger: "mount", distance: 20, duration: 0.45, stagger: 0.035 })}>${allList.map(listRow).join("")}</tbody></table></div>` : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`}</div></section>`;
@@ -706,22 +810,38 @@ const views = {
       ...state.meds.filter(m => !isExpired(m) && !isSoon(m) && (!!storageIssue(m) || isLow(m)))
     ].slice(0, 4);
 
-    const urgentHtml = urgent.length
-      ? `<div class="home-list rb-anim-list">${urgent.map(m => `<button type="button" class="home-row rb-anim-item" data-open="${m.id}">
-          <span class="mini">${packArt(m)}<span><strong>${esc(m.name)}</strong><small class="muted">${esc(placeLabel(m.location))} &bull; ${m.qty} ${esc(unitLabel(m.unit))}</small></span></span>
-          ${priorityTag(m)}
-        </button>`).join("")}</div>`
-      : `<div class="home-ok"><strong>${t("All packs OK")}</strong><p class="muted" style="margin:.2rem 0 0">${total ? t("No expired strips, 28-day deadlines, or room warnings.") : t("Add your first medicine pack or storage room to begin.")}</p></div>`;
+    const openedPacks = state.meds
+      .map(m => ({ m, op: openStatus(m) }))
+      .filter(x => !!x.op)
+      .sort((a, b) => a.op.left - b.op.left);
 
-    const roomsHtml = allPlaces.map((loc, i) => {
-      const list = state.meds.filter(m => m.location === loc);
-      const bad = list.filter(m => isExpired(m) || isSoon(m) || isLow(m) || !!storageIssue(m)).length;
-      return `<button type="button" class="home-room rb-spotlight rb-anim-item" data-home-place="${i}">
-        <span class="room-ico">${placeArt(loc)}</span>
-        <span class="home-room-txt"><strong>${esc(placeLabel(loc))}</strong><small class="muted">${list.length} ${t(list.length === 1 ? "item" : "items")} &bull; ${t(kindLabels[placeKind(loc)])}</small></span>
-        ${bad ? `<span class="dot">${bad}</span>` : ""}
-      </button>`;
-    }).join("");
+    const clocksHtml = openedPacks.length
+      ? `<div class="open-clock-list rb-anim-list">${openedPacks.map(({ m, op }) => {
+          const pct = Math.min(100, Math.round((op.daysAgo / op.limit) * 100));
+          const tone = op.expiredByOpen ? "bad" : op.soonByOpen ? "warn" : "";
+          const badge = op.expiredByOpen ? `<span class="tag bad">${t("Opened expired")}</span>` : `<span class="tag ${op.soonByOpen ? "warn" : "ok"}">${lang === "hi" ? `${op.left} दिन बाकी` : `${op.left}d left`}</span>`;
+          return `<button type="button" class="open-clock-row rb-anim-item" data-open="${m.id}">
+            <div class="row between"><span><strong>${esc(m.name)}</strong> <small class="muted">&bull; ${esc(placeLabel(m.location))}</small></span>${badge}</div>
+            <div class="open-clock-track"><i class="${tone}" style="width:${pct}%"></i></div>
+            <small class="muted">${lang === "hi" ? `खुलने के ${op.daysAgo} / ${op.limit} दिन` : `${op.daysAgo} of ${op.limit} days since opened`}</small>
+          </button>`;
+        }).join("")}</div>`
+      : `<p class="muted" style="margin:.6rem 0 0">${t("No drops or syrups marked opened yet.")}</p>`;
+
+    const dupList = duplicates();
+    const rxCount = state.meds.filter(m => m.rx).length;
+    const otcCount = Math.max(0, total - rxCount);
+    const safetyHtml = `
+      ${dupList.length
+        ? `<div class="banner warn" style="margin:.65rem 0 0"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. ${t("Taking both together can mean a double dose.")}</div>`
+        : `<p class="muted" style="margin:.6rem 0 0">${t("No duplicate salts across rooms.")}</p>`}
+      <div class="safety-split">
+        <div class="safety-stat"><strong>${rxCount}</strong><small>${t("Prescription")}</small></div>
+        <div class="safety-stat"><strong>${otcCount}</strong><small>${t("Everyday OTC")}</small></div>
+      </div>
+      <p class="muted" style="margin:.65rem 0 0;font-size:.84rem">${t("Emergency (India): 112")}</p>`;
+
+    const memberStripHtml = `<div class="member-pill-strip">${state.members.map(m => `<span class="member-chip" data-me="${m.id === me().id ? 1 : 0}"><b>${esc(m.name[0]?.toUpperCase())}</b>${esc(m.name)}</span>`).join("")}</div>`;
 
     const emptyStarter = !total && canEdit() ? `<div class="empty-start" style="margin-bottom:1.25rem">
       <div><strong>${t("Start your household cabinet in 30 seconds")}</strong><p class="muted" style="margin:.2rem 0 0">${t("Add a common pack in one tap, or use + Add medicine above.")}</p></div>
@@ -744,7 +864,7 @@ const views = {
     const latestCheck = checkedEntries[0];
 
     return `<section class="home-hero" ${ac({ trigger: "mount", distance: 28, duration: 0.65, blur: 4, stagger: 0.06 })}>
-        <h1 data-rb="blur-text">${t("Welcome back.")}</h1>
+        <h1 data-rb="typewriter">${t("Welcome back.")}</h1>
         <p class="home-name">${esc(me().name)}</p>
         <p class="home-summary">${esc(todayStr)} &bull; ${lang === "hi" ? `${total} ${t(total === 1 ? "item" : "items")} (${allPlaces.length} ${t("places")})` : `${total} ${t(total === 1 ? "item" : "items")} across ${allPlaces.length} ${allPlaces.length === 1 ? "place" : "places"}`}</p>
         <div class="home-hero-actions">
@@ -756,7 +876,7 @@ const views = {
         <div class="pulse-col rb-spotlight">
           <div class="pulse-head">
             <span class="pulse-kicker ${topIssue ? "warn" : ""}"><i class="pulse-dot"></i>${t("Needs attention")}</span>
-            ${topIssue ? `<a href="#alerts" class="btn quiet sm">${t("Review")} &rarr;</a>` : `<span class="tag ok">${t("All clear")}</span>`}
+            ${topIssue ? `<button type="button" class="btn quiet sm" data-home-attn="1">${t("Review")} &rarr;</button>` : `<span class="tag ok">${t("All clear")}</span>`}
           </div>
           <div>
             <strong class="pulse-title">${topIssue ? esc(topIssue.name) : t("All packs OK")}</strong>
@@ -788,24 +908,19 @@ const views = {
       <div class="home-grid">
         <div class="home-main">
           <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.1 })}>
-            <div class="row between" style="margin-bottom:.35rem">
-              <h2 style="border:0;padding:0">${t("Needs attention")}</h2>
-              ${iss.length ? `<a href="#alerts" class="quiet-link">${t("See all")} (${iss.length}) &rarr;</a>` : ""}
-            </div>
-            ${urgentHtml}
+            <h2>${t("Opened bottle clocks")}</h2>
+            ${clocksHtml}
           </section>
-          <div style="margin-top:1.5rem">
-            <div class="row between" style="margin-bottom:.75rem">
-              <h2>${t("Your rooms")}</h2>
-              <button type="button" class="quiet-link-btn" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
-            </div>
-            <div class="home-rooms" ${ac({ trigger: "mount", distance: 32, duration: 0.6, stagger: 0.055, delay: 0.14 })}>${roomsHtml}</div>
-          </div>
+          <section class="panel rb-spotlight" style="margin-top:1.1rem" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.14 })}>
+            <h2>${t("Household safety snapshot")}</h2>
+            ${safetyHtml}
+          </section>
         </div>
         <div class="home-side">
           <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.14 })}>
             <h2>${t("Recent changes")}</h2>
             ${hh?.code ? `<div class="code-line"><span>${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
+            ${memberStripHtml}
             ${logHtml}
           </section>
         </div>
@@ -814,6 +929,13 @@ const views = {
 
   cabinet() {
     const total = state.meds.length, ppl = peopleList();
+    const dupList = duplicates();
+    const dupHtml = dupList.length
+      ? `<div class="banner warn" style="margin:0"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. ${t("Taking both together can mean a double dose.")}</div>`
+      : "";
+    const disposalHtml = state.disposal.length
+      ? `<div class="panel rb-spotlight"><h2>${t("Disposal bag")} (${state.disposal.length})</h2><p class="muted">${t("Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.")}</p><ul class="lines">${state.disposal.map(d => `<li><span><strong>${esc(d.name)}</strong> (${esc(d.strength)}) — ${fmtDay(d.at)}</span><button type="button" class="btn quiet sm" data-act="confirmDispose" data-id="${d.id}" ${lock()}>${t("Confirm disposed")}</button></li>`).join("")}</ul></div>`
+      : "";
     const emptyStarter = !total && canEdit() ? `<div class="empty-start">
       <div><strong>${t("Start your household cabinet in 30 seconds")}</strong><p class="muted" style="margin:.2rem 0 0">${t("Add a common pack in one tap, or use + Add medicine above.")}</p></div>
       <div class="row">
@@ -835,7 +957,10 @@ const views = {
       <p class="answer" id="answer" role="status">${answer()}</p>
       ${emptyStarter}
       <div class="room-tabs" id="places">${placeRow()}</div>
-      <div id="stage">${stage()}</div>`;
+      <div class="cab-layout">
+        <div class="cab-main">${dupHtml}<div id="stage">${stage()}</div></div>
+        <div class="cab-shop-col" ${ac({ trigger: "mount", distance: 30, duration: 0.58, delay: 0.08 })}><div id="cabShop">${renderShoppingPanel(true)}</div>${disposalHtml}</div>
+      </div>`;
   },
 
   infoCards() {
@@ -949,60 +1074,6 @@ const views = {
     <div id="infoGrid">${views.infoCards()}</div>`;
   },
 
-  alerts() {
-    const gone = state.meds.filter(isExpired), soon = state.meds.filter(isSoon), buy = state.meds.filter(m => isLow(m) || isExpired(m));
-    const stor = state.meds.map(m => [m, storageIssue(m)]).filter(([, msg]) => msg);
-    const dryPlace = state.locations.find(l => placeKind(l) === "dry");
-    const dupList = duplicates();
-
-    const rows = [
-      ...gone.map(m => {
-        const op = openStatus(m);
-        return { m, kind: "bad", tag: t(op?.expiredByOpen ? "Opened expired" : "Expired"), note: op?.expiredByOpen ? openedAgoNote(op) : `${t("Exp")}: ${fmtExp(m)}`, action: `<button class="btn danger sm" data-act="dispose" data-id="${m.id}" ${lock()}>${t("Set aside for disposal")}</button>` };
-      }),
-      ...soon.map(m => {
-        const op = openStatus(m);
-        return { m, kind: "warn", tag: t(op?.soonByOpen ? "Opened soon" : "Expires soon"), note: op?.soonByOpen ? openedNote(op) : `${t("Exp")}: ${fmtExp(m)}`, action: `<button class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` };
-      }),
-      ...stor.map(([m, msg]) => ({ m, kind: "warn", tag: t("Storage check"), note: msg, action: `${dryPlace && m.location !== dryPlace && placeKind(m.location) === "humid" ? `<button class="btn quiet sm" data-act="quickDry" data-id="${m.id}" ${lock()}>${t("Move to")} ${esc(placeLabel(dryPlace))}</button> ` : ""}<button class="btn quiet sm" data-open="${m.id}">${t("Open")}</button>` }))
-    ];
-
-    const tableHtml = rows.length
-      ? `<div class="panel rb-spotlight" style="padding:0;overflow:hidden"><div class="table-wrap"><table class="alerts-table">
-          <thead><tr><th>${t("Medicine")}</th><th>${t("Room")}</th><th>${t("Issue")}</th><th>${t("Action")}</th></tr></thead>
-          <tbody class="rb-anim-list">${rows.map(r => `<tr class="rb-anim-item" data-row="${r.m.id}">
-            <td><span class="mini">${packArt(r.m)}<span><strong>${esc(r.m.name)}</strong><small class="muted">${r.m.qty} ${esc(unitLabel(r.m.unit))}</small></span></span></td>
-            <td>${esc(placeLabel(r.m.location))}</td>
-            <td><span class="tag ${r.kind}">${esc(r.tag)}</span><p class="issue-note">${esc(r.note)}</p></td>
-            <td><span class="table-actions">${r.action}</span></td>
-          </tr>`).join("")}</tbody>
-        </table></div></div>`
-      : `<div class="panel"><span class="stamp">${t("All clear")}</span><p style="margin-top:.65rem">${t("Nothing is expired or close to expiry.")}</p></div>`;
-
-    const dupHtml = dupList.length
-      ? `<div class="banner warn"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. ${t("Taking both together can mean a double dose.")}</div>`
-      : "";
-
-    const disposalHtml = state.disposal.length
-      ? `<div class="panel rb-spotlight"><h2>${t("Disposal bag")} (${state.disposal.length})</h2><p class="muted">${t("Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.")}</p><ul class="lines">${state.disposal.map(d => `<li><span><strong>${esc(d.name)}</strong> (${esc(d.strength)}) — ${fmtDay(d.at)}</span><button class="btn quiet sm" data-act="confirmDispose" data-id="${d.id}" ${lock()}>${t("Confirm disposed")}</button></li>`).join("")}</ul></div>`
-      : "";
-
-    const shoppingHtml = `<div class="panel rb-spotlight"><h2>${t("Shopping list")}</h2><p class="muted">${t("Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.")}</p>
-      ${buy.length ? `<ul class="lines">${buy.map(m => `<li class="${bought.has(m.id) ? "done" : ""}"><label class="row"><input type="checkbox" class="tick" data-buy="${m.id}" ${bought.has(m.id) ? "checked" : ""}><span>${esc(m.name)} ${esc(m.strength)}${m.rx ? ` (${t("Prescription")})` : ""}</span></label><button class="btn quiet sm" data-act="edit" data-id="${m.id}" ${lock()}>${t("Restocked")}</button></li>`).join("")}</ul><div class="row" style="margin-top:.8rem"><button class="btn sm" data-act="copylist">${t("Copy list")}</button><button class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : `<p>${t("Nothing to buy.")}</p>`}</div>`;
-
-    return `<div class="page-top" ${ac({ trigger: "mount", distance: 26, duration: 0.55, blur: 3 })}><h1 data-rb="blur-text">${t("Tidy up")}</h1>
-      <p class="subhead" style="margin:0">${t("Review expired strips, opened-bottle deadlines, unsafe storage rooms, duplicate salts, and what to restock.")}</p></div>
-      <div class="kpi-strip" ${ac({ trigger: "mount", distance: 30, duration: 0.6, stagger: 0.06, delay: 0.06 })}>
-        <div class="kpi-tile rb-spotlight"><span class="kpi-val ${gone.length ? "bad" : ""}" data-rb="count-up" data-val="${gone.length}">${gone.length}</span><span class="kpi-lbl">${t("Expired")}</span></div>
-        <div class="kpi-tile rb-spotlight"><span class="kpi-val ${soon.length ? "warn" : ""}" data-rb="count-up" data-val="${soon.length}">${soon.length}</span><span class="kpi-lbl">${t("Expires soon")}</span></div>
-        <div class="kpi-tile rb-spotlight"><span class="kpi-val ${stor.length ? "warn" : ""}" data-rb="count-up" data-val="${stor.length}">${stor.length}</span><span class="kpi-lbl">${t("Storage check")}</span></div>
-        <div class="kpi-tile rb-spotlight"><span class="kpi-val" data-rb="count-up" data-val="${buy.length}">${buy.length}</span><span class="kpi-lbl">${t("Shopping list")}</span></div>
-      </div>
-      ${dupHtml}
-      ${tableHtml}
-      ${disposalHtml ? `<div class="cols" ${ac({ trigger: "mount", distance: 34, duration: 0.6, stagger: 0.08, delay: 0.1 })}>${shoppingHtml}${disposalHtml}</div>` : shoppingHtml}`;
-  },
-
   check() {
     if (run && run.i < run.ids.length) {
       const m = byId(run.ids[run.i]);
@@ -1032,7 +1103,7 @@ const views = {
         </div>
       </div>
       <div class="cols" ${ac({ trigger: "mount", distance: 36, duration: 0.65, stagger: 0.08, delay: 0.05 })}>
-        <div class="panel rb-spotlight" style="margin-top:0">
+        <div class="panel" style="margin-top:0">
           <h2>${t("Household")}</h2>
           ${session?.type === "demo"
             ? `<div class="code-line"><span>${t("Signed in as")} <strong>${t("Local Demo User")}</strong></span><button type="button" class="quiet-link-btn" data-act="resetDemo">${t("Reset demo data")}</button></div>`
@@ -1058,7 +1129,7 @@ const views = {
           </div>
         </div>
 
-        <div class="panel rb-spotlight" style="margin-top:0">
+        <div class="panel" style="margin-top:0">
           <h2>${t("Preferences & backup")}</h2>
           <div class="setting-row">
             <div><strong>${t("Text size")}</strong><small>${t("Scale labels and buttons across the app.")}</small></div>
@@ -1096,8 +1167,8 @@ const views = {
       </div>`;
   }
 };
-const TABS = [["home","Home"],["cabinet","Cabinet"],["info","Info"],["alerts","Tidy up"],["check","Check"],["settings","Settings"]];
-const current = () => { const h = location.hash.split("=")[0].slice(1); return views[h] ? h : h === "family" ? "settings" : "home"; };
+const TABS = [["home","Home"],["cabinet","Cabinet"],["info","Info"],["check","Check"],["settings","Settings"]];
+const current = () => { const h = location.hash.split("=")[0].slice(1); if (h === "alerts") return "cabinet"; return views[h] ? h : h === "family" ? "settings" : "home"; };
 
 function authMarkup() {
   const titleKey = authMode === "signup" ? "Create account" : authMode === "code" ? "Family code" : "Sign in";
@@ -1557,6 +1628,23 @@ function initReactBits(scope = document) {
     }
   });
 
+  /* 1b. Typewriter greeting */
+  $$('[data-rb="typewriter"]', scope).forEach(el => {
+    if (el.dataset.rbDone) return;
+    el.dataset.rbDone = "1";
+    const full = (el.textContent || "").trim();
+    if (!full) return;
+    el.innerHTML = `<span class="tw-text"></span><span class="tw-cursor" aria-hidden="true"></span>`;
+    const txtEl = $(".tw-text", el);
+    const obj = { n: 0 };
+    g.to(obj, {
+      n: full.length,
+      duration: Math.max(0.55, full.length * 0.055),
+      ease: "none",
+      onUpdate() { txtEl.textContent = full.slice(0, Math.round(obj.n)); }
+    });
+  });
+
   /* 2. CountUp metrics */
   $$('[data-rb="count-up"]', scope).forEach(el => {
     if (el.dataset.rbDone) return;
@@ -1590,12 +1678,12 @@ function render() {
   $("#appHeader").hidden = !signedIn;
   $("#appFoot").hidden = !signedIn;
   $("#landNav").hidden = signedIn;
-  $("#whoWrap").hidden = !signedIn;
+  const whoWrap = $("#whoWrap"); if (whoWrap) whoWrap.hidden = !signedIn;
   $("#signOut").hidden = !signedIn;
   $("#signOut").textContent = t("Sign out");
   if (!signedIn) {
-    $("#whoBtn").textContent = "";
-    $("#whoPop").innerHTML = "";
+    if ($("#whoBtn")) $("#whoBtn").textContent = "";
+    if ($("#whoPop")) $("#whoPop").innerHTML = "";
     $("#tabs").innerHTML = "";
     $("#view").className = "";
     $("#view").innerHTML = landingView();
@@ -1609,12 +1697,12 @@ function render() {
   }
   $("#view").className = "wrap";
   if (personFilter !== "all" && !peopleList().some(p => p.toLowerCase() === personFilter.toLowerCase())) personFilter = "all";
-  if (place !== "all" && place >= places().length) place = 0;
+  if (place !== "all" && place !== "attn" && place >= places().length) place = 0;
   const v = current(), n = issues().length;
   const curMember = me();
-  $("#whoBtn").textContent = `${curMember.name}${curMember.role === "view" ? ` (${t("View only")})` : ""}`;
-  $("#whoPop").innerHTML = state.members.map(m => `<button type="button" data-who-id="${m.id}" aria-current="${m.id === curMember.id}">${esc(m.name)}${m.role === "view" ? ` (${t("View only")})` : ""}</button>`).join("");
-  $("#tabs").innerHTML = TABS.map(([k, l]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ""}>${t(l)}${k === "alerts" && n ? `<span class="count">${n}</span>` : ""}</a>`).join("");
+  if ($("#whoBtn")) $("#whoBtn").textContent = `${curMember.name}${curMember.role === "view" ? ` (${t("View only")})` : ""}`;
+  if ($("#whoPop")) $("#whoPop").innerHTML = state.members.map(m => `<button type="button" data-who-id="${m.id}" aria-current="${m.id === curMember.id}">${esc(m.name)}${m.role === "view" ? ` (${t("View only")})` : ""}</button>`).join("");
+  $("#tabs").innerHTML = TABS.map(([k, l]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ""}>${t(l)}${k === "cabinet" && n ? `<span class="count">${n}</span>` : ""}</a>`).join("");
   $("#view").innerHTML = views[v]();
   if (lastRoute !== v) {
     const had = lastRoute !== "";
@@ -1961,17 +2049,38 @@ function answerCard(kind) {
   }, 250);
 }
 
+function showEditShopModal(extraId) {
+  if (!canEdit()) return;
+  const x = (state.shopExtra || []).find(i => i.id === extraId);
+  if (!x) return;
+  openDialog(`<div class="row between" style="margin-bottom:.65rem">
+      <h2>${t("Edit item")}</h2>
+      <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
+    </div>
+    <form id="shopEditForm" class="form" data-extra-id="${x.id}">
+      <label class="full">${t("Name on the pack")}<input name="name" required maxlength="60" value="${esc(x.name)}"></label>
+      <label class="full">${t("Note (optional, e.g. 2 strips)")}<input name="note" maxlength="60" value="${esc(x.note || "")}"></label>
+      <label class="full check"><input name="rx" type="checkbox" ${x.rx ? "checked" : ""}>${t("Prescription")}</label>
+      <div class="row between full" style="margin-top:.5rem">
+        <button type="button" class="btn quiet" data-act="close">${t("Cancel")}</button>
+        <button class="btn">${t("Save")}</button>
+      </div>
+    </form>`);
+  $("input[name=name]", dlg)?.focus();
+}
+
 /* ---------- validation & sharing ---------- */
 function validateState(d) {
   return d && ["meds","members","locations","log"].every(k => Array.isArray(d[k])) && d.members.length && d.checks &&
+    (!d.shopExtra || Array.isArray(d.shopExtra)) && (!d.shopHide || Array.isArray(d.shopHide)) &&
     d.meds.every(m => Number.isInteger(m.id) && typeof m.name === "string" && typeof m.location === "string" && /^\d{4}-\d{2}$/.test(m.expiry) && Number.isFinite(m.qty) && m.qty >= 0 && Number.isFinite(m.low) && m.low >= 0 && (!m.opened || /^\d{4}-\d{2}-\d{2}$/.test(m.opened)) && (!m.photo || /^data:image\/jpeg;base64,[\w+/=]+$/.test(m.photo))) &&
     d.members.every(m => Number.isInteger(m.id) && typeof m.name === "string");
 }
 
 function buildShoppingText() {
   return "MediShelf " + t("Shopping list") + "\n" +
-    state.meds.filter(m => (isLow(m) || isExpired(m)) && !bought.has(m.id))
-      .map(m => `- ${m.name} ${m.strength}${m.rx ? ` (${t("Prescription")})` : ""}`).join("\n");
+    shoppingEntries().filter(x => !x.done)
+      .map(x => `- ${x.label}${x.rx ? ` (${t("Prescription")})` : ""}`).join("\n");
 }
 
 function encodeShare(obj) {
@@ -2071,7 +2180,7 @@ const actions = {
     const dryPlace = state.locations.find(l => placeKind(l) === "dry");
     if (dryPlace) move(id, dryPlace);
   },
-  dispose(id, b) { b.disabled = true; b.closest("li").classList.add("leaving"); setTimeout(() => dispose(id), 420); },
+  dispose(id, b) { b.disabled = true; b.closest("li,tr")?.classList.add("leaving"); setTimeout(() => dispose(id), 420); },
   confirmDispose(id) {
     const d = state.disposal.find(x => x.id === id);
     if (!d || !canEdit()) return;
@@ -2198,22 +2307,33 @@ document.addEventListener("keydown", e => {
   }
 });
 
+function closeAllDropdowns() {
+  $$(".lang-pop,.ms-dd-pop").forEach(p => p.hidden = true);
+  $$("[data-lang-toggle],[data-dd-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
+  $$(".ms-dd.is-open").forEach(el => el.classList.remove("is-open", "flip-up"));
+  $$(".dd-elevate").forEach(el => el.classList.remove("dd-elevate"));
+}
+
 /* ---------- events ---------- */
 document.addEventListener("click", e => {
   const b = e.target.closest("button");
-  if (!e.target.closest(".lang-dd,.ms-dd")) {
-    $$(".lang-pop,.ms-dd-pop").forEach(p => p.hidden = true);
-    $$("[data-lang-toggle],[data-dd-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
-  }
+  if (!e.target.closest(".lang-dd,.ms-dd")) closeAllDropdowns();
   if (!b || ignoreClick) return;
   const d = b.dataset;
   if ("langToggle" in d || "ddToggle" in d) {
     const dd = b.closest(".lang-dd,.ms-dd"), pop = $(".lang-pop,.ms-dd-pop", dd);
     const open = pop.hidden;
-    $$(".lang-pop,.ms-dd-pop").forEach(p => p.hidden = true);
-    $$("[data-lang-toggle],[data-dd-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
+    closeAllDropdowns();
     pop.hidden = !open;
     b.setAttribute("aria-expanded", String(open));
+    if (open && dd.classList.contains("ms-dd")) {
+      dd.classList.add("is-open");
+      dd.closest(".setting-row")?.classList.add("dd-elevate");
+      dd.closest("li")?.classList.add("dd-elevate");
+      dd.closest(".panel")?.classList.add("dd-elevate");
+      const rect = pop.getBoundingClientRect?.();
+      if (rect && rect.bottom > (globalThis.innerHeight || 900) - 16) dd.classList.add("flip-up");
+    }
     return;
   }
   if (d.setLang) {
@@ -2236,8 +2356,7 @@ document.addEventListener("click", e => {
   if ("ddVal" in d) {
     const dd = b.closest(".ms-dd");
     const pop = $(".ms-dd-pop", dd), btn = $(".ms-dd-btn", dd);
-    pop.hidden = true;
-    btn.setAttribute("aria-expanded", "false");
+    closeAllDropdowns();
     btn.textContent = b.textContent;
     $$(".ms-dd-pop button", dd).forEach(opt => opt.setAttribute("aria-current", opt === b ? "true" : "false"));
     const hid = $("input[type=hidden]", dd);
@@ -2307,11 +2426,50 @@ document.addEventListener("click", e => {
     refreshInfoGrid(true);
     return;
   }
+  if (d.shopToggle && canEdit()) {
+    const m = byId(+d.shopToggle);
+    if (!m) return;
+    if (inShoppingList(m)) {
+      if ((state.shopExtra || []).some(x => x.medId === m.id)) {
+        state.shopExtra = state.shopExtra.filter(x => x.medId !== m.id);
+      } else {
+        state.shopHide = [...new Set([...(state.shopHide || []), m.id])];
+      }
+      save(); render(); toast(t("Removed from shopping list"));
+    } else {
+      spawnClickSpark(e.clientX, e.clientY);
+      if ((state.shopHide || []).includes(m.id) && (isLow(m) || isExpired(m))) {
+        state.shopHide = state.shopHide.filter(id => id !== m.id);
+      } else {
+        state.shopExtra.unshift({ id: Date.now(), medId: m.id, name: `${m.name}${m.strength ? ` ${m.strength}` : ""}`, note: `${m.qty} ${unitLabel(m.unit)}`, rx: !!m.rx, done: false });
+      }
+      beep(620, 860, .07); save(); render(); toast(t("Added to shopping list"));
+    }
+    return;
+  }
+  if (d.shopEdit && canEdit()) return showEditShopModal(+d.shopEdit);
+  if (d.shopRmAuto && canEdit()) {
+    const medId = +d.shopRmAuto;
+    const m = byId(medId);
+    commit(`removed ${m?.name || "item"} from shopping list`, () => {
+      state.shopHide = [...new Set([...(state.shopHide || []), medId])];
+    }, t("Removed from shopping list"));
+    return;
+  }
+  if (d.shopRmExtra && canEdit()) {
+    const extraId = +d.shopRmExtra;
+    const x = (state.shopExtra || []).find(i => i.id === extraId);
+    commit(`removed ${x?.name || "item"} from shopping list`, () => {
+      state.shopExtra = state.shopExtra.filter(i => i.id !== extraId);
+    }, t("Removed from shopping list"));
+    return;
+  }
+  if (d.homeAttn) { place = "attn"; history.replaceState(null, "", "#cabinet"); return render(); }
   if (d.homePlace !== undefined) { place = +d.homePlace; history.replaceState(null, "", "#cabinet"); return render(); }
   if (d.quickUse) { spawnClickSpark(e.clientX, e.clientY); beep(900, 180); return takeOne(+d.quickUse, undefined, false); }
   if (d.cabView) { cabView = d.cabView; render(); return triggerStageMotion(); }
   if (d.open) { beep(600, 760, .06); return showMed(+d.open); }
-  if (d.place) { place = d.place === "all" ? "all" : +d.place; swing = true; beep(180, 320, .2); render(); return triggerStageMotion(); }
+  if (d.place) { place = (d.place === "all" || d.place === "attn") ? d.place : +d.place; swing = true; beep(180, 320, .2); render(); return triggerStageMotion(); }
   if (d.person !== undefined) {
     personFilter = d.person;
     if (personFilter !== "all" && place !== "all") {
@@ -2373,6 +2531,10 @@ document.addEventListener("change", e => {
     save(); render();
   }
   if (e.target.dataset.buy) { const id = +e.target.dataset.buy; e.target.checked ? bought.add(id) : bought.delete(id); e.target.closest("li").classList.toggle("done", e.target.checked); if (e.target.checked) beep(700, 1000); }
+  if (e.target.dataset.buyExtra) {
+    const x = (state.shopExtra || []).find(i => i.id === +e.target.dataset.buyExtra);
+    if (x) { x.done = e.target.checked; e.target.closest("li").classList.toggle("done", x.done); save(); if (x.done) beep(700, 1000); }
+  }
 });
 document.addEventListener("submit", async e => {
   e.preventDefault();
@@ -2476,6 +2638,25 @@ document.addEventListener("submit", async e => {
     return;
   }
   if (!session || !state || !canEdit()) return;
+  if (f.dataset.shopAddForm) {
+    const name = (d.get("name") || "").trim();
+    if (!name) return;
+    state.shopExtra.unshift({ id: Date.now(), medId: 0, name, note: "", rx: false, done: false });
+    logIt(`added ${name} to shopping list`);
+    beep(620, 860, .07); save(); render(); toast(t("Added to shopping list"));
+    return;
+  }
+  if (f.id === "shopEditForm") {
+    const extraId = +f.dataset.extraId;
+    const x = (state.shopExtra || []).find(i => i.id === extraId);
+    const name = (d.get("name") || "").trim();
+    if (!x || !name) return;
+    x.name = name;
+    x.note = (d.get("note") || "").trim();
+    x.rx = d.has("rx");
+    dlg.close(); save(); render(); toast(t("Saved"));
+    return;
+  }
   if (f.id === "addMember") { const name = d.get("name").trim(); if (!name) return; state.members.push({ id: Date.now(), name, role: d.get("role") }); logIt(`added ${name}`); }
   if (f.id === "addPlace" || f.id === "addPlaceModal") {
     const p = d.get("place").trim();
@@ -2504,7 +2685,11 @@ document.addEventListener("submit", async e => {
     if (!state.locations.includes(med.location)) state.locations.push(med.location);
     if (old) {
       if (med.qty > old.qty || med.form !== old.form) { delete old.pack; delete old.holes; }
-      if (med.qty > old.qty || med.expiry !== old.expiry) bought.delete(id);
+      if (med.qty > old.qty || med.expiry !== old.expiry) {
+        bought.delete(id);
+        state.shopHide = (state.shopHide || []).filter(h => h !== id);
+        state.shopExtra = (state.shopExtra || []).filter(x => x.medId !== id);
+      }
       Object.assign(old, med);
     } else state.meds.push(med);
     logIt(`${old ? "updated" : "added"} ${med.name}`);
