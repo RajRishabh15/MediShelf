@@ -786,9 +786,14 @@ function renderShoppingPanel(inSidebar = false) {
 function cardStudioImg(m) {
   if (m.photo) return m.photo;
   const f = (m.form || "").toLowerCase();
+  const u = (m.unit || "").toLowerCase();
+  if (f === "sachet" || f === "sachets" || u.startsWith("sachet") || /\bsachet\b/i.test(m.name || "")) return "assets/med-sachets.jpg";
+  if (f === "capsule" || f === "capsules" || u.startsWith("capsule")) return "assets/med-capsules.jpg";
+  if (f === "ointment" || f === "cream" || f === "gel" || u.startsWith("tube")) return "assets/med-ointment.jpg";
   if (f === "syrup") return "assets/med-syrup.jpg";
-  if (f === "drops" || f === "ointment" || f === "other") return "assets/med-drops.jpg";
-  return "assets/med-tablets.jpg";
+  if (f === "drops") return "assets/med-drops.jpg";
+  if (f === "other" && u.startsWith("bottle")) return "assets/med-syrup.jpg";
+  return "assets/med-tablets.jpg?v=2";
 }
 function featuredStockCard(compact = false) {
   const lowMeds = state.meds.filter(m => isLow(m) || isExpired(m) || isSoon(m));
@@ -826,31 +831,52 @@ function featuredStockCard(compact = false) {
     </button>` : `<div class="spot-glass static"><div class="spot-glass-title"><strong>${t("Ready for your first pack")}</strong><small>${t("Tap + above to stock your cabinet")}</small></div></div>`}
   </section>`;
 }
-function item(m) {
-  const hasFilter = q() || personFilter !== "all" || statusFilter !== "all";
-  const found = hasFilter ? (matches(m) ? "found" : "dim") : "";
+function homePackItem(m) {
   const canTake = !isExpired(m) && m.qty > 0 && canEdit();
   const inShop = inShoppingList(m);
   const pTag = priorityTag(m);
   const cap = capOf(m);
   const pct = Math.max(8, Math.min(100, Math.round((m.qty / cap) * 100)));
   const meterTone = isExpired(m) || isLow(m) ? "bad" : isSoon(m) ? "warn" : "ok";
+  const sub = `${esc(m.strength || formLabel(m.form))} &bull; ${fmtExp(m)}`;
+  return `<div class="slot rb-anim-item">
+    <div class="item pack-card ${m.rx ? "rx" : ""} ${isExpired(m) ? "expired" : ""}" data-rb="tilt-card" data-tilt-max="7">
+      <button type="button" class="pack-open-btn" data-open="${m.id}">
+        <span class="pack-thumb is-studio">
+          <img class="pack-studio-img" src="${esc(cardStudioImg(m))}" alt="" loading="lazy" draggable="false">
+          <span class="pack-thumb-scrim" aria-hidden="true"></span>
+          ${pTag}${m.rx ? `<span class="rx-stamp">Rx</span>` : ""}
+          <span class="pack-stock-glass">
+            <span class="pack-stock-row"><span>${m.qty} ${esc(unitLabel(m.unit))}</span><small>${m.low ? `${t("Alert at")} ${m.low}` : esc(formLabel(m.form))}</small></span>
+            <span class="pack-meter"><i class="${meterTone}" style="width:${pct}%"></i></span>
+          </span>
+        </span>
+        <span class="pack-body">
+          <strong>${esc(m.name)}</strong>
+          <span class="pack-meta">${sub}</span>
+        </span>
+      </button>
+      ${canEdit() ? `<div class="pack-quick-bar">
+        <button type="button" class="btn quiet sm quick-shop-btn" data-shop-toggle="${m.id}" aria-pressed="${inShop}" title="${t(inShop ? "In list" : "+ List")}">${inShop ? `&#10003; ${t("In list")}` : t("+ List")}</button>
+        ${canTake ? `<button type="button" class="btn quiet sm quick-use-btn" data-quick-use="${m.id}" title="${t("Used 1")}" aria-label="Take 1 of ${esc(m.name)}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg><span>${t("Take")}</span></button>` : ""}
+      </div>` : ""}
+    </div>
+  </div>`;
+}
+function item(m) {
+  const hasFilter = q() || personFilter !== "all";
+  const found = hasFilter ? (matches(m) ? "found" : "dim") : "";
+  const canTake = !isExpired(m) && m.qty > 0 && canEdit();
+  const inShop = inShoppingList(m);
+  const pTag = priorityTag(m);
   const sub = easy === "on"
     ? `${m.qty} ${esc(unitLabel(m.unit))}`
-    : `${esc(m.strength || m.form)} &bull; ${fmtExp(m)}`;
+    : `${m.qty} ${esc(unitLabel(m.unit))} &bull; ${fmtExp(m)}`;
   return `<div class="slot rb-anim-item">
     <div class="item pack-card ${m.rx ? "rx" : ""} ${isExpired(m) ? "expired" : ""} ${found}" data-drag="${m.id}" data-rb="tilt-card" data-tilt-max="7">
       <button type="button" class="pack-open-btn" data-open="${m.id}">
         <span class="pack-thumb">
-          <span class="pack-desktop-art"><span class="art">${packArt(m)}</span></span>
-          <span class="pack-mob-studio">
-            <img class="pack-studio-img" src="${esc(cardStudioImg(m))}" alt="" loading="lazy" draggable="false">
-            <span class="pack-thumb-scrim" aria-hidden="true"></span>
-            <span class="pack-stock-glass">
-              <span class="pack-stock-row"><span>${m.qty} ${esc(unitLabel(m.unit))}</span><small>${m.low ? `${t("Alert at")} ${m.low}` : esc(formLabel(m.form))}</small></span>
-              <span class="pack-meter"><i class="${meterTone}" style="width:${pct}%"></i></span>
-            </span>
-          </span>
+          <span class="art">${packArt(m)}</span>
           ${pTag}${m.rx ? `<span class="rx-stamp">Rx</span>` : ""}
         </span>
         <span class="pack-body">
@@ -1294,7 +1320,7 @@ function renderHomeFilteredSection() {
       <a href="#cabinet" class="btn quiet sm">${t("Open cabinet")} &rarr;</a>
     </div>
     ${shown.length
-      ? `<div class="ph-pack-grid">${shown.map(item).join("")}</div>`
+      ? `<div class="ph-pack-grid">${shown.map(homePackItem).join("")}</div>`
       : `<div class="panel"><p class="muted" style="margin:0">${t("No packs match this filter")}</p></div>`}`;
 }
 function refreshHomeFiltered() {
@@ -1309,13 +1335,6 @@ function refreshHomeFiltered() {
 const views = {
   home() {
     const hh = currentHousehold();
-    const allPlaces = places(), total = state.meds.length, iss = issues();
-    const urgent = [
-      ...state.meds.filter(isExpired),
-      ...state.meds.filter(m => !isExpired(m) && isSoon(m)),
-      ...state.meds.filter(m => !isExpired(m) && !isSoon(m) && (!!storageIssue(m) || isLow(m)))
-    ].slice(0, 4);
-
     const openedPacks = state.meds
       .map(m => ({ m, op: openStatus(m) }))
       .filter(x => !!x.op)
@@ -1335,111 +1354,15 @@ const views = {
       : `<div class="empty-note"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>${t("No drops or syrups marked opened yet.")}</span></div>`;
 
     const dupList = duplicates();
-    const rxCount = state.meds.filter(m => m.rx).length;
-    const otcCount = Math.max(0, total - rxCount);
-    const memberStripHtml = `<div class="member-pill-strip" role="group" aria-label="${t("Who is using MediShelf?")}"><span class="member-strip-lbl">${t("Active profile")}:</span>${state.members.map(m => `<button type="button" class="member-chip" data-member="${m.id}" data-me="${m.id === me().id ? 1 : 0}" aria-pressed="${m.id === me().id}"><b>${esc(m.name[0]?.toUpperCase())}</b><span>${esc(m.name)}</span></button>`).join("")}</div>`;
-
-    const safetyHtml = `
-      ${dupList.length
-        ? `<div class="banner warn" style="margin:.65rem 0 0"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. ${t("Taking both together can mean a double dose.")}</div>`
-        : `<p class="muted" style="margin:.6rem 0 0">${t("No duplicate salts across rooms.")}</p>`}
-      <div class="safety-split">
-        <div class="safety-stat" data-rb="tilt-card" data-tilt-max="5"><strong>${rxCount}</strong><small>${t("Doctor's prescription")}</small></div>
-        <div class="safety-stat" data-rb="tilt-card" data-tilt-max="5"><strong>${otcCount}</strong><small>${t("General (no prescription)")}</small></div>
-      </div>
-      ${memberStripHtml}
-      ${(state.careContact?.doctor || state.careContact?.phone) ? `<div class="code-line" style="margin-top:.65rem"><span><strong>${esc(state.careContact.doctor || t("Emergency & doctor contact"))}</strong></span>${state.careContact.phone ? `<a class="btn quiet sm" href="tel:${esc(state.careContact.phone)}">${esc(state.careContact.phone)}</a>` : ""}</div>` : ""}`;
-
-    const emptyStarter = !total && canEdit() ? `<div class="empty-start" style="margin-bottom:1.25rem">
-      <div><strong>${t("Start your household cabinet in 30 seconds")}</strong><p class="muted" style="margin:.2rem 0 0">${t("Add a common pack in one tap, or use + Add medicine above.")}</p></div>
-      <div class="row">
-        <button class="btn quiet sm" data-quick-add="Dolo 650">+ Dolo 650</button>
-        <button class="btn quiet sm" data-quick-add="ORS sachets">+ ORS sachets</button>
-        <button class="btn quiet sm" data-quick-add="Cetzine">+ Cetzine</button>
-      </div>
-    </div>` : "";
-
-    const logHtml = state.log.length
-      ? `<ul class="lines compact-log rb-anim-list">${state.log.slice(0, 5).map(e => `<li class="rb-anim-item"><span>${formatLogEntry(e, true)}</span><span class="log-date">${fmtDay(e.at)}</span></li>`).join("")}</ul>`
-      : `<p class="muted" style="margin-top:.5rem">${t("Changes made by anyone in the household appear here.")}</p>`;
-
-    const dupWarnMob = dupList.length
+    const dupWarn = dupList.length
       ? `<div class="banner warn" style="margin:0"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. ${t("Taking both together can mean a double dose.")}</div>`
       : "";
 
-    const todayStr = new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" });
-    const okCount = Math.max(0, total - iss.length);
-    const readyPct = total ? Math.round((okCount / total) * 100) : 100;
-    const topIssue = urgent[0] || null;
-    const checkedEntries = Object.entries(state.checks || {}).sort((a, b) => (b[1]?.at || 0) - (a[1]?.at || 0));
-    const latestCheck = checkedEntries[0];
+    const logHtml = state.log.length
+      ? `<ul class="lines compact-log rb-anim-list">${state.log.slice(0, 4).map(e => `<li class="rb-anim-item"><span>${formatLogEntry(e, true)}</span><span class="log-date">${fmtDay(e.at)}</span></li>`).join("")}</ul>`
+      : `<p class="muted" style="margin-top:.5rem">${t("Changes made by anyone in the household appear here.")}</p>`;
 
-    const deskHtml = `<div class="home-desk-wrap">
-      <section class="home-hero" ${ac({ trigger: "mount", distance: 28, duration: 0.65, blur: 4, stagger: 0.06 })}>
-        <h1 data-rb="typewriter">${t("Welcome back.")}</h1>
-        <p class="home-name">${esc(me().name)}</p>
-        <p class="home-summary">${esc(todayStr)} &bull; ${lang === "hi" ? `${total} ${t(total === 1 ? "item" : "items")} (${allPlaces.length} ${t("places")})` : `${total} ${t(total === 1 ? "item" : "items")} across ${allPlaces.length} ${allPlaces.length === 1 ? "place" : "places"}`}</p>
-        <div class="home-hero-actions">
-          <button type="button" class="btn sm rb-magnet" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
-          <a href="#cabinet" class="btn quiet sm rb-magnet">${t("Open cabinet")} &rarr;</a>
-        </div>
-      </section>
-      <div class="home-pulse-bar" ${ac({ trigger: "mount", distance: 32, tilt: 7, duration: 0.62, stagger: 0.07, delay: 0.08 })}>
-        <div class="pulse-col rb-spotlight" data-rb="tilt-card" data-tilt-max="4">
-          <div class="pulse-head">
-            <span class="pulse-kicker ${topIssue ? "warn" : ""}"><i class="pulse-dot"></i>${t("Needs attention")}</span>
-            ${topIssue ? `<button type="button" class="btn quiet sm" data-home-attn="1">${t("Review")} &rarr;</button>` : `<span class="tag ok">${t("All clear")}</span>`}
-          </div>
-          <div>
-            <strong class="pulse-title">${topIssue ? esc(topIssue.name) : t("All packs OK")}</strong>
-            <small class="pulse-sub">${topIssue ? `${esc(placeLabel(topIssue.location))} &bull; ${iss.length} ${t("flagged")}` : t("No expired strips, 28-day deadlines, or room warnings.")}</small>
-          </div>
-        </div>
-        <div class="pulse-col rb-spotlight" data-rb="tilt-card" data-tilt-max="4">
-          <div class="pulse-head">
-            <span class="pulse-kicker info"><i class="pulse-dot"></i>${t("Shelf check")}</span>
-            <a href="#check" class="btn quiet sm">${t("Check")} &rarr;</a>
-          </div>
-          <div>
-            <strong class="pulse-title">${latestCheck ? esc(placeLabel(latestCheck[0])) : esc(placeLabel(allPlaces[0] || "Cabinet"))}</strong>
-            <small class="pulse-sub">${latestCheck ? `${t("Checked")} ${fmtDay(latestCheck[1].at)}` : t("Not checked yet")}</small>
-          </div>
-        </div>
-        <div class="pulse-col rb-spotlight" data-rb="tilt-card" data-tilt-max="4">
-          <div class="pulse-head">
-            <span class="pulse-kicker"><i class="pulse-dot"></i>${t("Cabinet readiness")}</span>
-            <a href="#cabinet" class="btn quiet sm">${t("View")} &rarr;</a>
-          </div>
-          <div>
-            <strong class="pulse-title">${okCount} ${t("packs OK")} <span class="pulse-pct">&bull; <span data-rb="count-up" data-val="${readyPct}">${readyPct}</span>%</span></strong>
-            <div class="pulse-track"><i style="width:${readyPct}%"></i></div>
-          </div>
-        </div>
-      </div>
-      ${emptyStarter}
-      <div class="home-grid">
-        <div class="home-main">
-          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.1 })}>
-            <h2>${t("Opened bottle clocks")}</h2>
-            ${clocksHtml}
-          </section>
-          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.14 })}>
-            <h2>${t("Household safety snapshot")}</h2>
-            ${safetyHtml}
-          </section>
-        </div>
-        <div class="home-side">
-          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.14 })}>
-            <h2>${t("Recent changes")}</h2>
-            ${hh?.code ? `<div class="code-line"><span>${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
-            ${logHtml}
-          </section>
-        </div>
-      </div>
-    </div>`;
-
-    const mobHtml = `<div class="home-mob-wrap">
-      <section class="ph-hero">
+    return `<section class="ph-hero" ${ac({ trigger: "mount", distance: 20, duration: 0.5, blur: 3 })}>
         <p class="ph-hello">${t("Hello,")} ${esc(me().name)}</p>
         <h1 class="ph-greet">${timeGreeting()}</h1>
         <div class="ph-filter-row">
@@ -1460,29 +1383,27 @@ const views = {
       <div class="ph-home-grid">
         <div class="ph-spot-col">
           ${featuredStockCard(false)}
-          ${dupWarnMob}
-        </div>
-        <div class="ph-right-col">
-          <section class="ph-packs-sec" id="phHomePacksWrap">
-            ${renderHomeFilteredSection()}
-          </section>
-          <section class="panel" style="margin-top:0">
+          ${dupWarn}
+          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 28, duration: 0.58, delay: 0.1 })}>
             <h2>${t("Opened bottle clocks")}</h2>
             ${clocksHtml}
           </section>
-          <section class="panel" style="margin-top:0">
+        </div>
+        <div class="ph-right-col">
+          <section class="ph-packs-sec" id="phHomePacksWrap" ${ac({ trigger: "mount", distance: 26, duration: 0.55, delay: 0.06 })}>
+            ${renderHomeFilteredSection()}
+          </section>
+          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 28, duration: 0.58, delay: 0.14 })}>
             <h2>${t("Recent changes")}</h2>
             ${hh?.code ? `<div class="code-line"><span>${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
             ${logHtml}
           </section>
         </div>
-      </div>
-    </div>`;
-
-    return deskHtml + mobHtml;
+      </div>`;
   },
 
   cabinet() {
+    statusFilter = "all";
     const total = state.meds.length, ppl = peopleList();
     const dupList = duplicates();
     const dupHtml = dupList.length
@@ -1515,16 +1436,10 @@ const views = {
         <button type="button" class="btn sm rb-magnet" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
         </div>
       </div>
-      <div class="cab-status-strip" role="group" aria-label="${t("Quick status filters")}">
-        <button type="button" class="btn quiet sm" data-cab-status="all" aria-pressed="${statusFilter === "all"}">${lang === "hi" ? "सभी" : "All"}</button>
-        <button type="button" class="btn quiet sm" data-cab-status="rx" aria-pressed="${statusFilter === "rx"}">${t("Prescriptions")}</button>
-        <button type="button" class="btn quiet sm" data-cab-status="low" aria-pressed="${statusFilter === "low"}">${t("Low stock")}</button>
-        <button type="button" class="btn quiet sm" data-cab-status="soon" aria-pressed="${statusFilter === "soon"}">${t("Expiring soon")}</button>
-      </div>
       <p class="answer" id="answer" role="status">${answer()}</p>
       <div class="room-tabs" id="places">${placeRow()}</div>
       <div class="cab-layout">
-        <div class="cab-main">${emptyStarter}${dupHtml}<div id="stage">${stage() || `<div class="panel"><p class="muted" style="margin:0">${lang === "hi" ? "इस श्रेणी में अभी कोई दवा नहीं मिली।" : "No medicines match this filter yet."}</p></div>`}</div></div>
+        <div class="cab-main">${emptyStarter}${dupHtml}<div id="stage">${stage()}</div></div>
         <div class="cab-shop-col" ${ac({ trigger: "mount", distance: 30, duration: 0.58, delay: 0.08 })}><div id="cabShop">${renderShoppingPanel(true)}</div>${disposalHtml}</div>
       </div>`;
   },
