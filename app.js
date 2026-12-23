@@ -495,7 +495,13 @@ const HI = {
   "I understand this action cannot be undone.":"मैं समझता/समझती हूँ कि यह वापस नहीं हो सकता।",
   "This permanently removes your MediShelf account and sign-in data.":"इससे आपका MediShelf अकाउंट और लॉगिन डेटा हमेशा के लिए हट जाएगा।",
   "Signing in...":"साइन इन हो रहा है...", "Joining...":"जुड़ रहे हैं...", "Creating...":"अकाउंट बन रहा है...",
-  "Connecting Google...":"Google से जुड़ रहे हैं...", "Deleting...":"हटाया जा रहा है..."
+  "Connecting Google...":"Google से जुड़ रहे हैं...", "Deleting...":"हटाया जा रहा है...",
+  "Take":"लें",
+  "Cannot delete non-empty location":"दवा मौजूद होने के कारण यह जगह नहीं हटाई जा सकती",
+  "Keep at least one storage place":"कम से कम एक जगह रखना ज़रूरी है",
+  "View-only members cannot delete places":"सिर्फ देखने वाले सदस्य जगह नहीं हटा सकते",
+  "e.g. Dr. Mehta Clinic":"जैसे: डॉ. मेहता क्लिनिक",
+  "e.g. 98765 43210":"जैसे: 98765 43210"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -639,11 +645,24 @@ function tags(m) {
 function logIt(text) { state.log.unshift({ who: me().name, text, at: Date.now() }); state.log.length = Math.min(state.log.length, 40); }
 
 /* ---------- feedback: toast, sound, confetti ---------- */
+function hideToast() {
+  toastEl.classList.remove("show");
+  clearTimeout(toast.clearId);
+  toast.clearId = setTimeout(() => {
+    if (!toastEl.classList.contains("show")) {
+      toastEl.textContent = "";
+      toastEl.hidden = true;
+    }
+  }, 240);
+}
 function toast(msg, undo) {
   (dlg.open ? dlg : document.body).appendChild(toastEl);
+  clearTimeout(toast.id); clearTimeout(toast.clearId);
+  toastEl.hidden = false;
   toastEl.textContent = msg;
-  if (undo) { const b = document.createElement("button"); b.className = "btn quiet"; b.textContent = t("Undo"); b.onclick = () => { toastEl.classList.remove("show"); undo(); }; toastEl.appendChild(b); }
-  toastEl.classList.add("show"); clearTimeout(toast.id); toast.id = setTimeout(() => toastEl.classList.remove("show"), undo ? 6000 : 2600);
+  if (undo) { const b = document.createElement("button"); b.type = "button"; b.className = "btn quiet sm"; b.textContent = t("Undo"); b.onclick = () => { hideToast(); undo(); }; toastEl.appendChild(b); }
+  toastEl.classList.add("show");
+  toast.id = setTimeout(hideToast, undo ? 6000 : 2600);
 }
 function commit(logText, change, msg) {
   const before = JSON.stringify(state);
@@ -726,14 +745,14 @@ function renderShoppingPanel(inSidebar = false) {
           <label class="shop-item-label"><input type="checkbox" class="tick" data-buy="${x.medId}" ${x.done ? "checked" : ""}><span class="shop-item-txt"><strong>${esc(x.label)}</strong>${x.rx ? ` <small class="muted">(${t("Prescription")})</small>` : ""}<small class="muted" style="display:block">${esc(x.sub)}</small></span></label>
           <span class="shop-row-actions">
             <button type="button" class="btn quiet sm" data-act="edit" data-id="${x.medId}" ${lock()}>${t("Restocked")}</button>
-            <button type="button" class="shop-ico-btn del" data-shop-rm-auto="${x.medId}" title="${t("Remove")}" aria-label="${t("Remove")} ${esc(x.label)}" ${lock()}>&times;</button>
+            <button type="button" class="btn quiet sm shop-ico-btn del" data-shop-rm-auto="${x.medId}" title="${t("Remove")}" aria-label="${t("Remove")} ${esc(x.label)}" ${lock()}>&times;</button>
           </span>
         </li>`
       : `<li class="${x.done ? "done" : ""}">
           <label class="shop-item-label"><input type="checkbox" class="tick" data-buy-extra="${x.extraId}" ${x.done ? "checked" : ""}><span class="shop-item-txt"><strong>${esc(x.label)}</strong>${x.rx ? ` <small class="muted">(${t("Prescription")})</small>` : ""}${x.sub ? `<small class="muted" style="display:block">${esc(x.sub)}</small>` : ""}</span></label>
           <span class="shop-row-actions">
-            <button type="button" class="shop-ico-btn" data-shop-edit="${x.extraId}" title="${t("Edit")}" aria-label="${t("Edit")} ${esc(x.label)}" ${lock()}>&#9998;</button>
-            <button type="button" class="shop-ico-btn del" data-shop-rm-extra="${x.extraId}" title="${t("Remove")}" aria-label="${t("Remove")} ${esc(x.label)}" ${lock()}>&times;</button>
+            <button type="button" class="btn quiet sm shop-ico-btn" data-shop-edit="${x.extraId}" title="${t("Edit")}" aria-label="${t("Edit")} ${esc(x.label)}" ${lock()}>&#9998;</button>
+            <button type="button" class="btn quiet sm shop-ico-btn del" data-shop-rm-extra="${x.extraId}" title="${t("Remove")}" aria-label="${t("Remove")} ${esc(x.label)}" ${lock()}>&times;</button>
           </span>
         </li>`).join("")}</ul>`
     : `<p class="muted" style="margin-top:.55rem">${t("Nothing to buy.")}</p>`;
@@ -745,10 +764,10 @@ function renderShoppingPanel(inSidebar = false) {
     ${!inSidebar ? `<p class="muted" style="margin:.25rem 0 0">${t("Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.")}</p>` : ""}
     <form class="shop-add-form" data-shop-add-form="1">
       <input name="name" required maxlength="60" placeholder="${t("Add medicine to buy...")}" aria-label="${t("Add medicine to buy...")}" ${lock()}>
-      <button class="btn sm" ${lock()}>${t("Add")}</button>
+      <button class="btn quiet sm" ${lock()}>${t("Add")}</button>
     </form>
     ${listHtml}
-    ${entries.length ? `<div class="row" style="margin-top:.85rem"><button type="button" class="btn sm" data-act="copylist">${t("Copy list")}</button><button type="button" class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : ""}
+    ${entries.length ? `<div class="row" style="margin-top:.85rem"><button type="button" class="btn quiet sm" data-act="copylist">${t("Copy list")}</button><button type="button" class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : ""}
   </aside>`;
 }
 
@@ -771,8 +790,8 @@ function item(m) {
         </span>
       </button>
       ${canEdit() ? `<div class="pack-quick-bar">
-        <button type="button" class="quick-shop-btn" data-shop-toggle="${m.id}" aria-pressed="${inShop}" title="${t(inShop ? "In list" : "+ List")}">${inShop ? `&#10003; ${t("In list")}` : t("+ List")}</button>
-        ${canTake ? `<button type="button" class="quick-use-btn" data-quick-use="${m.id}" title="${t("Used 1")}" aria-label="Take 1 of ${esc(m.name)}">&minus;1</button>` : ""}
+        <button type="button" class="btn quiet sm quick-shop-btn" data-shop-toggle="${m.id}" aria-pressed="${inShop}" title="${t(inShop ? "In list" : "+ List")}">${inShop ? `&#10003; ${t("In list")}` : t("+ List")}</button>
+        ${canTake ? `<button type="button" class="btn quiet sm quick-use-btn" data-quick-use="${m.id}" title="${t("Used 1")}" aria-label="Take 1 of ${esc(m.name)}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg><span>${t("Take")}</span></button>` : ""}
       </div>` : ""}
     </div>
   </div>`;
@@ -786,21 +805,22 @@ function listRow(m) {
   return `<tr class="rb-anim-item ${found}" data-drag="${m.id}">
     <td><button type="button" class="list-pack-btn" data-open="${m.id}"><span class="mini">${packArt(m)}<span><strong>${esc(m.name)}${m.rx ? ` <span class="rx-stamp">Rx</span>` : ""}</strong><small class="muted">${esc(placeLabel(m.location))} &bull; ${fmtExp(m)}</small></span></span></button></td>
     <td>${pTag}</td>
-    <td><span class="row" style="justify-content:flex-end;gap:.35rem"><strong>${m.qty} ${esc(unitLabel(m.unit))}</strong>${canEdit() ? `<button type="button" class="btn quiet sm" data-shop-toggle="${m.id}" aria-pressed="${inShop}">${inShop ? `&#10003; ${t("In list")}` : t("+ List")}</button>` : ""}${canTake ? `<button type="button" class="btn quiet sm" data-quick-use="${m.id}" title="${t("Used 1")}">&minus;1</button>` : ""}</span></td>
+    <td><span class="row" style="justify-content:flex-end;gap:.35rem"><strong>${m.qty} ${esc(unitLabel(m.unit))}</strong>${canEdit() ? `<button type="button" class="btn quiet sm" data-shop-toggle="${m.id}" aria-pressed="${inShop}">${inShop ? `&#10003; ${t("In list")}` : t("+ List")}</button>` : ""}${canTake ? `<button type="button" class="btn quiet sm quick-use-btn" data-quick-use="${m.id}" title="${t("Used 1")}" aria-label="Take 1 of ${esc(m.name)}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg><span>${t("Take")}</span></button>` : ""}</span></td>
   </tr>`;
 }
 function placeRow() {
   const hasFilter = q() || personFilter !== "all";
   const iss = issues();
-  return places().map((loc, i) => {
-    const list = state.meds.filter(m => m.location === loc);
-    const bad = list.filter(m => isExpired(m) || isSoon(m) || isLow(m) || !!storageIssue(m)).length;
-    const cls = hasFilter ? (list.some(matches) ? "hit" : "dim") : "";
-    return `<button type="button" class="room-tab ${cls}" data-place="${i}" aria-pressed="${place === i}">${placeArt(loc)}<span>${esc(placeLabel(loc))}</span><small class="room-cnt">${list.length}</small>${bad ? `<span class="dot" title="${bad} ${t("need attention")}">${bad}</span>` : ""}</button>`;
-  }).join("") +
-    `<button type="button" class="room-tab" data-place="all" aria-pressed="${place === "all"}">${placeArt("shelves")}<span>${t("All places")}</span><small class="room-cnt">${state.meds.length}</small></button>` +
-    (iss.length ? `<button type="button" class="room-tab" data-place="attn" aria-pressed="${place === "attn"}"><span>${t("Needs attention")}</span><span class="dot">${iss.length}</span></button>` : "") +
-    (canEdit() ? `<button type="button" class="room-tab add-room" data-act="addPlaceDlg">+ ${t("Add place")}</button>` : "");
+  const warnIco = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>`;
+  return `<button type="button" class="room-tab" data-place="all" aria-pressed="${place === "all"}">${placeArt("shelves")}<span>${t("All places")}</span><small class="room-cnt">${state.meds.length}</small></button>` +
+    places().map((loc, i) => {
+      const list = state.meds.filter(m => m.location === loc);
+      const bad = list.filter(m => isExpired(m) || isSoon(m) || isLow(m) || !!storageIssue(m)).length;
+      const cls = hasFilter ? (list.some(matches) ? "hit" : "dim") : "";
+      return `<button type="button" class="room-tab ${cls}" data-place="${i}" aria-pressed="${place === i}">${placeArt(loc)}<span>${esc(placeLabel(loc))}</span><small class="room-cnt">${list.length}</small>${bad ? `<span class="dot" title="${bad} ${t("need attention")}">${bad}</span>` : ""}</button>`;
+    }).join("") +
+    (iss.length ? `<span class="room-sep" aria-hidden="true"></span><button type="button" class="room-tab attn" data-place="attn" aria-pressed="${place === "attn"}">${warnIco}<span>${t("Needs attention")}</span><span class="dot">${iss.length}</span></button>` : "") +
+    (canEdit() ? `<button type="button" class="btn quiet sm add-room-btn" data-act="addPlaceDlg">+ ${t("Add place")}</button>` : "");
 }
 function cabinet(loc) {
   const list = state.meds.filter(m => m.location === loc && (easy !== "on" || matchesPerson(m)));
@@ -1071,7 +1091,7 @@ const views = {
             <small class="muted">${lang === "hi" ? `खुलने के ${op.daysAgo} / ${op.limit} दिन` : `${op.daysAgo} of ${op.limit} days since opened`}</small>
           </button>`;
         }).join("")}</div>`
-      : `<p class="muted" style="margin:.6rem 0 0">${t("No drops or syrups marked opened yet.")}</p>`;
+      : `<div class="empty-note"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>${t("No drops or syrups marked opened yet.")}</span></div>`;
 
     const dupList = duplicates();
     const rxCount = state.meds.filter(m => m.rx).length;
@@ -1087,8 +1107,7 @@ const views = {
         <div class="safety-stat"><strong>${otcCount}</strong><small>${t("Everyday OTC")}</small></div>
       </div>
       ${memberStripHtml}
-      ${(state.careContact?.doctor || state.careContact?.phone) ? `<div class="code-line" style="margin-top:.65rem"><span><strong>${esc(state.careContact.doctor || t("Emergency & doctor contact"))}</strong></span>${state.careContact.phone ? `<a class="btn quiet sm" href="tel:${esc(state.careContact.phone)}">${esc(state.careContact.phone)}</a>` : ""}</div>` : ""}
-      <p class="muted" style="margin:.65rem 0 0;font-size:var(--fs-sm)">${t("Emergency (India): 112")}</p>`;
+      ${(state.careContact?.doctor || state.careContact?.phone) ? `<div class="code-line" style="margin-top:.65rem"><span><strong>${esc(state.careContact.doctor || t("Emergency & doctor contact"))}</strong></span>${state.careContact.phone ? `<a class="btn quiet sm" href="tel:${esc(state.careContact.phone)}">${esc(state.careContact.phone)}</a>` : ""}</div>` : ""}`;
 
     const emptyStarter = !total && canEdit() ? `<div class="empty-start" style="margin-bottom:1.25rem">
       <div><strong>${t("Start your household cabinet in 30 seconds")}</strong><p class="muted" style="margin:.2rem 0 0">${t("Add a common pack in one tap, or use + Add medicine above.")}</p></div>
@@ -1116,7 +1135,7 @@ const views = {
         <p class="home-summary">${esc(todayStr)} &bull; ${lang === "hi" ? `${total} ${t(total === 1 ? "item" : "items")} (${allPlaces.length} ${t("places")})` : `${total} ${t(total === 1 ? "item" : "items")} across ${allPlaces.length} ${allPlaces.length === 1 ? "place" : "places"}`}</p>
         <div class="home-hero-actions">
           <button type="button" class="btn sm rb-magnet" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
-          <a href="#cabinet" class="btn quiet sm rb-magnet">${t("Open cabinet")}</a>
+          <a href="#cabinet" class="btn quiet sm rb-magnet">${t("Open cabinet")} &rarr;</a>
         </div>
       </section>
       <div class="home-pulse-bar" ${ac({ trigger: "mount", distance: 32, duration: 0.62, stagger: 0.07, delay: 0.08 })}>
@@ -1190,7 +1209,13 @@ const views = {
         <button class="btn quiet sm" data-quick-add="Cetzine">+ Cetzine</button>
       </div>
     </div>` : "";
-    return `<div class="cab-bar" ${ac({ trigger: "mount", distance: 22, duration: 0.48 })}>
+    return `<div class="home-head" style="margin-bottom:.9rem" ${ac({ trigger: "mount", distance: 22, duration: 0.48, blur: 3 })}>
+        <div>
+          <h1 data-rb="blur-text">${t("Cabinet")}</h1>
+          <p class="subhead" style="margin:0">${lang === "hi" ? `${places().length} ${t("places")} &bull; ${total} ${t(total === 1 ? "item" : "items")}` : `${places().length} places &bull; ${total} ${total === 1 ? "item" : "items"}`}</p>
+        </div>
+      </div>
+      <div class="cab-bar" ${ac({ trigger: "mount", distance: 22, duration: 0.48 })}>
         <input class="cab-search" id="q" type="search" placeholder="${t("Search by medicine name or salt")}" aria-label="${t("Search by medicine name or salt")}" value="${esc(query)}">
         <div class="row">
           ${customSelect({ value: personFilter, options: [["all", t("All family")], ...ppl.map(p => [p, personLabel(p)])], extra: 'data-person-select="1"' })}
@@ -1356,8 +1381,8 @@ const views = {
           <p class="settings-kicker">${t("Household")}</p>
           <h2>${t("Household")} &amp; ${t("Storage places")}</h2>
           ${session?.type === "demo"
-            ? `<div class="code-line"><span>${t("Signed in as")} <strong>${t("Local Demo User")}</strong> &bull; ${t("Family code")}: <strong>${DEMO_CODE}</strong></span><span class="row" style="gap:.4rem"><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${DEMO_CODE}">${t("Copy code")}</button><button type="button" class="quiet-link-btn" data-act="resetDemo">${t("Reset demo data")}</button></span></div>`
-            : hh?.code ? `<div class="code-line"><span>${esc(hh.name)} &bull; ${t("Family code")}: <strong>${esc(hh.code)}</strong> ${hh.cloud ? `<span class="cloud-pill" style="${cloudStatus === "error" ? "background:var(--red-soft);color:var(--red)" : ""}"><i class="cloud-dot" style="${cloudStatus === "error" ? "background:var(--red)" : ""}"></i>${cloudStatus === "syncing" ? "Syncing..." : cloudStatus === "error" ? "Sync issue" : t("Cloud sync")}</span>` : ""}</span><span class="row" style="gap:.4rem">${hh.cloud ? `<button type="button" class="quiet-link-btn" data-act="syncNow">Sync now</button>` : ""}<button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button>${canEdit() ? `<button type="button" class="quiet-link-btn" data-act="regenCode">${t("New code")}</button>` : ""}</span></div>${hh.cloud && cloudErrMsg ? `<p class="auth-err" style="margin:.25rem 0 0;font-size:.82rem">${esc(cloudErrMsg)}</p>` : ""}` : ""}
+            ? `<div class="code-line"><span>${t("Signed in as")} <strong>${t("Local Demo User")}</strong> &bull; ${t("Family code")}: <strong>${DEMO_CODE}</strong></span><span class="row" style="gap:.4rem"><button type="button" class="btn quiet sm" data-act="copyCode" data-code="${DEMO_CODE}">${t("Copy code")}</button><button type="button" class="btn quiet sm" data-act="resetDemo">${t("Reset demo data")}</button></span></div>`
+            : hh?.code ? `<div class="code-line"><span>${esc(hh.name)} &bull; ${t("Family code")}: <strong>${esc(hh.code)}</strong> ${hh.cloud ? `<span class="cloud-pill" style="${cloudStatus === "error" ? "background:var(--red-soft);color:var(--red)" : ""}"><i class="cloud-dot" style="${cloudStatus === "error" ? "background:var(--red)" : ""}"></i>${cloudStatus === "syncing" ? "Syncing..." : cloudStatus === "error" ? "Sync issue" : t("Cloud sync")}</span>` : ""}</span><span class="row" style="gap:.4rem">${hh.cloud ? `<button type="button" class="btn quiet sm" data-act="syncNow">Sync now</button>` : ""}<button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button>${canEdit() ? `<button type="button" class="btn quiet sm" data-act="regenCode">${t("New code")}</button>` : ""}</span></div>${hh.cloud && cloudErrMsg ? `<p class="auth-err" style="margin:.25rem 0 0;font-size:.82rem">${esc(cloudErrMsg)}</p>` : ""}` : ""}
           <div class="setting-row">
             <div style="width:100%">
               <strong>${t("Who is using MediShelf?")}</strong>
@@ -1373,11 +1398,18 @@ const views = {
             <div style="width:100%">
               <div class="row between" style="margin-bottom:.45rem">
                 <strong>${t("Storage places")}</strong>
-                <button type="button" class="quiet-link-btn" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
+                <button type="button" class="btn sm" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
               </div>
               <div>${places().map(loc => {
                 const cnt = state.meds.filter(m => m.location === loc).length;
-                return `<div class="place-setting-row"><span class="place-setting-left"><span class="place-setting-ico">${placeArt(loc)}</span><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted" style="display:inline">(${cnt})</small></span></span><span class="row" style="gap:.4rem">${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}${cnt === 0 && state.locations.includes(loc) && places().length > 1 ? `<button class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${lock()}>${t("Delete")}</button>` : ""}</span></div>`;
+                const delReason = !canEdit()
+                  ? t("View-only members cannot delete places")
+                  : places().length <= 1
+                    ? t("Keep at least one storage place")
+                    : (cnt > 0 || !state.locations.includes(loc))
+                      ? t("Cannot delete non-empty location")
+                      : "";
+                return `<div class="place-setting-row"><span class="place-setting-left"><span class="place-setting-ico">${placeArt(loc)}</span><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted" style="display:inline">(${cnt})</small></span></span>${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}<button type="button" class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${delReason ? `disabled title="${esc(delReason)}"` : ""} aria-label="${esc(`${t("Delete")} ${placeLabel(loc)}${delReason ? ` (${delReason})` : ""}`)}">${t("Delete")}</button></div>`;
               }).join("")}</div>
             </div>
           </div>
@@ -1400,7 +1432,9 @@ const views = {
           </div>
           <div class="setting-row">
             <div><strong>${t("Easy mode")}</strong><small>${t("Larger cards with simplified pack details for seniors.")}</small></div>
-            <button type="button" class="btn quiet sm" id="easy" aria-pressed="${easy === "on"}">${easy === "on" ? t("On") : t("Off")}</button>
+            <div class="seg seg-sm" id="easy" role="group" aria-label="${t("Easy mode")}">
+              <button type="button" data-easy="off" aria-pressed="${easy !== "on"}">${t("Off")}</button><button type="button" data-easy="on" aria-pressed="${easy === "on"}">${t("On")}</button>
+            </div>
           </div>
           <div class="setting-row">
             <div><strong>${t("Language")}</strong><small>${t("Switch UI, reference summaries, and Read Aloud voice.")}</small></div>
@@ -1410,15 +1444,17 @@ const views = {
           </div>
           <div class="setting-row">
             <div><strong>${t("Sound")}</strong><small>${t("Play gentle chimes when popping tablets or checking shelves.")}</small></div>
-            <button type="button" class="btn quiet sm" id="sound" aria-pressed="${sound === "on"}">${t(sound === "on" ? "Sound on" : "Sound off")}</button>
+            <div class="seg seg-sm" id="sound" role="group" aria-label="${t("Sound")}">
+              <button type="button" data-sound="off" aria-pressed="${sound !== "on"}">${t("Off")}</button><button type="button" data-sound="on" aria-pressed="${sound === "on"}">${t("On")}</button>
+            </div>
           </div>
           <div class="setting-row">
             <div style="width:100%">
               <strong>${t("Emergency & doctor contact")}</strong>
               <small>${lang === "hi" ? "होम पेज पर जल्दी दिखने के लिए सेव करें।" : "Shown on your Home card for quick family access."}</small>
               <form id="careContactForm" class="doctor-form">
-                <input name="doctor" placeholder="${t("Doctor or clinic name")}" value="${esc(care.doctor || "")}" maxlength="48" ${lock()}>
-                <input name="phone" placeholder="${t("Phone / helpline")}" value="${esc(care.phone || "")}" maxlength="24" ${lock()}>
+                <label class="doctor-field"><span>${t("Doctor or clinic name")}</span><input name="doctor" placeholder="${t("e.g. Dr. Mehta Clinic")}" value="${esc(care.doctor || "")}" maxlength="48" ${lock()}></label>
+                <label class="doctor-field"><span>${t("Phone / helpline")}</span><input name="phone" placeholder="${t("e.g. 98765 43210")}" value="${esc(care.phone || "")}" maxlength="24" ${lock()}></label>
                 <button class="btn sm" ${lock()}>${t("Save contact")}</button>
               </form>
             </div>
@@ -1994,20 +2030,20 @@ function initReactBits(scope = document) {
     }
   });
 
-  /* 1b. Typewriter greeting */
+  /* 1b. Typewriter greeting (without static cursor bar) */
   $$('[data-rb="typewriter"]', scope).forEach(el => {
     if (el.dataset.rbDone) return;
     el.dataset.rbDone = "1";
     const full = (el.textContent || "").trim();
     if (!full) return;
-    el.innerHTML = `<span class="tw-text"></span><span class="tw-cursor" aria-hidden="true"></span>`;
-    const txtEl = $(".tw-text", el);
+    el.textContent = "";
     const obj = { n: 0 };
     g.to(obj, {
       n: full.length,
       duration: Math.max(0.55, full.length * 0.055),
       ease: "none",
-      onUpdate() { txtEl.textContent = full.slice(0, Math.round(obj.n)); }
+      onUpdate() { el.textContent = full.slice(0, Math.round(obj.n)); },
+      onComplete() { el.textContent = full; }
     });
   });
 
@@ -2074,7 +2110,7 @@ function render() {
   const curLinks = $$("a[data-tab]", tabsEl);
   if (curLinks.length !== TABS.length || tabsEl.dataset.lang !== lang) {
     tabsEl.dataset.lang = lang;
-    tabsEl.innerHTML = TABS.map(([k, l]) => `<a href="#${k}" data-tab="${k}" ${k === v ? 'aria-current="page"' : ""}>${t(l)}${k === "cabinet" && n ? `<span class="count">${n}</span>` : ""}</a>`).join("");
+    tabsEl.innerHTML = TABS.map(([k, l]) => `<a href="#${k}" data-tab="${k}" ${k === v ? 'aria-current="page"' : ""}>${t(l)}${k === "cabinet" && n ? ` <span class="count" aria-label="${n} ${t("flagged")}">${n}</span>` : ""}</a>`).join("");
   } else {
     curLinks.forEach(a => {
       if (a.dataset.tab === v) a.setAttribute("aria-current", "page");
@@ -2082,9 +2118,13 @@ function render() {
       if (a.dataset.tab === "cabinet") {
         let cnt = $(".count", a);
         if (n) {
-          if (!cnt) { cnt = document.createElement("span"); cnt.className = "count"; a.appendChild(cnt); }
+          if (!cnt) { a.appendChild(document.createTextNode(" ")); cnt = document.createElement("span"); cnt.className = "count"; a.appendChild(cnt); }
           cnt.textContent = String(n);
-        } else if (cnt) cnt.remove();
+          cnt.setAttribute("aria-label", `${n} ${t("flagged")}`);
+        } else if (cnt) {
+          if (cnt.previousSibling?.nodeType === 3) cnt.previousSibling.remove();
+          cnt.remove();
+        }
       }
     });
   }
@@ -3405,8 +3445,8 @@ document.addEventListener("click", e => {
   }
   if (d.authTab) { authMode = d.authTab; authErr = ""; return dlg.open ? openDialog(authMarkup()) : render(); }
   if (b.id === "signOut") return actions.signOut();
-  if (b.id === "easy") { easy = easy === "on" ? "off" : "on"; pref("easy", easy); return render(); }
-  if (b.id === "sound") { sound = sound === "on" ? "off" : "on"; pref("sound", sound); beep(660); return render(); }
+  if (d.easy) { easy = d.easy; pref("easy", easy); return render(); }
+  if (d.sound) { sound = d.sound; pref("sound", sound); beep(660); return render(); }
   if (d.size) { size = d.size; pref("size", size); return render(); }
   if (d.warnDays) { warnDays = +d.warnDays; pref("warnDays", String(warnDays)); return render(); }
   if (d.toggleRole && session && state && canEdit()) {

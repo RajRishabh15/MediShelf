@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=19">
 </head>
 
 <body>
@@ -72,6 +72,9 @@
   <main id="view"></main>
 
   <footer class="wrap foot" id="appFoot">
+    <div class="foot-help">
+      <span data-t="Emergency (India): 112">Emergency (India): 112</span> &bull; <a href="tel:112" aria-label="Call 112">tel: 112</a>
+    </div>
     <p
       data-t="MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.">
     </p>
@@ -79,14 +82,14 @@
   </footer>
 
   <dialog id="dlg"></dialog>
-  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
-  <script src="firebase-config.js?v=14"></script>
-  <script src="data.js?v=14"></script>
-  <script src="art.js?v=14"></script>
-  <script src="app.js?v=14"></script>
+  <script src="firebase-config.js?v=19"></script>
+  <script src="data.js?v=19"></script>
+  <script src="art.js?v=19"></script>
+  <script src="app.js?v=19"></script>
 </body>
 
 </html>
