@@ -1409,7 +1409,7 @@ const views = {
                     : (cnt > 0 || !state.locations.includes(loc))
                       ? t("Cannot delete non-empty location")
                       : "";
-                return `<div class="place-setting-row"><span class="place-setting-left"><span class="place-setting-ico">${placeArt(loc)}</span><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted" style="display:inline">(${cnt})</small></span></span>${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}<button type="button" class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${delReason ? `disabled title="${esc(delReason)}"` : ""} aria-label="${esc(`${t("Delete")} ${placeLabel(loc)}${delReason ? ` (${delReason})` : ""}`)}">${t("Delete")}</button></div>`;
+                return `<div class="place-setting-row"><span class="place-setting-left"><span class="place-setting-ico">${placeArt(loc)}</span><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted" style="display:inline">(${cnt})</small></span></span>${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}<button type="button" class="btn quiet sm place-del-btn" data-act="delPlace" data-place-name="${esc(loc)}" ${delReason ? `disabled title="${esc(delReason)}"` : `title="${esc(t("Delete"))}"`} aria-label="${esc(`${t("Delete")} ${placeLabel(loc)}${delReason ? ` (${delReason})` : ""}`)}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></div>`;
               }).join("")}</div>
             </div>
           </div>
@@ -1418,31 +1418,31 @@ const views = {
         <div class="panel rb-spotlight" style="margin-top:0">
           <p class="settings-kicker">${t("Quick guide")}</p>
           <h2>${t("Preferences & backup")}</h2>
-          <div class="setting-row">
+          <div class="setting-row setting-pair">
             <div><strong>${t("Text size")}</strong><small>${t("Scale labels and buttons across the app.")}</small></div>
             <div class="seg seg-sm" role="group" aria-label="Text size">
               <button type="button" data-size="1" aria-pressed="${size === "1"}">A</button><button type="button" data-size="1.15" aria-pressed="${size === "1.15"}">A+</button><button type="button" data-size="1.3" aria-pressed="${size === "1.3"}">A++</button>
             </div>
           </div>
-          <div class="setting-row">
+          <div class="setting-row setting-pair">
             <div><strong>${t("Expiry alert window")}</strong><small>${t("Warn before expiry")}</small></div>
             <div class="seg seg-sm" role="group" aria-label="${t("Expiry alert window")}">
               <button type="button" data-warn-days="30" aria-pressed="${warnDays === 30}">${t("30 days")}</button><button type="button" data-warn-days="60" aria-pressed="${warnDays === 60}">${t("60 days")}</button><button type="button" data-warn-days="90" aria-pressed="${warnDays === 90}">${t("90 days")}</button>
             </div>
           </div>
-          <div class="setting-row">
+          <div class="setting-row setting-pair">
             <div><strong>${t("Easy mode")}</strong><small>${t("Larger cards with simplified pack details for seniors.")}</small></div>
             <div class="seg seg-sm" id="easy" role="group" aria-label="${t("Easy mode")}">
               <button type="button" data-easy="off" aria-pressed="${easy !== "on"}">${t("Off")}</button><button type="button" data-easy="on" aria-pressed="${easy === "on"}">${t("On")}</button>
             </div>
           </div>
-          <div class="setting-row">
+          <div class="setting-row setting-pair">
             <div><strong>${t("Language")}</strong><small>${t("Switch UI, reference summaries, and Read Aloud voice.")}</small></div>
             <div class="seg seg-sm" role="group" aria-label="${t("Language")}">
               <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">English</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
             </div>
           </div>
-          <div class="setting-row">
+          <div class="setting-row setting-pair">
             <div><strong>${t("Sound")}</strong><small>${t("Play gentle chimes when popping tablets or checking shelves.")}</small></div>
             <div class="seg seg-sm" id="sound" role="group" aria-label="${t("Sound")}">
               <button type="button" data-sound="off" aria-pressed="${sound !== "on"}">${t("Off")}</button><button type="button" data-sound="on" aria-pressed="${sound === "on"}">${t("On")}</button>
@@ -1467,6 +1467,7 @@ const views = {
                 <button type="button" class="btn quiet sm" data-act="shareCabinet">${t("Copy link")}</button>
                 <button type="button" class="btn quiet sm" data-act="backup">${t("Copy backup")}</button>
                 <button type="button" class="btn quiet sm" data-act="restore" ${lock()}>${t("Restore backup")}</button>
+                <button type="button" class="btn quiet sm" data-act="signOut">${t("Sign out")}</button>
                 <button type="button" class="btn danger sm" data-act="clear" ${lock()}>${t("Remove all medicines")}</button>
                 ${session?.type !== "demo" ? `<button type="button" class="btn danger sm" data-act="deleteAccount">${t("Delete account")}</button>` : ""}
               </div>
@@ -1477,6 +1478,16 @@ const views = {
   }
 };
 const TABS = [["home","Home"],["cabinet","Cabinet"],["info","Info"],["check","Check"],["settings","Settings"]];
+function tabArt(k) {
+  const svgs = {
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9 20v-6h6v6"/>',
+    cabinet: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 14h18"/><path d="M12 7v4"/><path d="M10 9h4"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    check: '<path d="M9 11l3 3L21 5"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 0 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
+  };
+  return `<svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${svgs[k] || ""}</svg>`;
+}
 const current = () => { const h = location.hash.split("=")[0].slice(1); if (h === "alerts") return "cabinet"; return views[h] ? h : h === "family" ? "settings" : "home"; };
 
 function authMarkup() {
@@ -2081,8 +2092,7 @@ function render() {
   $("#appFoot").hidden = !signedIn;
   $("#landNav").hidden = signedIn;
   const whoWrap = $("#whoWrap"); if (whoWrap) whoWrap.hidden = !signedIn;
-  $("#signOut").hidden = !signedIn;
-  $("#signOut").textContent = t("Sign out");
+  if ($("#signOut")) { $("#signOut").hidden = !signedIn; $("#signOut").textContent = t("Sign out"); }
   if (!signedIn) {
     pillCache.delete("main-tabs");
     if ($("#whoBtn")) $("#whoBtn").textContent = "";
@@ -2110,7 +2120,7 @@ function render() {
   const curLinks = $$("a[data-tab]", tabsEl);
   if (curLinks.length !== TABS.length || tabsEl.dataset.lang !== lang) {
     tabsEl.dataset.lang = lang;
-    tabsEl.innerHTML = TABS.map(([k, l]) => `<a href="#${k}" data-tab="${k}" ${k === v ? 'aria-current="page"' : ""}>${t(l)}${k === "cabinet" && n ? ` <span class="count" aria-label="${n} ${t("flagged")}">${n}</span>` : ""}</a>`).join("");
+    tabsEl.innerHTML = TABS.map(([k, l]) => `<a href="#${k}" data-tab="${k}" ${k === v ? 'aria-current="page"' : ""}>${tabArt(k)}<span>${t(l)}</span>${k === "cabinet" && n ? ` <span class="count" aria-label="${n} ${t("flagged")}">${n}</span>` : ""}</a>`).join("");
   } else {
     curLinks.forEach(a => {
       if (a.dataset.tab === v) a.setAttribute("aria-current", "page");
