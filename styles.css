@@ -756,29 +756,60 @@ body:not(.landing) .top {
   min-width: 0
 }
 
-.ph-search-circle {
+.ph-search-box {
   width: 2.85rem;
   height: 2.85rem;
+  border-radius: var(--r-pill);
+  border: 1px solid #121715;
+  background: #121715;
+  display: flex;
+  align-items: center;
+  flex: none;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(18, 23, 21, .16);
+  transition: width .38s cubic-bezier(.22, 1, .36, 1), background .24s ease, border-color .24s ease, box-shadow .24s ease
+}
+
+.ph-search-box.is-open {
+  width: min(17.5rem, calc(100vw - 2.2rem));
+  background: #fff;
+  border-color: #165448;
+  box-shadow: 0 6px 18px rgba(22, 84, 72, .12)
+}
+
+.ph-search-box:focus-within.is-open {
+  box-shadow: 0 0 0 3px rgba(22, 84, 72, .14), 0 6px 18px rgba(22, 84, 72, .12)
+}
+
+.ph-search-circle {
+  width: 2.75rem;
+  height: 2.75rem;
   border-radius: 50%;
   border: 0;
-  background: #121715;
+  background: transparent;
   color: #fff;
   display: grid;
   place-items: center;
   flex: none;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(18, 23, 21, .16);
-  transition: transform .16s ease, background .16s ease
+  transition: width .32s cubic-bezier(.22, 1, .36, 1), height .32s cubic-bezier(.22, 1, .36, 1), margin .32s ease, background .24s ease
 }
 
-.ph-search-circle:hover {
-  transform: scale(1.05);
+.ph-search-box:hover:not(.is-open) {
+  background: #165448;
+  border-color: #165448
+}
+
+.ph-search-box.is-open .ph-search-circle {
+  width: 2.22rem;
+  height: 2.22rem;
+  margin-left: .26rem;
   background: #165448
 }
 
 .ph-search-circle svg {
-  width: 1.15rem;
-  height: 1.15rem
+  width: 1.12rem;
+  height: 1.12rem
 }
 
 .ph-chip-strip {
@@ -789,6 +820,7 @@ body:not(.landing) .top {
   scrollbar-width: none;
   padding-block: .15rem;
   -webkit-overflow-scrolling: touch;
+  flex: 1;
   min-width: 0
 }
 
@@ -825,23 +857,32 @@ body:not(.landing) .top {
   box-shadow: 0 6px 14px rgba(22, 84, 72, .22)
 }
 
-.ph-search-wrap {
-  width: 100%;
-  margin-top: .45rem;
-  max-width: 28rem
-}
-
 .ph-search-input {
-  width: 100%;
-  min-height: 2.7rem;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--line);
-  background: #fff;
-  padding: 0 1.1rem;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  padding: 0;
   font: inherit;
   font-size: var(--fs-sm);
   color: #111815;
-  box-shadow: 0 4px 12px rgba(17, 60, 53, .05)
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .22s ease, padding .28s ease
+}
+
+.ph-search-box.is-open .ph-search-input {
+  flex: 1;
+  width: auto;
+  padding: 0 .88rem 0 .52rem;
+  opacity: 1;
+  pointer-events: auto
+}
+
+.ph-search-input:focus {
+  outline: none
 }
 
 .ph-home-grid {

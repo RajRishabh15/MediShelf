@@ -1366,18 +1366,18 @@ const views = {
         <p class="ph-hello">${t("Hello,")} ${esc(me().name)}</p>
         <h1 class="ph-greet">${timeGreeting()}</h1>
         <div class="ph-filter-row">
-          <button type="button" class="ph-search-circle" id="phSearchToggle" data-ph-search="1" aria-label="${t("Search")}" aria-expanded="${homeSearchOpen || !!homeQuery}">
-            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          </button>
+          <div class="ph-search-box ${homeSearchOpen || homeQuery ? "is-open" : ""}" id="phSearchBox">
+            <button type="button" class="ph-search-circle" id="phSearchToggle" data-ph-search="1" aria-label="${t("Search")}" aria-expanded="${homeSearchOpen || !!homeQuery}">
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            </button>
+            <input type="search" id="phHomeSearch" class="ph-search-input" placeholder="${t("Search medicines or salts...")}" aria-label="${t("Search medicines or salts...")}" value="${esc(homeQuery)}" tabindex="${homeSearchOpen || homeQuery ? "0" : "-1"}">
+          </div>
           <div class="ph-chip-strip" role="group" aria-label="${t("Quick status filters")}">
             <button type="button" class="ph-chip" data-ph-filter="all" aria-pressed="${homeFilter === "all"}">${t("All packs")}</button>
             <button type="button" class="ph-chip" data-ph-filter="rx" aria-pressed="${homeFilter === "rx"}">${t("Prescriptions")}</button>
             <button type="button" class="ph-chip" data-ph-filter="low" aria-pressed="${homeFilter === "low"}">${t("Low stock")}</button>
             <button type="button" class="ph-chip" data-ph-filter="soon" aria-pressed="${homeFilter === "soon"}">${t("Expiring soon")}</button>
           </div>
-        </div>
-        <div class="ph-search-wrap" id="phHomeSearchWrap" ${homeSearchOpen || homeQuery ? "" : "hidden"}>
-          <input type="search" id="phHomeSearch" class="ph-search-input" placeholder="${t("Search medicines or salts...")}" aria-label="${t("Search medicines or salts...")}" value="${esc(homeQuery)}">
         </div>
       </section>
       <div class="ph-home-grid">
@@ -3900,10 +3900,13 @@ document.addEventListener("click", e => {
   if (d.homeAttn || b.id === "headAlerts") { place = issues().length ? "attn" : "all"; history.replaceState(null, "", "#cabinet"); return render(); }
   if (d.phFilter) { homeFilter = d.phFilter; return refreshHomeFiltered(); }
   if (d.phSearch) {
-    homeSearchOpen = !homeSearchOpen || !!homeQuery;
-    const w = $("#phHomeSearchWrap"), inp = $("#phHomeSearch");
-    if (w) { w.hidden = !homeSearchOpen; if (homeSearchOpen) inp?.focus(); }
+    const box = $("#phSearchBox"), inp = $("#phHomeSearch");
+    if (homeSearchOpen && homeQuery.trim()) { inp?.focus(); inp?.select?.(); return; }
+    homeSearchOpen = !homeSearchOpen;
+    if (box) box.classList.toggle("is-open", homeSearchOpen);
+    if (inp) inp.tabIndex = homeSearchOpen ? 0 : -1;
     b.setAttribute("aria-expanded", String(homeSearchOpen));
+    if (homeSearchOpen) setTimeout(() => inp?.focus(), 140);
     return;
   }
   if (d.homePlace !== undefined) { place = +d.homePlace; history.replaceState(null, "", "#cabinet"); return render(); }
@@ -3974,6 +3977,13 @@ document.addEventListener("keydown", e => {
     e.preventDefault();
     clearTimeout(iqTimer);
     searchLiveInfo(true);
+  }
+  if (e.key === "Escape" && e.target?.id === "phHomeSearch" && session && state) {
+    homeQuery = ""; homeSearchOpen = false;
+    e.target.value = ""; e.target.tabIndex = -1;
+    $("#phSearchBox")?.classList.remove("is-open");
+    $("#phSearchToggle")?.setAttribute("aria-expanded", "false");
+    refreshHomeFiltered();
   }
 });
 document.addEventListener("change", e => {
