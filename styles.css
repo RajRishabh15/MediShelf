@@ -3651,6 +3651,10 @@ dialog::backdrop {
 
 .sheet {
   padding: 1.35rem 1.5rem 1.45rem;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   max-height: 90dvh;
   overscroll-behavior: contain
@@ -3772,8 +3776,29 @@ dialog:has(#addPlaceModal) .sheet {
 
 .form {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: .8rem
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: .8rem;
+  min-width: 0;
+  max-width: 100%
+}
+
+.form>* {
+  min-width: 0;
+  max-width: 100%
+}
+
+.form input:not([type=checkbox]):not([type=file]),
+.form select,
+.form textarea {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%
+}
+
+.form input[type=file] {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%
 }
 
 .form label {
@@ -5278,35 +5303,47 @@ body.landing main {
   }
 
   dialog {
-    width: calc(100% - 1rem);
+    width: calc(100vw - 1rem);
+    max-width: calc(100vw - 1rem);
     max-height: 94dvh;
     border-radius: 20px
   }
 
   dialog:has(#addPlaceModal) {
-    width: calc(100% - 1rem)
+    width: calc(100vw - 1rem);
+    max-width: calc(100vw - 1rem)
   }
 
   .sheet {
-    padding: 1rem 1rem 1.2rem;
-    max-height: 94dvh
+    padding: 1rem .95rem 1.2rem;
+    max-height: 94dvh;
+    overflow-x: hidden
   }
 
   .form,
   .auth-form {
-    grid-template-columns: 1fr
+    grid-template-columns: minmax(0, 1fr)
   }
 
   .barcode-bar {
-    padding: .7rem
+    padding: .75rem;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0
   }
 
   .barcode-actions {
-    width: 100%
+    width: 100%;
+    min-width: 0
   }
 
   .barcode-actions .btn {
-    flex: 1 1 auto
+    flex: 1 1 calc(50% - .25rem);
+    min-width: 0
+  }
+
+  .barcode-actions #lookupBarcodeBtn {
+    flex: 1 1 100%
   }
 
   .blister {
@@ -5471,19 +5508,26 @@ body.landing main {
   background: var(--cream);
   border: 1.5px solid var(--line);
   border-radius: 14px;
-  padding: .75rem .9rem
+  padding: .75rem .9rem;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden
 }
 
 .barcode-bar label {
   flex: 1 1 11rem;
-  min-width: 0
+  min-width: 0;
+  max-width: 100%
 }
 
 .barcode-actions {
   display: flex;
   gap: .45rem;
   flex-wrap: wrap;
-  align-items: center
+  align-items: center;
+  min-width: 0;
+  max-width: 100%
 }
 
 .cam-viewfinder {
@@ -5494,7 +5538,15 @@ body.landing main {
   border: 2px solid var(--green);
   aspect-ratio: 16/9;
   max-height: 15rem;
-  width: 100%
+  width: 100%;
+  min-width: 0;
+  max-width: 100%
+}
+
+#barcodeStatus {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere
 }
 
 .cam-viewfinder video {
@@ -5525,7 +5577,9 @@ body.landing main {
   font-weight: 700;
   padding: .22rem .65rem;
   border-radius: 999px;
-  white-space: nowrap
+  max-width: calc(100% - 1rem);
+  white-space: normal;
+  text-align: center
 }
 
 @keyframes scanLaser {
