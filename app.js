@@ -408,6 +408,7 @@ const HI = {
   "Backup":"बैकअप", "Share household link":"परिवार का लिंक शेयर करें", "Copy link":"लिंक कॉपी करें",
   "Cool & dry":"ठंडी और सूखी जगह", "Warm / steam risk":"गर्मी या भाप वाली जगह", "Fridge (2-8°C)":"फ्रिज (2-8°C)", "Travel / heat risk":"सफर / गर्मी वाली जगह",
   "MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.":"MediShelf कोई दवा या डोज़ नहीं बताता। दवा लेने से पहले डॉक्टर या केमिस्ट से पूछें। इमरजेंसी में 112 पर कॉल करें।",
+  "MediShelf shares general medicine info only — ask a doctor or pharmacist before taking anything.":"MediShelf सिर्फ सामान्य जानकारी देता है — दवा लेने से पहले डॉक्टर या केमिस्ट से पूछें।",
   "Prototype: data is saved only in this browser.":"प्रोटोटाइप: डेटा सिर्फ इसी ब्राउज़र में सेव रहता है।",
   "Local prototype: accounts and demo data are saved in this browser.":"यह लोकल प्रोटोटाइप है: अकाउंट और डेटा सिर्फ इसी ब्राउज़र में सेव रहता है।",
   "Sign in":"साइन इन करें", "Create account":"नया अकाउंट बनाएँ", "Family code":"फैमिली कोड", "Sign in with family code":"फैमिली कोड से खोलें", "Your name (optional)":"आपका नाम (ज़रूरी नहीं)", "Copy code":"कोड कॉपी करें", "Sign out":"साइन आउट", "Sign in as Demo User":"डेमो अकाउंट से खोलें",
@@ -1551,9 +1552,9 @@ function landingView() {
           <p class="land-sub">${hi ? "घर में कौन-सी दवा कहाँ रखी है, तुरंत पता चल जाए।" : "Know what medicines are at home, before anyone has to look."}</p>
           <div class="land-cta" style="margin-top:.55rem">
             <button type="button" class="btn rb-magnet" data-act="signInDemo">${hi ? "डेमो घर देख कर समझें" : "Open sample home"} &rarr;</button>
-            <button type="button" class="btn quiet rb-magnet" data-act="openAuth" data-mode="signup">${hi ? "अपना घर जोड़ें" : "Set up your home"}</button>
+            <button type="button" class="btn quiet rb-magnet" data-act="openAuth" data-mode="signup">${hi ? "अपना घर जोड़ें" : "Set up your home"} &rarr;</button>
           </div>
-          <p class="land-note">${hi ? "क्या आपके पास पहले से फैमिली कोड है?" : "Already have a family code?"} <button type="button" class="land-link-inline" data-act="openAuth" data-mode="code">${hi ? "कोड से खोलें" : "Join with your code"}</button></p>
+          <p class="land-note"><span>${hi ? "क्या आपके पास पहले से फैमिली कोड है?" : "Already have a family code?"}</span><button type="button" class="land-link-inline" data-act="openAuth" data-mode="code">${hi ? "कोड से खोलें" : "Join with your code"}</button></p>
         </div>
         <div class="hero-facts" ${ac({ trigger: "mount", distance: 26, duration: 0.6, stagger: 0.06, delay: 0.18 })}>
           <div class="hero-fact"><strong>17 ${hi ? "घरेलू साल्ट" : "common salts"}</strong><span>${hi ? "ऑफलाइन हिंदी व अंग्रेज़ी में" : "Saved offline in EN & हिन्दी"}</span></div>
@@ -1618,7 +1619,7 @@ function landingView() {
           <img src="assets/home-care.jpg" alt="Mother and daughter sorting home medicine packs together" class="about-photo">
         </div>
         <div class="about-body" ${ac({ direction: "horizontal", distance: 56, duration: 0.78, stagger: 0.06, threshold: 0.12 })}>
-          <p class="land-kicker">${hi ? "MediShelf के बारे में" : "WHY MEDISHELF"}</p>
+          <p class="land-kicker">${hi ? "MediShelf के बारे में" : "THE MEDISHELF DIFFERENCE"}</p>
           <h2 class="serif-h2">${hi ? "घर की दवा संभालने के लिए,<br><em>इलाज बताने के लिए नहीं।</em>" : "Made for organizing your shelf,<br><em>never for prescribing.</em>"}</h2>
           <p class="muted">${hi
             ? "ज़्यादातर ऐप सिर्फ रोज़ दवा खाने का अलार्म लगाते हैं। MediShelf एक दूसरी रोज़ की परेशानी हल करता है: घर में पहले से रखी दवाओं का हिसाब रखना, कौन-सी दवा किस दराज़ में है यह जानना, और एक ही साल्ट की दवा दोबारा खरीदने से बचना।"
@@ -1654,15 +1655,17 @@ function landingView() {
           <h2 class="serif-h2">${hi ? "घर में कब सबसे ज़्यादा काम आता है" : "Where this helps most"}</h2>
         </div>
         <div class="story-carousel" ${ac({ distance: 44, scale: 0.96, duration: 0.72, threshold: 0.12 })}>
-          <button type="button" class="story-nav" data-land-story="-1" aria-label="Previous example">&larr;</button>
           <div class="story-quote-card rb-spotlight" id="storyCard">
             <span class="quote-mark">&ldquo;</span>
             <p>${esc(st.quote)}</p>
             <strong>${esc(st.name)}</strong>
             <small class="muted">${esc(st.role)}</small>
-            <span class="story-step">${idx + 1} / ${landStories.length}</span>
           </div>
-          <button type="button" class="story-nav" data-land-story="1" aria-label="Next example">&rarr;</button>
+          <div class="story-controls">
+            <button type="button" class="btn quiet story-nav" data-land-story="-1" aria-label="Previous example">&larr;</button>
+            <span class="story-step">${idx + 1} / ${landStories.length}</span>
+            <button type="button" class="btn quiet story-nav" data-land-story="1" aria-label="Next example">&rarr;</button>
+          </div>
         </div>
       </div>
     </section>
@@ -1682,18 +1685,25 @@ function landingView() {
 
     <footer class="land-foot">
       <div class="wrap land-foot-in">
-        <div>
-          <strong>MediShelf</strong>
-          <p class="muted" style="margin:.15rem 0 0;font-size:.86rem">${t("MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.")}</p>
+        <div class="land-foot-brand">
+          <a class="brand foot-brand" href="#top">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+              <rect x="2" y="3" width="28" height="26" rx="3" />
+              <path d="M2 20h28" />
+              <path class="plus" d="M16 7v9M11.5 11.5h9" />
+            </svg>
+            MediShelf
+          </a>
+          <p class="foot-note">${t("MediShelf shares general medicine info only — ask a doctor or pharmacist before taking anything.")}</p>
         </div>
         <div class="land-foot-links">
           <a href="#top">${t("Home")}</a>
           <a href="#features">${t("How it helps")}</a>
           <a href="#about">${t("About")}</a>
+          <a class="foot-emerg" href="tel:112" aria-label="Call 112 emergency helpline"><span class="foot-dot" aria-hidden="true"></span><span>${t("Emergency (India): 112")}</span></a>
         </div>
-        <div class="land-foot-langs">
-          <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button>
-          <button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
+        <div class="seg seg-sm" role="group" aria-label="${t("Language")}">
+          <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
         </div>
       </div>
     </footer>
@@ -2092,7 +2102,7 @@ function render() {
   $("#appFoot").hidden = !signedIn;
   $("#landNav").hidden = signedIn;
   const whoWrap = $("#whoWrap"); if (whoWrap) whoWrap.hidden = !signedIn;
-  if ($("#signOut")) { $("#signOut").hidden = !signedIn; $("#signOut").textContent = t("Sign out"); }
+  if ($("#signOut")) { $("#signOut").hidden = !signedIn; $("#signOut").title = t("Sign out"); $("#signOut").setAttribute("aria-label", t("Sign out")); }
   if (!signedIn) {
     pillCache.delete("main-tabs");
     if ($("#whoBtn")) $("#whoBtn").textContent = "";
