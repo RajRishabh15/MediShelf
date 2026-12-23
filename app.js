@@ -1458,8 +1458,7 @@ function authMarkup() {
       <p class="auth-err" role="alert">${esc(authErr)}</p>
       <button class="btn full" ${authBusy ? "disabled" : ""}>${authBusy === "login" ? `<span class="btn-spin" aria-hidden="true"></span> ${t("Signing in...")}` : t("Sign in")}</button>
     </form>` : authMode === "code" ? `<form id="codeLoginForm" class="auth-form">
-      <label class="full">${t("Family code")}<input name="code" required maxlength="10" placeholder="e.g. AZSH57" style="text-transform:uppercase;letter-spacing:.12em;font-weight:700"></label>
-      <p class="muted full" style="margin:-.15rem 0 .2rem;font-size:.82rem">${t("Demo family code")}: <strong>${DEMO_CODE}</strong> ${t("(or use a code created on this browser)")}</p>
+      <label class="full">${t("Family code")}<input name="code" required maxlength="10" placeholder="${t("6-char code")}" style="text-transform:uppercase;letter-spacing:.12em;font-weight:700"></label>
       <label class="full">${t("Your name (optional)")}<input name="memberName" maxlength="40" placeholder="${t("e.g. Dadaji or Meera")}"></label>
       <p class="auth-err" role="alert">${esc(authErr)}</p>
       <button class="btn full" ${authBusy ? "disabled" : ""}>${authBusy === "code" ? `<span class="btn-spin" aria-hidden="true"></span> ${t("Joining...")}` : t("Sign in with family code")}</button>
