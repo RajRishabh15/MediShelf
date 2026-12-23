@@ -13,7 +13,9 @@ let lang = "en", size = "1", sound = "on", easy = "off", query = "", infoQuery =
 let place = 0, swing = true, openId = null, bought = new Set(), showSeniorTools = false, speakingBtn = null;
 let landStoryIdx = 0, lastRoute = "", revealIO = null;
 const liveInfoCache = new Map();
-let liveInfoResults = [], liveInfoLoading = false, liveInfoErr = "", liveInfoQueryDone = "", iqTimer = null;
+let liveInfoResults = [], liveInfoLoading = false, liveInfoErr = "", liveInfoQueryDone = "", iqTimer = null, infoInHomeOnly = false;
+const cleanSlash = s => String(s || "").replace(/\s*\/\s*/g, " / ");
+const ac = opts => `data-ac='${JSON.stringify(opts).replace(/'/g, "&#39;")}'`;
 const landStories = [
   {
     name: "Late-night fever or headache",
@@ -237,7 +239,8 @@ const HI = {
   "Sign in or use the Demo User below to import the shared household link.":"शेयर किया गया घर खोलने के लिए साइन इन करें या डेमो यूज़र चुनें।",
   "or":"या", "Already have a family code?":"क्या आपके पास पहले से फैमिली कोड है?",
   "e.g. Dadaji or Meera":"जैसे: दादाजी या मीरा", "e.g. Sharma Home":"जैसे: शर्मा परिवार", "6-char code":"6-अक्षर का कोड",
-  "Search online":"ऑनलाइन खोजें"
+  "Search online":"ऑनलाइन खोजें", "Total packs":"कुल दवाएँ", "Storage places":"रखने की जगहें",
+  "Welcome back.":"वापस स्वागत है।", "Review":"देखें", "packs OK":"दवाएँ ठीक", "flagged":"पर ध्यान दें"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -438,7 +441,7 @@ function item(m) {
   const sub = easy === "on"
     ? `${m.qty} ${esc(unitLabel(m.unit))}`
     : `${m.qty} ${esc(unitLabel(m.unit))} &bull; ${fmtExp(m)}`;
-  return `<div class="slot">
+  return `<div class="slot rb-anim-item">
     <div class="item pack-card ${m.rx ? "rx" : ""} ${isExpired(m) ? "expired" : ""} ${found}" data-drag="${m.id}">
       <button type="button" class="pack-open-btn" data-open="${m.id}">
         <span class="pack-thumb">${pTag}${m.rx ? `<span class="rx-stamp">Rx</span>` : ""}${packArt(m)}</span>
@@ -456,7 +459,7 @@ function listRow(m) {
   const found = hasFilter ? (matches(m) ? "found" : "dim") : "";
   const canTake = !isExpired(m) && m.qty > 0 && canEdit();
   const pTag = priorityTag(m) || `<span class="tag ok">${t("In date")}</span>`;
-  return `<tr class="${found}" data-drag="${m.id}">
+  return `<tr class="rb-anim-item ${found}" data-drag="${m.id}">
     <td><button type="button" class="list-pack-btn" data-open="${m.id}"><span class="mini">${packArt(m)}<span><strong>${esc(m.name)}${m.rx ? ` <span class="rx-stamp">Rx</span>` : ""}</strong><small class="muted">${esc(placeLabel(m.location))} &bull; ${fmtExp(m)}</small></span></span></button></td>
     <td>${pTag}</td>
     <td><span class="row" style="justify-content:flex-end;gap:.45rem"><strong>${m.qty} ${esc(unitLabel(m.unit))}</strong>${canTake ? `<button type="button" class="btn quiet sm" data-quick-use="${m.id}" title="${t("Used 1")}">&minus;1</button>` : ""}</span></td>
@@ -479,16 +482,16 @@ function cabinet(loc) {
     : `<div class="cab-subhead"><span class="tag info">${t(kindLabels[placeKind(loc)])}</span><span class="muted">${last ? `${t("Checked")} ${fmtDay(last.at)} — ${esc(last.who)}` : t("Not checked yet")}</span></div>`;
   const body = list.length
     ? (cabView === "list"
-      ? `<div class="table-wrap"><table class="alerts-table cab-table"><tbody>${list.map(listRow).join("")}</tbody></table></div>`
-      : `<div class="items">${list.map(item).join("")}</div>`)
+      ? `<div class="table-wrap"><table class="alerts-table cab-table"><tbody ${ac({ trigger: "mount", distance: 20, duration: 0.45, stagger: 0.035 })}>${list.map(listRow).join("")}</tbody></table></div>`
+      : `<div class="items" ${ac({ trigger: "mount", distance: 26, duration: 0.5, stagger: 0.04 })}>${list.map(item).join("")}</div>`)
     : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`;
-  return `<section class="cabinet">${metaHeader}<div class="inside">${body}</div></section>`;
+  return `<section class="cabinet" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 2 })}>${metaHeader}<div class="inside">${body}</div></section>`;
 }
 function stage() {
   const all = places();
   if (place === "all" && cabView === "list") {
     const allList = state.meds.filter(m => easy !== "on" || matchesPerson(m));
-    return `<section class="cabinet"><div class="inside">${allList.length ? `<div class="table-wrap"><table class="alerts-table cab-table"><tbody>${allList.map(listRow).join("")}</tbody></table></div>` : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`}</div></section>`;
+    return `<section class="cabinet" ${ac({ trigger: "mount", distance: 24, duration: 0.5 })}><div class="inside">${allList.length ? `<div class="table-wrap"><table class="alerts-table cab-table"><tbody ${ac({ trigger: "mount", distance: 20, duration: 0.45, stagger: 0.035 })}>${allList.map(listRow).join("")}</tbody></table></div>` : `<p class="muted">${t("Nothing stored here yet. Add a medicine, or drag one in from another place.")}</p>`}</div></section>`;
   }
   return place === "all" ? all.map(cabinet).join("") : cabinet(all[place] ?? all[0] ?? "Cabinet");
 }
@@ -633,12 +636,12 @@ async function searchLiveInfo(force = false) {
   const raw = infoQuery.trim();
   if (raw.length < 2) {
     liveInfoResults = []; liveInfoLoading = false; liveInfoErr = ""; liveInfoQueryDone = "";
-    const g = $("#infoGrid"); if (g) g.innerHTML = views.infoCards();
+    refreshInfoGrid(false);
     return;
   }
   if (looksLikeSymptom(raw)) {
     liveInfoResults = []; liveInfoLoading = false; liveInfoErr = "symptom"; liveInfoQueryDone = raw;
-    const g = $("#infoGrid"); if (g) g.innerHTML = views.infoCards();
+    refreshInfoGrid(false);
     return;
   }
   const brandHit = resolveBrandEntry(raw);
@@ -648,12 +651,12 @@ async function searchLiveInfo(force = false) {
     liveInfoResults = liveInfoCache.get(cacheKey);
     liveInfoLoading = false; liveInfoErr = ""; liveInfoQueryDone = raw;
     if (liveInfoResults.length && !infoSel.startsWith("live:")) infoSel = liveInfoResults[0][0];
-    const g = $("#infoGrid"); if (g) g.innerHTML = views.infoCards();
+    refreshInfoGrid(true);
     return;
   }
   if (typeof globalThis.fetch !== "function") return;
   liveInfoLoading = true; liveInfoErr = ""; liveInfoQueryDone = raw;
-  const g0 = $("#infoGrid"); if (g0) g0.innerHTML = views.infoCards();
+  refreshInfoGrid(false);
   try {
     const safeTerm = searchTerm.replace(/"/g, "");
     const fdaUrl = `https://api.fda.gov/drug/label.json?search=${encodeURIComponent(`(openfda.generic_name:"${safeTerm}"+openfda.brand_name:"${safeTerm}"+openfda.substance_name:"${safeTerm}")`)}&limit=6`;
@@ -683,7 +686,7 @@ async function searchLiveInfo(force = false) {
     liveInfoErr = "offline";
     liveInfoResults = [];
   }
-  const g1 = $("#infoGrid"); if (g1 && current() === "info") g1.innerHTML = views.infoCards();
+  if (current() === "info") refreshInfoGrid(true);
 }
 function getInfoEntry(key) {
   if (Object.hasOwn(REFERENCES, key)) return { ref: REFERENCES[key], isLive: false };
@@ -704,7 +707,7 @@ const views = {
     ].slice(0, 4);
 
     const urgentHtml = urgent.length
-      ? `<div class="home-list">${urgent.map(m => `<button type="button" class="home-row" data-open="${m.id}">
+      ? `<div class="home-list rb-anim-list">${urgent.map(m => `<button type="button" class="home-row rb-anim-item" data-open="${m.id}">
           <span class="mini">${packArt(m)}<span><strong>${esc(m.name)}</strong><small class="muted">${esc(placeLabel(m.location))} &bull; ${m.qty} ${esc(unitLabel(m.unit))}</small></span></span>
           ${priorityTag(m)}
         </button>`).join("")}</div>`
@@ -713,7 +716,7 @@ const views = {
     const roomsHtml = allPlaces.map((loc, i) => {
       const list = state.meds.filter(m => m.location === loc);
       const bad = list.filter(m => isExpired(m) || isSoon(m) || isLow(m) || !!storageIssue(m)).length;
-      return `<button type="button" class="home-room" data-home-place="${i}">
+      return `<button type="button" class="home-room rb-spotlight rb-anim-item" data-home-place="${i}">
         <span class="room-ico">${placeArt(loc)}</span>
         <span class="home-room-txt"><strong>${esc(placeLabel(loc))}</strong><small class="muted">${list.length} ${t(list.length === 1 ? "item" : "items")} &bull; ${t(kindLabels[placeKind(loc)])}</small></span>
         ${bad ? `<span class="dot">${bad}</span>` : ""}
@@ -730,20 +733,61 @@ const views = {
     </div>` : "";
 
     const logHtml = state.log.length
-      ? `<ul class="lines">${state.log.slice(0, 6).map(e => `<li><span>${formatLogEntry(e)}</span><span class="muted" style="font-size:.82rem">${fmtDay(e.at)}</span></li>`).join("")}</ul>`
+      ? `<ul class="lines rb-anim-list">${state.log.slice(0, 6).map(e => `<li class="rb-anim-item"><span>${formatLogEntry(e)}</span><span class="muted" style="font-size:.82rem">${fmtDay(e.at)}</span></li>`).join("")}</ul>`
       : `<p class="muted" style="margin-top:.5rem">${t("Changes made by anyone in the household appear here.")}</p>`;
 
-    return `<div class="home-head">
-        <div>
-          <h1>${t("Hello,")} ${esc(me().name)}</h1>
-          <p class="subhead" style="margin:0">${esc(hh?.name || t("Local Demo User"))} &bull; ${lang === "hi" ? `कुल ${total} ${t(total === 1 ? "item" : "items")} (${allPlaces.length} ${t("places")})` : `${total} ${t(total === 1 ? "item" : "items")} across ${allPlaces.length} places`}${iss.length ? ` &bull; ${iss.length} ${t("need attention")}` : ""}</p>
+    const todayStr = new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" });
+    const okCount = Math.max(0, total - iss.length);
+    const readyPct = total ? Math.round((okCount / total) * 100) : 100;
+    const topIssue = urgent[0] || null;
+    const checkedEntries = Object.entries(state.checks || {}).sort((a, b) => (b[1]?.at || 0) - (a[1]?.at || 0));
+    const latestCheck = checkedEntries[0];
+
+    return `<section class="home-hero" ${ac({ trigger: "mount", distance: 28, duration: 0.65, blur: 4, stagger: 0.06 })}>
+        <h1 data-rb="blur-text">${t("Welcome back.")}</h1>
+        <p class="home-name">${esc(me().name)}</p>
+        <p class="home-summary">${esc(todayStr)} &bull; ${lang === "hi" ? `${total} ${t(total === 1 ? "item" : "items")} (${allPlaces.length} ${t("places")})` : `${total} ${t(total === 1 ? "item" : "items")} across ${allPlaces.length} ${allPlaces.length === 1 ? "place" : "places"}`}</p>
+        <div class="home-hero-actions">
+          <button type="button" class="btn sm rb-magnet" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
+          <a href="#cabinet" class="btn quiet sm rb-magnet">${t("Open cabinet")}</a>
         </div>
-        <button type="button" class="btn sm" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
+      </section>
+      <div class="home-pulse-bar" ${ac({ trigger: "mount", distance: 32, duration: 0.62, stagger: 0.07, delay: 0.08 })}>
+        <div class="pulse-col rb-spotlight">
+          <div class="pulse-head">
+            <span class="pulse-kicker ${topIssue ? "warn" : ""}"><i class="pulse-dot"></i>${t("Needs attention")}</span>
+            ${topIssue ? `<a href="#alerts" class="btn quiet sm">${t("Review")} &rarr;</a>` : `<span class="tag ok">${t("All clear")}</span>`}
+          </div>
+          <div>
+            <strong class="pulse-title">${topIssue ? esc(topIssue.name) : t("All packs OK")}</strong>
+            <small class="pulse-sub">${topIssue ? `${esc(placeLabel(topIssue.location))} &bull; ${iss.length} ${t("flagged")}` : t("No expired strips, 28-day deadlines, or room warnings.")}</small>
+          </div>
+        </div>
+        <div class="pulse-col rb-spotlight">
+          <div class="pulse-head">
+            <span class="pulse-kicker info"><i class="pulse-dot"></i>${t("Shelf check")}</span>
+            <a href="#check" class="btn quiet sm">${t("Check")} &#8599;</a>
+          </div>
+          <div>
+            <strong class="pulse-title">${latestCheck ? esc(placeLabel(latestCheck[0])) : esc(placeLabel(allPlaces[0] || "Cabinet"))}</strong>
+            <small class="pulse-sub">${latestCheck ? `${t("Checked")} ${fmtDay(latestCheck[1].at)}` : t("Not checked yet")}</small>
+          </div>
+        </div>
+        <div class="pulse-col rb-spotlight">
+          <div class="pulse-head">
+            <span class="pulse-kicker"><i class="pulse-dot"></i>${t("Cabinet readiness")}</span>
+            <span class="pulse-pct"><span data-rb="count-up" data-val="${readyPct}">${readyPct}</span>%</span>
+          </div>
+          <div>
+            <strong class="pulse-title">${okCount} ${t("packs OK")} <span class="muted" style="font-weight:500;font-size:.88rem">&bull; ${iss.length} ${t("flagged")}</span></strong>
+            <div class="pulse-track"><i style="width:${readyPct}%"></i></div>
+          </div>
+        </div>
       </div>
       ${emptyStarter}
       <div class="home-grid">
         <div class="home-main">
-          <section class="panel" style="margin-top:0">
+          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.1 })}>
             <div class="row between" style="margin-bottom:.35rem">
               <h2 style="border:0;padding:0">${t("Needs attention")}</h2>
               ${iss.length ? `<a href="#alerts" class="quiet-link">${t("See all")} (${iss.length}) &rarr;</a>` : ""}
@@ -755,11 +799,11 @@ const views = {
               <h2>${t("Your rooms")}</h2>
               <button type="button" class="quiet-link-btn" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
             </div>
-            <div class="home-rooms">${roomsHtml}</div>
+            <div class="home-rooms" ${ac({ trigger: "mount", distance: 32, duration: 0.6, stagger: 0.055, delay: 0.14 })}>${roomsHtml}</div>
           </div>
         </div>
         <div class="home-side">
-          <section class="panel" style="margin-top:0">
+          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.14 })}>
             <h2>${t("Recent changes")}</h2>
             ${hh?.code ? `<div class="code-line"><span>${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
             ${logHtml}
@@ -778,14 +822,14 @@ const views = {
         <button class="btn quiet sm" data-quick-add="Cetzine">+ Cetzine</button>
       </div>
     </div>` : "";
-    return `<div class="cab-bar">
+    return `<div class="cab-bar" ${ac({ trigger: "mount", distance: 22, duration: 0.48 })}>
         <input class="cab-search" id="q" type="search" placeholder="${t("Search by medicine name or salt")}" aria-label="${t("Search by medicine name or salt")}" value="${esc(query)}">
         <div class="row">
           ${customSelect({ value: personFilter, options: [["all", t("All family")], ...ppl.map(p => [p, personLabel(p)])], extra: 'data-person-select="1"' })}
-          <div class="seg cab-view-seg" role="group" aria-label="View mode">
+          <div class="seg seg-sm cab-view-seg" role="group" aria-label="View mode">
             <button type="button" data-cab-view="cards" aria-pressed="${cabView === "cards"}">${t("Cards")}</button><button type="button" data-cab-view="list" aria-pressed="${cabView === "list"}">${t("List")}</button>
           </div>
-          <button class="btn sm" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
+          <button class="btn sm rb-magnet" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
         </div>
       </div>
       <p class="answer" id="answer" role="status">${answer()}</p>
@@ -806,12 +850,13 @@ const views = {
     );
     const brandMatch = resolveBrandEntry(infoQuery);
     const localEntries = Object.entries(REFERENCES).filter(([k, r]) => {
+      if (infoInHomeOnly && !state.meds.some(m => m.ref === k)) return false;
       if (!iq) return true;
       const rt = refText(r);
       return matchingPresetRefs.has(k) || (brandMatch?.ref === k) ||
         [k, r.name, rt.name, r.uses, rt.uses, rt.storageNote].join(" ").toLowerCase().includes(iq);
     });
-    const entries = [...localEntries, ...(iq.length >= 2 ? liveInfoResults : [])];
+    const entries = [...localEntries, ...(iq.length >= 2 && !infoInHomeOnly ? liveInfoResults : [])];
     const statusBanner = liveInfoLoading
       ? `<div class="banner info" style="margin:0 0 .85rem">${lang === "hi" ? `OpenFDA और NLM पर "${esc(infoQuery.trim())}" खोजा जा रहा है...` : `Searching OpenFDA &amp; NLM for "${esc(infoQuery.trim())}"...`}</div>`
       : liveInfoErr === "offline"
@@ -820,8 +865,8 @@ const views = {
     if (!entries.length) {
       if (liveInfoLoading) return statusBanner;
       return `${statusBanner}<div class="panel"><p>${lang === "hi"
-        ? `"${esc(infoQuery)}" से मिलती कोई जानकारी नहीं मिली। 'ऑनलाइन खोजें' दबाएँ, या पैक पर लिखा पर्चा पढ़ें / केमिस्ट से पूछें।`
-        : `No guide entry matched "${esc(infoQuery)}". Try clicking <strong>Search online</strong>, check the spelling of the salt, or ask a pharmacist.`}</p></div>`;
+        ? `"${esc(infoQuery || t("In home"))}" से मिलती कोई जानकारी नहीं मिली। 'ऑनलाइन खोजें' दबाएँ, या पैक पर लिखा पर्चा पढ़ें / केमिस्ट से पूछें।`
+        : `No guide entry matched "${esc(infoQuery || "In home")}". Try clicking <strong>Search online</strong>, check the spelling of the salt, or ask a pharmacist.`}</p></div>`;
     }
     const selEntry = entries.find(([k]) => k === infoSel) || entries[0];
     infoSel = selEntry[0];
@@ -829,50 +874,75 @@ const views = {
     const isLive = !!selRef.isLive;
     const rt = isLive ? selRef : refText(selRef);
     const inHome = isLive ? [] : state.meds.filter(m => m.ref === selKey);
-    const listHtml = `<div class="info-master" role="listbox" aria-label="Verified medicines">
-      ${entries.map(([k, r]) => {
-        const live = !!r.isLive;
-        const itemT = live ? r : refText(r);
-        const homeCnt = live ? 0 : state.meds.filter(m => m.ref === k).length;
-        return `<button type="button" class="info-item" data-info-ref="${esc(k)}" aria-current="${k === selKey}">
-          <span><strong>${esc(itemT.name)}</strong><small class="muted">${t(kindLabels[itemT.storageRule] || "Cool & dry")}${itemT.openDays ? ` &bull; ${lang === "hi" ? `खोलने के ${itemT.openDays} दिन` : `${itemT.openDays}d open`}` : ""}</small></span>
-          ${live ? `<span class="tag info">${esc(r.liveTag || "Live")}</span>` : homeCnt ? `<span class="tag ok">${t("In home")} (${homeCnt})</span>` : ""}
-        </button>`;
-      }).join("")}
-    </div>`;
-    const detailHtml = `<article class="info-detail">
-      <div class="row between">
-        <div>
-          <h2>${esc(rt.name)}</h2>
-          <div class="row" style="margin-top:.3rem">
+
+    const detailHtml = `<article class="info-spotlight-hero rb-spotlight" id="infoReader" ${ac({ trigger: "mount", distance: 32, duration: 0.6, blur: 4 })}>
+      <div class="info-hero-head">
+        <div style="min-width:0;flex:1 1 18rem">
+          <h2 data-rb="blur-text">${esc(cleanSlash(rt.name))}</h2>
+          <div class="row" style="margin-top:.4rem">
             ${isLive ? `<span class="tag ok">${esc(selRef.liveTag || "OpenFDA")}</span>` : ""}
             <span class="tag info">${t(kindLabels[rt.storageRule] || "Cool & dry")}</span>
             ${rt.openDays ? `<span class="tag warn">${lang === "hi" ? `खोलने के ${rt.openDays} दिन के अंदर इस्तेमाल करें` : `Use within ${rt.openDays}d once opened`}</span>` : ""}
           </div>
         </div>
-        <div class="row">
+        <div class="row" style="flex:none">
           <button type="button" class="btn quiet sm" data-act="readRef" data-ref="${esc(selKey)}">${t("Read aloud")}</button>
           <button type="button" class="btn sm" data-act="addRef" data-ref="${esc(selKey)}" ${lock()}>+ ${t("Add to cabinet")}</button>
         </div>
       </div>
-      ${isLive && lang === "hi" ? `<p class="muted" style="font-size:.86rem;margin-top:.5rem">ऑनलाइन सरकारी मेडिकल डेटाबेस (OpenFDA / NLM) से मिली यह जानकारी मूल अंग्रेज़ी में है।</p>` : ""}
-      ${inHome.length ? `<div class="row" style="margin-top:.85rem">${inHome.map(m => `<button type="button" class="btn quiet sm" data-open="${m.id}">${t("In home")}: ${esc(m.name)} (${esc(placeLabel(m.location))})</button>`).join("")}</div>` : ""}
-      <div class="detail-block"><strong>${t("Uses")}</strong><p>${esc(rt.uses)}</p></div>
-      <div class="detail-block"><strong>${t("Warnings")}</strong><ul>${rt.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>
-      <div class="banner info"><strong>${t("Storage guide")}:</strong> ${esc(rt.storageNote)}</div>
-      <p class="muted" style="font-size:.86rem;margin-top:.75rem">${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}</a> (${esc(rt.revised)}). ${t("Not reviewed by a pharmacist.")}</p>
+      ${isLive && lang === "hi" ? `<p class="muted" style="font-size:.86rem;margin:.55rem 0 0">ऑनलाइन सरकारी मेडिकल डेटाबेस (OpenFDA / NLM) से मिली यह जानकारी मूल अंग्रेज़ी में है।</p>` : ""}
+      ${inHome.length ? `<div class="row" style="margin-top:.75rem">${inHome.map(m => `<button type="button" class="btn quiet sm" data-open="${m.id}">${t("In home")}: ${esc(m.name)} (${esc(placeLabel(m.location))})</button>`).join("")}</div>` : ""}
+      <div class="info-bento">
+        <div class="info-bento-card">
+          <h3>${t("Uses")}</h3>
+          <p>${esc(rt.uses)}</p>
+          <div class="banner info" style="margin:.4rem 0 0"><strong>${t("Storage guide")}:</strong> ${esc(rt.storageNote)}</div>
+        </div>
+        <div class="info-bento-card">
+          <h3>${t("Warnings")}</h3>
+          <ul class="warn-anim-list rb-anim-list">${rt.warnings.map(w => `<li class="rb-anim-item">${esc(w)}</li>`).join("")}</ul>
+        </div>
+      </div>
+      <div class="info-source-bar muted">
+        <span>${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}</a> (${esc(rt.revised)})</span>
+        <span>${t("Not reviewed by a pharmacist.")}</span>
+      </div>
     </article>`;
-    return `${statusBanner}<div class="info-split">${listHtml}${detailHtml}</div>`;
+
+    const cardsHtml = `<p class="info-section-label">${lang === "hi" ? `उपलब्ध दवा जानकारी (${entries.length})` : `Browse medicines &amp; salts (${entries.length})`}</p>
+      <div class="info-cards-grid" ${ac({ trigger: "mount", distance: 36, duration: 0.6, stagger: 0.045, delay: 0.06 })} role="listbox" aria-label="Verified medicines">
+        ${entries.map(([k, r]) => {
+          const live = !!r.isLive;
+          const itemT = live ? r : refText(r);
+          const homeCnt = live ? 0 : state.meds.filter(m => m.ref === k).length;
+          return `<button type="button" class="info-choice-card rb-spotlight rb-anim-item" data-info-ref="${esc(k)}" aria-current="${k === selKey}">
+            <div class="info-card-top">
+              <strong>${esc(cleanSlash(itemT.name))}</strong>
+              ${live ? `<span class="tag info">${esc(r.liveTag || "Live")}</span>` : homeCnt ? `<span class="tag ok">${t("In home")} (${homeCnt})</span>` : ""}
+            </div>
+            <p class="info-card-snippet">${esc(itemT.uses)}</p>
+            <div class="info-card-foot">
+              <small class="muted">${t(kindLabels[itemT.storageRule] || "Cool & dry")}${itemT.openDays ? ` &bull; ${lang === "hi" ? `खोलने के ${itemT.openDays} दिन` : `${itemT.openDays}d open`}` : ""}</small>
+            </div>
+          </button>`;
+        }).join("")}
+      </div>`;
+
+    return `${statusBanner}${detailHtml}${cardsHtml}`;
   },
 
   info() {
-    return `<div class="page-top">
-      <span class="land-pill-tag">${t("Verified salts")}</span>
-      <h1>${t("Medicine info")}</h1>
+    const quickChips = [["", lang === "hi" ? "सभी" : "All"], ["paracetamol", "Paracetamol"], ["cetirizine", "Cetirizine"], ["pantoprazole", "Pantoprazole"], ["metformin", "Metformin"], ["ors", "ORS"]];
+    return `<div class="page-top" ${ac({ trigger: "mount", distance: 26, duration: 0.55, blur: 3 })}>
+      <h1 data-rb="blur-text">${t("Medicine info")}</h1>
       <p class="subhead" style="margin:0">${t("Search verified general uses, warnings, and storage rules across common household salts.")}</p>
       <div class="inner-search-box" style="margin-top:.85rem">
         <input class="search" id="iq" type="search" placeholder="${t("Search verified medicines or salts")}" aria-label="${t("Search verified medicines or salts")}" value="${esc(infoQuery)}">
         <button type="button" class="btn sm" id="iqSearchBtn">${t("Search online")}</button>
+      </div>
+      <div class="info-chips">
+        <button type="button" class="info-chip" data-info-inhome="1" aria-pressed="${infoInHomeOnly}">${t("In home")}</button>
+        ${quickChips.map(([val, lbl]) => `<button type="button" class="info-chip" data-info-quick="${esc(val)}" aria-pressed="${!infoInHomeOnly && infoQuery.trim().toLowerCase() === val}">${esc(lbl)}</button>`).join("")}
       </div>
       <div class="banner warn" style="margin-top:.85rem;margin-bottom:0"><strong>${t("Safety boundary:")}</strong> ${t("MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.")}</div>
     </div>
@@ -898,9 +968,9 @@ const views = {
     ];
 
     const tableHtml = rows.length
-      ? `<div class="panel" style="padding:0;overflow:hidden"><div class="table-wrap"><table class="alerts-table">
+      ? `<div class="panel rb-spotlight" style="padding:0;overflow:hidden"><div class="table-wrap"><table class="alerts-table">
           <thead><tr><th>${t("Medicine")}</th><th>${t("Room")}</th><th>${t("Issue")}</th><th>${t("Action")}</th></tr></thead>
-          <tbody>${rows.map(r => `<tr data-row="${r.m.id}">
+          <tbody class="rb-anim-list">${rows.map(r => `<tr class="rb-anim-item" data-row="${r.m.id}">
             <td><span class="mini">${packArt(r.m)}<span><strong>${esc(r.m.name)}</strong><small class="muted">${r.m.qty} ${esc(unitLabel(r.m.unit))}</small></span></span></td>
             <td>${esc(placeLabel(r.m.location))}</td>
             <td><span class="tag ${r.kind}">${esc(r.tag)}</span><p class="issue-note">${esc(r.note)}</p></td>
@@ -914,49 +984,55 @@ const views = {
       : "";
 
     const disposalHtml = state.disposal.length
-      ? `<div class="panel"><h2>${t("Disposal bag")} (${state.disposal.length})</h2><p class="muted">${t("Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.")}</p><ul class="lines">${state.disposal.map(d => `<li><span><strong>${esc(d.name)}</strong> (${esc(d.strength)}) — ${fmtDay(d.at)}</span><button class="btn quiet sm" data-act="confirmDispose" data-id="${d.id}" ${lock()}>${t("Confirm disposed")}</button></li>`).join("")}</ul></div>`
+      ? `<div class="panel rb-spotlight"><h2>${t("Disposal bag")} (${state.disposal.length})</h2><p class="muted">${t("Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.")}</p><ul class="lines">${state.disposal.map(d => `<li><span><strong>${esc(d.name)}</strong> (${esc(d.strength)}) — ${fmtDay(d.at)}</span><button class="btn quiet sm" data-act="confirmDispose" data-id="${d.id}" ${lock()}>${t("Confirm disposed")}</button></li>`).join("")}</ul></div>`
       : "";
 
-    const shoppingHtml = `<div class="panel"><h2>${t("Shopping list")}</h2><p class="muted">${t("Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.")}</p>
+    const shoppingHtml = `<div class="panel rb-spotlight"><h2>${t("Shopping list")}</h2><p class="muted">${t("Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.")}</p>
       ${buy.length ? `<ul class="lines">${buy.map(m => `<li class="${bought.has(m.id) ? "done" : ""}"><label class="row"><input type="checkbox" class="tick" data-buy="${m.id}" ${bought.has(m.id) ? "checked" : ""}><span>${esc(m.name)} ${esc(m.strength)}${m.rx ? ` (${t("Prescription")})` : ""}</span></label><button class="btn quiet sm" data-act="edit" data-id="${m.id}" ${lock()}>${t("Restocked")}</button></li>`).join("")}</ul><div class="row" style="margin-top:.8rem"><button class="btn sm" data-act="copylist">${t("Copy list")}</button><button class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : `<p>${t("Nothing to buy.")}</p>`}</div>`;
 
-    return `<div class="page-top"><span class="land-pill-tag">${t("Cabinet readiness")}</span><h1>${t("Tidy up")}</h1>
+    return `<div class="page-top" ${ac({ trigger: "mount", distance: 26, duration: 0.55, blur: 3 })}><h1 data-rb="blur-text">${t("Tidy up")}</h1>
       <p class="subhead" style="margin:0">${t("Review expired strips, opened-bottle deadlines, unsafe storage rooms, duplicate salts, and what to restock.")}</p></div>
+      <div class="kpi-strip" ${ac({ trigger: "mount", distance: 30, duration: 0.6, stagger: 0.06, delay: 0.06 })}>
+        <div class="kpi-tile rb-spotlight"><span class="kpi-val ${gone.length ? "bad" : ""}" data-rb="count-up" data-val="${gone.length}">${gone.length}</span><span class="kpi-lbl">${t("Expired")}</span></div>
+        <div class="kpi-tile rb-spotlight"><span class="kpi-val ${soon.length ? "warn" : ""}" data-rb="count-up" data-val="${soon.length}">${soon.length}</span><span class="kpi-lbl">${t("Expires soon")}</span></div>
+        <div class="kpi-tile rb-spotlight"><span class="kpi-val ${stor.length ? "warn" : ""}" data-rb="count-up" data-val="${stor.length}">${stor.length}</span><span class="kpi-lbl">${t("Storage check")}</span></div>
+        <div class="kpi-tile rb-spotlight"><span class="kpi-val" data-rb="count-up" data-val="${buy.length}">${buy.length}</span><span class="kpi-lbl">${t("Shopping list")}</span></div>
+      </div>
       ${dupHtml}
       ${tableHtml}
-      ${disposalHtml ? `<div class="cols">${shoppingHtml}${disposalHtml}</div>` : shoppingHtml}`;
+      ${disposalHtml ? `<div class="cols" ${ac({ trigger: "mount", distance: 34, duration: 0.6, stagger: 0.08, delay: 0.1 })}>${shoppingHtml}${disposalHtml}</div>` : shoppingHtml}`;
   },
 
   check() {
     if (run && run.i < run.ids.length) {
       const m = byId(run.ids[run.i]);
       if (!m) { run.i++; return views.check(); }
-      return `<div class="page-top"><h1>${t("Shelf check")}: ${esc(placeLabel(run.loc))}</h1><div class="bar-track"><i style="width:${run.i / run.ids.length * 100}%"></i></div>
+      return `<div class="page-top" ${ac({ trigger: "mount", distance: 22, duration: 0.45 })}><h1>${t("Shelf check")}: ${esc(placeLabel(run.loc))}</h1><div class="bar-track"><i style="width:${run.i / run.ids.length * 100}%"></i></div>
         <p class="muted" style="margin:0">${lang === "hi" ? `पैक ${run.i + 1} / ${run.ids.length} — मिली तो दाएँ, नहीं मिली तो बाएँ स्वाइप करें।` : `Pack ${run.i + 1} of ${run.ids.length}. Swipe right if it is there, left if it is not.`}</p></div>
-        <div class="deck"><div class="swipe" id="card"><span class="verdict yes">${t("It is here")}</span><span class="verdict no">${t("Not found")}</span>
+        <div class="deck" ${ac({ trigger: "mount", distance: 28, scale: 0.96, duration: 0.5 })}><div class="swipe" id="card"><span class="verdict yes">${t("It is here")}</span><span class="verdict no">${t("Not found")}</span>
           ${packArt(m)}<h2>${esc(m.name)} ${esc(m.strength)}</h2><p>${lang === "hi" ? `पैक पर एक्सपायरी तारीख <strong>${fmtExp(m)}</strong> होनी चाहिए` : `Expiry on the pack should read <strong>${fmtExp(m)}</strong>`}</p>${tags(m)}
           <div class="stepper"><button class="btn quiet" data-step="-1" aria-label="One fewer">−</button><output id="count">${run.count}</output><button class="btn quiet" data-step="1" aria-label="One more">+</button></div>
           <p class="muted">${esc(unitLabel(m.unit))} ${t("counted")}</p></div></div>
         <div class="row" style="justify-content:center;margin-top:2rem"><button class="btn danger" data-act="missing">${t("Not found")}</button><button class="btn" data-act="here">${t("It is here")}</button><button class="btn quiet" data-act="skip">${t("Skip")}</button><button class="btn quiet" data-act="back" ${run.i ? "" : "disabled"}>${t("Back one")}</button></div>`;
     }
-    const done = run ? `<div class="panel" style="text-align:center"><span class="stamp">${t("Checked")}</span><h2 style="margin-top:1rem">${esc(placeLabel(run.loc))}</h2><p style="margin-inline:auto">${lang === "hi" ? `${run.ok} मिलीं, ${run.missing.length} नहीं मिलीं, ${run.skipped} छोड़ी गईं।` : `${run.ok} confirmed, ${run.missing.length} not found, ${run.skipped} skipped.`}</p>${run.missing.length ? `<p style="margin-inline:auto">${lang === "hi" ? "इन्हें खोजें:" : "Look for:"} <strong>${run.missing.map(m => esc(m.name)).join(", ")}</strong></p><div class="row" style="justify-content:center;margin-top:.6rem">${run.missing.map(m => `<button class="btn quiet sm" data-open="${m.id}">${t("Open")} ${esc(m.name)}</button>`).join("")}</div>` : ""}</div>` : "";
-    return `<div class="page-top"><span class="land-pill-tag">${t("Shelf check")}</span><h1>${t("Shelf check")}</h1><p class="subhead" style="margin:0">${t("Stand at one storage place and go through its packs, one card at a time.")}</p></div>${done}
-      <div class="check-places">${places().map((loc, i) => { const n = state.meds.filter(m => m.location === loc).length, c = state.checks[loc];
-        return `<button class="care-card check-card" data-check="${i}" ${n && canEdit() ? "" : "disabled"}><span class="care-ico">${placeArt(loc)}</span><h3>${esc(placeLabel(loc))}</h3><p>${lang === "hi" ? `${n} जाँचनी हैं` : `${n} to check`} &bull; ${c ? `${t("Checked")} ${fmtDay(c.at)}` : t("Not checked yet")}</p><span class="care-go" aria-hidden="true">&rarr;</span></button>`; }).join("")}</div>`;
+    const done = run ? `<div class="panel" style="text-align:center" ${ac({ trigger: "mount", distance: 28, scale: 0.96, duration: 0.55 })}><span class="stamp">${t("Checked")}</span><h2 style="margin-top:1rem">${esc(placeLabel(run.loc))}</h2><p style="margin-inline:auto">${lang === "hi" ? `${run.ok} मिलीं, ${run.missing.length} नहीं मिलीं, ${run.skipped} छोड़ी गईं।` : `${run.ok} confirmed, ${run.missing.length} not found, ${run.skipped} skipped.`}</p>${run.missing.length ? `<p style="margin-inline:auto">${lang === "hi" ? "इन्हें खोजें:" : "Look for:"} <strong>${run.missing.map(m => esc(m.name)).join(", ")}</strong></p><div class="row" style="justify-content:center;margin-top:.6rem">${run.missing.map(m => `<button class="btn quiet sm" data-open="${m.id}">${t("Open")} ${esc(m.name)}</button>`).join("")}</div>` : ""}</div>` : "";
+    return `<div class="page-top" ${ac({ trigger: "mount", distance: 26, duration: 0.55, blur: 3 })}><h1 data-rb="blur-text">${t("Shelf check")}</h1><p class="subhead" style="margin:0">${t("Stand at one storage place and go through its packs, one card at a time.")}</p></div>${done}
+      <div class="check-places" ${ac({ trigger: "mount", distance: 34, duration: 0.62, stagger: 0.06, delay: 0.06 })}>${places().map((loc, i) => { const n = state.meds.filter(m => m.location === loc).length, c = state.checks[loc];
+        return `<button class="care-card check-card rb-spotlight" data-check="${i}" ${n && canEdit() ? "" : "disabled"}><div class="care-card-top"><span class="care-ico">${placeArt(loc)}</span><span class="check-go" aria-hidden="true">&rarr;</span></div><h3>${esc(placeLabel(loc))}</h3><p>${lang === "hi" ? `${n} जाँचनी हैं` : `${n} to check`} &bull; ${c ? `${t("Checked")} ${fmtDay(c.at)}` : t("Not checked yet")}</p></button>`; }).join("")}</div>`;
   },
 
   settings() {
     const colour = i => ["#0b6b4f","#8b522c","#2f5d9e","#6a4c93","#a5333b"][i % 5];
     const auth = readAuth();
     const hh = session?.type === "user" ? auth.households[session.hhId] : null;
-    return `<div class="home-head" style="margin-bottom:1rem">
+    return `<div class="home-head" style="margin-bottom:1rem" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 3 })}>
         <div>
-          <h1>${t("Settings")}</h1>
+          <h1 data-rb="blur-text">${t("Settings")}</h1>
           <p class="subhead" style="margin:0">${t("Manage household members, storage places, display accessibility, and backups in one place.")}</p>
         </div>
       </div>
-      <div class="cols">
-        <div class="panel" style="margin-top:0">
+      <div class="cols" ${ac({ trigger: "mount", distance: 36, duration: 0.65, stagger: 0.08, delay: 0.05 })}>
+        <div class="panel rb-spotlight" style="margin-top:0">
           <h2>${t("Household")}</h2>
           ${session?.type === "demo"
             ? `<div class="code-line"><span>${t("Signed in as")} <strong>${t("Local Demo User")}</strong></span><button type="button" class="quiet-link-btn" data-act="resetDemo">${t("Reset demo data")}</button></div>`
@@ -982,11 +1058,11 @@ const views = {
           </div>
         </div>
 
-        <div class="panel" style="margin-top:0">
+        <div class="panel rb-spotlight" style="margin-top:0">
           <h2>${t("Preferences & backup")}</h2>
           <div class="setting-row">
             <div><strong>${t("Text size")}</strong><small>${t("Scale labels and buttons across the app.")}</small></div>
-            <div class="seg" role="group" aria-label="Text size">
+            <div class="seg seg-sm" role="group" aria-label="Text size">
               <button type="button" data-size="1" aria-pressed="${size === "1"}">A</button><button type="button" data-size="1.15" aria-pressed="${size === "1.15"}">A+</button><button type="button" data-size="1.3" aria-pressed="${size === "1.3"}">A++</button>
             </div>
           </div>
@@ -996,9 +1072,8 @@ const views = {
           </div>
           <div class="setting-row">
             <div><strong>${t("Language")}</strong><small>${t("Switch UI, reference summaries, and Read Aloud voice.")}</small></div>
-            <div class="row">
-              <button type="button" class="chip" data-set-lang="en" aria-pressed="${lang === "en"}">English</button>
-              <button type="button" class="chip" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
+            <div class="seg seg-sm" role="group" aria-label="${t("Language")}">
+              <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">English</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
             </div>
           </div>
           <div class="setting-row">
@@ -1069,56 +1144,64 @@ function openAuthModal(mode) {
 
 function landingView() {
   const hi = lang === "hi";
-  const rawSt = landStories[(landStoryIdx % landStories.length + landStories.length) % landStories.length];
+  const idx = (landStoryIdx % landStories.length + landStories.length) % landStories.length;
+  const rawSt = landStories[idx];
   const st = hi && rawSt.hi ? rawSt.hi : rawSt;
 
   return `<div class="land-page">
     <section class="land-hero" id="top">
-      <div class="wrap land-hero-grid">
-        <div>
-          <span class="land-pill-tag">${hi ? "घर और परिवार की सहूलियत के लिए" : "For families & elders at home"}</span>
-          <h1 class="land-h1">${hi ? "घर में कौन-सी दवा कहाँ रखी है,<br><em>तुरंत पता चल जाए।</em>" : "Know what medicines are at home,<br><em>before anyone has to look.</em>"}</h1>
-          <p class="land-lead">${hi
-            ? "हर घर में आधी बची गोलियों के पत्ते, सिरप और आई ड्रॉप्स अलग-अलग कमरों, दराज़ और फ्रिज में रखे रहते हैं। MediShelf इन सबको एक साफ जगह सँभाल कर रखता है, ताकि घर का कोई भी व्यक्ति देख सके कि कौन-सी दवा कहाँ है, तारीख बची है या नहीं, और वह किस काम आती है।"
-            : "Every home ends up with half-used tablet strips, syrups, and eye drops scattered across kitchen shelves, bedroom drawers, and the fridge. MediShelf keeps one simple list for your household so anyone can check where something is kept, see if it has expired, and read plain medicine info — without guessing."}</p>
-          <div class="land-cta">
-            <button type="button" class="btn" data-act="signInDemo">${hi ? "डेमो घर देख कर समझें" : "Open sample home"} &rarr;</button>
-            <button type="button" class="btn quiet" data-act="openAuth" data-mode="signup">${hi ? "अपना घर जोड़ें" : "Set up your home"}</button>
+      <div class="wrap">
+        <div class="land-hero-grid">
+          <div ${ac({ trigger: "mount", distance: 38, duration: 0.72, ease: "power3.out", blur: 3, stagger: 0.08 })}>
+            <h1 class="land-h1" data-rb="blur-text">${hi ? "घर में कौन-सी दवा कहाँ रखी है,<br><em>तुरंत पता चल जाए।</em>" : "Know what medicines are at home,<br><em>before anyone has to look.</em>"}</h1>
+            <p class="land-lead">${hi
+              ? "हर घर में आधी बची गोलियों के पत्ते, सिरप और आई ड्रॉप्स अलग-अलग कमरों, दराज़ और फ्रिज में रखे रहते हैं। MediShelf इन सबको एक साफ जगह सँभाल कर रखता है, ताकि घर का कोई भी व्यक्ति देख सके कि कौन-सी दवा कहाँ है, तारीख बची है या नहीं, और वह किस काम आती है।"
+              : "Every home ends up with half-used tablet strips, syrups, and eye drops scattered across kitchen shelves, bedroom drawers, and the fridge. MediShelf keeps one simple list for your household so anyone can check where something is kept, see if it has expired, and read plain medicine info — without guessing."}</p>
+            <div class="land-cta">
+              <button type="button" class="btn rb-magnet" data-act="signInDemo">${hi ? "डेमो घर देख कर समझें" : "Open sample home"} &rarr;</button>
+              <button type="button" class="btn quiet rb-magnet" data-act="openAuth" data-mode="signup">${hi ? "अपना घर जोड़ें" : "Set up your home"}</button>
+            </div>
+            <p class="land-note">${hi ? "क्या आपके पास पहले से फैमिली कोड है?" : "Already have a family code?"} <button type="button" class="land-link-inline" data-act="openAuth" data-mode="code">${hi ? "कोड से खोलें" : "Join with your code"}</button></p>
           </div>
-          <p class="land-note">${hi ? "क्या आपके पास पहले से फैमिली कोड है?" : "Already have a family code?"} <button type="button" class="land-link-inline" data-act="openAuth" data-mode="code">${hi ? "कोड से खोलें" : "Join with your code"}</button></p>
+          <div class="hero-visual" ${ac({ trigger: "mount", direction: "horizontal", distance: 60, duration: 0.8, scale: 0.96, delay: 0.12 })}>
+            <div class="hero-sage-shape rb-spotlight">
+              <img src="assets/hero-meds.jpg" alt="Medicine capsule and dropper bottle" class="hero-img">
+            </div>
+          </div>
         </div>
-        <div class="hero-visual">
-          <div class="hero-sage-shape">
-            <img src="assets/hero-meds.jpg" alt="Medicine capsule and dropper bottle" class="hero-img">
-          </div>
+        <div class="hero-facts" ${ac({ trigger: "mount", distance: 26, duration: 0.6, stagger: 0.06, delay: 0.18 })}>
+          <div class="hero-fact"><strong>17 ${hi ? "घरेलू साल्ट" : "common salts"}</strong><span>${hi ? "ऑफलाइन हिंदी व अंग्रेज़ी में" : "Saved offline in EN & हिन्दी"}</span></div>
+          <div class="hero-fact"><strong>OpenFDA + NLM</strong><span>${hi ? "किसी भी दवा की लाइव जानकारी" : "Live lookup for extra brands"}</span></div>
+          <div class="hero-fact"><strong>${hi ? "28-दिन टाइमर" : "28-day bottle clock"}</strong><span>${hi ? "खुली आई ड्रॉप्स व सिरप पर नज़र" : "Tracks opened drops & syrups"}</span></div>
+          <div class="hero-fact"><strong>${hi ? "कोई डोज़ सलाह नहीं" : "Zero dose advice"}</strong><span>${hi ? "सिर्फ पैक पर लिखी जानकारी" : "Always refers you to a doctor"}</span></div>
         </div>
       </div>
     </section>
 
     <section class="land-sec" id="features">
       <div class="wrap">
-        <div class="land-sec-head">
-          <p class="land-kicker">${hi ? "यह वेबसाइट क्या करती है" : "WHAT THIS WEBSITE DOES"}</p>
+        <div class="land-sec-head" ${ac({ distance: 34, duration: 0.65, blur: 3, threshold: 0.12 })}>
+          <p class="land-kicker">${hi ? "यह वेबसाइट क्या करती है" : "WHAT IT HANDLES"}</p>
           <h2 class="serif-h2">${hi ? "रोज़मर्रा की भागदौड़ में काम आने वाली बातें" : "Simple things that save time at home"}</h2>
         </div>
-        <div class="care-grid">
-          <div class="care-card">
-            <span class="care-ico">${placeArt("Kitchen cabinet")}</span>
+        <div class="care-grid" ${ac({ distance: 56, duration: 0.72, blur: 4, stagger: 0.08, threshold: 0.1 })}>
+          <div class="care-card rb-spotlight">
+            <div class="care-card-top"><span class="care-ico">${placeArt("Kitchen cabinet")}</span><span class="care-num">01</span></div>
             <h3>${hi ? "तुरंत जानें दवा कहाँ रखी है" : "Find where things are kept"}</h3>
             <p>${hi ? "जब किसी को पैरासिटामोल या ORS चाहिए हो, तो हर अलमारी खोलनी नहीं पड़ेगी। तुरंत दिखेगा कि दवा किस कमरे या दराज़ में है।" : "No more opening every cupboard when someone asks for Paracetamol or ORS. See right away whether it is in the bedroom drawer, fridge, or travel bag."}</p>
           </div>
-          <div class="care-card">
-            <span class="care-ico">${packArt({ form: "Drops", qty: 5, pack: 10 })}</span>
+          <div class="care-card rb-spotlight">
+            <div class="care-card-top"><span class="care-ico">${packArt({ form: "Drops", qty: 5, pack: 10 })}</span><span class="care-num">02</span></div>
             <h3>${hi ? "एक्सपायर दवा और खुली बोतल पर नज़र" : "Catch expired strips and old bottles"}</h3>
             <p>${hi ? "पत्ते की तारीख के साथ-साथ यह भी याद रहता है कि आई ड्रॉप या सिरप कब खोला गया था, क्योंकि खुलने के 28 दिन बाद वे खराब हो सकते हैं।" : "Spot packs past their expiry date, and keep track of when eye drops or syrups were opened — since open bottles often go bad after 28 days."}</p>
           </div>
-          <div class="care-card">
-            <span class="care-ico">${packArt({ form: "Tablet", qty: 10, pack: 10 })}</span>
+          <div class="care-card rb-spotlight">
+            <div class="care-card-top"><span class="care-ico">${packArt({ form: "Tablet", qty: 10, pack: 10 })}</span><span class="care-num">03</span></div>
             <h3>${hi ? "दवा के काम और सावधानी की सीधी जानकारी" : "Plain notes on what a medicine is for"}</h3>
-            <p>${hi ? "आम दवाओं के बारे में भरोसेमंद जानकारी देखें — वे किस काम आती हैं, क्या सावधानी रखें, और उन्हें फ्रिज या ठंडी सूखी जगह में रखना है या नहीं।" : "Read clear, sourced information about common home medicines — what they are used for, key warnings, and whether heat or moisture can spoil them."}</p>
+            <p>${hi ? "आम दवाओं के बारे में भरोसेमंद जानकारी देखें — वे किस काम आती हैं, क्या सावधानी रखें, और उन्हें फ्रिज या ठंडी सूखी जगह में रखना है या नहीं।" : "Search home medicines or extra salts live via OpenFDA — see what they are used for, key warnings, and whether kitchen steam can spoil them."}</p>
           </div>
-          <div class="care-card">
-            <span class="care-ico">${placeArt("Travel pouch")}</span>
+          <div class="care-card rb-spotlight">
+            <div class="care-card-top"><span class="care-ico">${placeArt("Travel pouch")}</span><span class="care-num">04</span></div>
             <h3>${hi ? "बुज़ुर्गों के लिए आसान और परिवार के साथ शेयर" : "Easy for elders and shared with family"}</h3>
             <p>${hi ? "एक छोटे 6-अक्षर के कोड से घर के सभी लोग जुड़ सकते हैं। बड़े अक्षर, आसान हिंदी और बोलकर सुनने की सुविधा बुज़ुर्गों के लिए बहुत मददगार है।" : "One 6-character family code connects everyone at home. Parents can switch to bigger text, turn on Hindi, or listen instead of reading tiny labels."}</p>
           </div>
@@ -1128,15 +1211,11 @@ function landingView() {
 
     <section class="land-sec" id="about">
       <div class="wrap about-grid">
-        <div class="about-photo-wrap">
+        <div class="about-photo-wrap" ${ac({ direction: "horizontal", reverse: true, distance: 56, duration: 0.78, wipe: "left", threshold: 0.12 })}>
           <img src="assets/home-care.jpg" alt="Mother and daughter sorting home medicine packs together" class="about-photo">
-          <div class="float-badge">
-            <span class="float-check">&#10003;</span>
-            <div><strong>${hi ? "सिर्फ सही जानकारी" : "Honest &amp; Safe"}</strong><small>${hi ? "हम दवा या डोज़ नहीं बताते • इमरजेंसी 112" : "Never suggests doses &bull; Emergency 112"}</small></div>
-          </div>
         </div>
-        <div class="about-body">
-          <span class="land-pill-tag">${hi ? "MediShelf के बारे में" : "About MediShelf"}</span>
+        <div class="about-body" ${ac({ direction: "horizontal", distance: 56, duration: 0.78, stagger: 0.06, threshold: 0.12 })}>
+          <p class="land-kicker">${hi ? "MediShelf के बारे में" : "WHY MEDISHELF"}</p>
           <h2 class="serif-h2">${hi ? "घर की दवा संभालने के लिए,<br><em>इलाज बताने के लिए नहीं।</em>" : "Made for organizing your shelf,<br><em>never for prescribing.</em>"}</h2>
           <p class="muted">${hi
             ? "ज़्यादातर ऐप सिर्फ रोज़ दवा खाने का अलार्म लगाते हैं। MediShelf एक दूसरी रोज़ की परेशानी हल करता है: घर में पहले से रखी दवाओं का हिसाब रखना, कौन-सी दवा किस दराज़ में है यह जानना, और एक ही साल्ट की दवा दोबारा खरीदने से बचना।"
@@ -1145,7 +1224,7 @@ function landingView() {
             ? "सुरक्षा के लिए, यह वेबसाइट लक्षण देखकर कभी कोई दवा नहीं बताती — यह सिर्फ लिखी हुई जानकारी दिखाती है और सही सलाह के लिए डॉक्टर या केमिस्ट से पूछने को कहती है।"
             : "To keep everyone safe, MediShelf never tells anyone what medicine to take for symptoms — it only shows verified pack information and reminds you to ask a doctor or pharmacist."}</p>
           <div class="row" style="margin-top:1.1rem">
-            <button type="button" class="btn" data-act="signInDemo">${hi ? "डेमो देख कर समझें" : "Open sample home"} &rarr;</button>
+            <button type="button" class="btn rb-magnet" data-act="signInDemo">${hi ? "डेमो देख कर समझें" : "Open sample home"} &rarr;</button>
           </div>
           <div class="about-points">
             <div class="about-pt">
@@ -1167,17 +1246,18 @@ function landingView() {
 
     <section class="land-sec" id="testimonials">
       <div class="wrap">
-        <div class="land-sec-head">
-          <p class="land-kicker">&mdash; ${hi ? "रोज़मर्रा के उदाहरण" : "EVERYDAY MOMENTS"} &mdash;</p>
+        <div class="land-sec-head center" ${ac({ distance: 30, duration: 0.6, blur: 3, threshold: 0.12 })}>
+          <p class="land-kicker">${hi ? "रोज़मर्रा के उदाहरण" : "EVERYDAY MOMENTS"}</p>
           <h2 class="serif-h2">${hi ? "घर में कब सबसे ज़्यादा काम आता है" : "Where this helps most"}</h2>
         </div>
-        <div class="story-carousel">
+        <div class="story-carousel" ${ac({ distance: 44, scale: 0.96, duration: 0.72, threshold: 0.12 })}>
           <button type="button" class="story-nav" data-land-story="-1" aria-label="Previous example">&larr;</button>
-          <div class="story-quote-card">
+          <div class="story-quote-card rb-spotlight" id="storyCard">
             <span class="quote-mark">&ldquo;</span>
             <p>${esc(st.quote)}</p>
             <strong>${esc(st.name)}</strong>
             <small class="muted">${esc(st.role)}</small>
+            <span class="story-step">${idx + 1} / ${landStories.length}</span>
           </div>
           <button type="button" class="story-nav" data-land-story="1" aria-label="Next example">&rarr;</button>
         </div>
@@ -1185,7 +1265,7 @@ function landingView() {
     </section>
 
     <section class="wrap cta-banner-wrap">
-      <div class="cta-banner">
+      <div class="cta-banner" ${ac({ distance: 44, duration: 0.75, wipe: "up", scale: 0.97, threshold: 0.1 })}>
         <div class="cta-banner-left">
           <span class="cta-ico">${placeArt("Kitchen cabinet")}</span>
           <div>
@@ -1193,7 +1273,7 @@ function landingView() {
             <p>${hi ? "चाहें तो पहले डेमो घर देख कर समझें, या एक मिनट में अपने घर का नया खाता शुरू करें।" : "Look around the ready-made sample home first, or start a clean list for your own family in under a minute."}</p>
           </div>
         </div>
-        <button type="button" class="btn cta-white" data-act="openAuth" data-mode="signup">${hi ? "नया घर शुरू करें" : "Set up your home"} &rarr;</button>
+        <button type="button" class="btn cta-white rb-magnet" data-act="openAuth" data-mode="signup">${hi ? "नया घर शुरू करें" : "Set up your home"} &rarr;</button>
       </div>
     </section>
 
@@ -1217,59 +1297,167 @@ function landingView() {
   </div>`;
 }
 
-function animatePageTransition(route) {
-  if (lastRoute === route) return false;
-  const hadRoute = lastRoute !== "";
-  lastRoute = route;
-  if (hadRoute && (globalThis.scrollY || 0) > 80) window.scrollTo?.(0, 0);
-  const vEl = $("#view");
-  if (vEl) {
-    vEl.classList?.remove("page-enter");
-    void vEl.offsetWidth;
-    vEl.classList?.add("page-enter");
+const AC_WIPES = {
+  up: "linear-gradient(to top, #000 calc(var(--ac-wipe) * 140% - 40%), transparent calc(var(--ac-wipe) * 140%))",
+  down: "linear-gradient(to bottom, #000 calc(var(--ac-wipe) * 140% - 40%), transparent calc(var(--ac-wipe) * 140%))",
+  left: "linear-gradient(to left, #000 calc(var(--ac-wipe) * 140% - 40%), transparent calc(var(--ac-wipe) * 140%))",
+  right: "linear-gradient(to right, #000 calc(var(--ac-wipe) * 140% - 40%), transparent calc(var(--ac-wipe) * 140%))",
+  center: "radial-gradient(farthest-corner at 50% 50%, #000 calc(var(--ac-wipe) * 140% - 40%), transparent calc(var(--ac-wipe) * 140%))"
+};
+let acCleanups = [];
+
+function cleanupAnimatedContent() {
+  while (acCleanups.length) {
+    try { acCleanups.pop()(); } catch (e) {}
   }
-  return true;
 }
 
-function observeScrollReveals(routeChanged) {
-  const targets = $$(
-    ".land-sec, .care-card, .cta-banner, .home-grid > *, .cabinet, .info-split, .alerts-table, .check-card, .panel"
-  );
-  if (!targets.length) return;
-  const IO = globalThis.IntersectionObserver;
-  if (!IO || !routeChanged) {
-    targets.forEach(el => {
-      el.removeAttribute?.("data-reveal");
-      el.classList?.add("is-in");
-    });
+/* Port of React Bits <AnimatedContent /> powered by GSAP + ScrollTrigger */
+function mountAnimatedContent(el, opts = {}) {
+  const g = globalThis.gsap;
+  if (!el || !g) return;
+  const {
+    container = null,
+    distance = 100,
+    direction = "vertical",
+    reverse = false,
+    duration = 0.8,
+    ease = "power3.out",
+    initialOpacity = 0,
+    animateOpacity = true,
+    scale = 1,
+    blur = 0,
+    rotate = 0,
+    tilt = 0,
+    wipe = "none",
+    threshold = 0.1,
+    delay = 0,
+    stagger = 0,
+    staggerFrom = "start",
+    trigger = "scroll",
+    once = true,
+    scrub = false,
+    disappearAfter = 0,
+    disappearDuration = 0.5,
+    disappearEase = "power3.in"
+  } = opts;
+
+  let scroller = container || null;
+  if (typeof scroller === "string") scroller = document.querySelector(scroller);
+
+  const reduce = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+  if (reduce) {
+    g.set(el, { visibility: "visible" });
     return;
   }
-  document.body.classList?.add("has-io");
-  if (!revealIO) {
-    revealIO = new IO(entries => {
-      entries.forEach(entry => {
-        if (!entry.isIntersecting) return;
-        entry.target.classList.add("is-in");
-        revealIO.unobserve(entry.target);
-      });
-    }, { threshold: 0.06, rootMargin: "0px 0px -24px 0px" });
-  }
-  const vh = globalThis.innerHeight || 900;
-  targets.forEach((el, i) => {
-    if (el.closest?.(".land-hero")) {
-      el.classList.add("is-in");
+
+  const ctx = g.context(() => {
+    const targets = stagger > 0 && el.children?.length ? Array.from(el.children) : [el];
+    const horizontal = direction === "horizontal";
+    const axis = horizontal ? "x" : "y";
+    const sign = reverse ? -1 : 1;
+    const mask = AC_WIPES[wipe];
+
+    g.set(el, { visibility: "visible" });
+
+    const from = {
+      [axis]: distance * sign,
+      scale,
+      opacity: animateOpacity ? initialOpacity : 1
+    };
+    const to = {
+      [axis]: 0,
+      scale: 1,
+      opacity: 1,
+      duration,
+      ease
+    };
+
+    if (blur > 0) {
+      from.filter = `blur(${blur}px)`;
+      to.filter = "blur(0px)";
+    }
+    if (rotate) {
+      from.rotation = rotate * sign;
+      to.rotation = 0;
+    }
+    if (tilt) {
+      const tiltAxis = horizontal ? "rotationY" : "rotationX";
+      from[tiltAxis] = horizontal ? -tilt * sign : tilt * sign;
+      to[tiltAxis] = 0;
+      from.transformPerspective = 900;
+      to.transformPerspective = 900;
+    }
+    if (mask) {
+      g.set(targets, { maskImage: mask, webkitMaskImage: mask });
+      from["--ac-wipe"] = 0;
+      to["--ac-wipe"] = 1;
+    }
+    if (stagger > 0) to.stagger = { each: stagger, from: staggerFrom };
+
+    const settle = () => {
+      if (scrub) return;
+      g.set(targets, { clearProps: mask ? "filter,transform,maskImage,webkitMaskImage" : "filter,transform" });
+    };
+
+    const disappear = () => {
+      if (disappearAfter <= 0) return;
+      const out = {
+        [axis]: -distance * sign,
+        scale: 0.8,
+        opacity: animateOpacity ? initialOpacity : 0,
+        delay: disappearAfter,
+        duration: disappearDuration,
+        ease: disappearEase
+      };
+      if (blur > 0) out.filter = `blur(${blur}px)`;
+      if (stagger > 0) out.stagger = { each: stagger, from: staggerFrom };
+      g.to(targets, out);
+    };
+
+    const tl = g.timeline({
+      paused: true,
+      onComplete() {
+        settle();
+        if (once && !scrub) disappear();
+      }
+    });
+    tl.fromTo(targets, from, to, scrub ? 0 : Math.max(delay, 0));
+
+    if (trigger === "mount" || !globalThis.ScrollTrigger) {
+      tl.play();
       return;
     }
-    const rect = el.getBoundingClientRect?.();
-    if (!rect || rect.top < vh * 0.94) {
-      el.style?.setProperty("--d", `${Math.min(i, 5) * 35}ms`);
-      el.classList.add("is-in");
-    } else {
-      el.style?.setProperty("--d", `${(i % 4) * 55}ms`);
-      el.setAttribute("data-reveal", "");
-      revealIO.observe(el);
+
+    const start = `top ${(1 - threshold) * 100}%`;
+    if (scrub) {
+      globalThis.ScrollTrigger.create({
+        trigger: el,
+        scroller,
+        start,
+        end: `top ${Math.max((1 - threshold) * 100 - 45, 5)}%`,
+        scrub: scrub === true ? true : Math.max(Number(scrub) || 0, 0.01),
+        animation: tl
+      });
+      return;
     }
-  });
+
+    globalThis.ScrollTrigger.create({
+      trigger: el,
+      scroller,
+      start,
+      once,
+      onEnter: () => tl.play(),
+      onLeaveBack: once
+        ? undefined
+        : () => {
+            if (mask) g.set(targets, { maskImage: mask, webkitMaskImage: mask });
+            tl.reverse();
+          }
+    });
+  }, el);
+
+  acCleanups.push(() => ctx.revert());
 }
 
 function triggerStageMotion() {
@@ -1278,9 +1466,120 @@ function triggerStageMotion() {
   st.classList?.remove("stage-enter");
   void st.offsetWidth;
   st.classList?.add("stage-enter");
+  initReactBits(st);
+}
+
+function refreshInfoGrid(animateReader = false) {
+  const g = $("#infoGrid");
+  if (!g) return;
+  g.innerHTML = views.infoCards();
+  initReactBits(g);
+  if (animateReader) {
+    const reader = $("#infoReader", g);
+    if (reader && globalThis.gsap && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      globalThis.gsap.fromTo(reader, { opacity: 0.45, y: 10 }, { opacity: 1, y: 0, duration: 0.3, ease: "power2.out", clearProps: "transform" });
+    }
+    const rRect = reader?.getBoundingClientRect?.();
+    if (rRect && (rRect.top < 72 || rRect.top > (globalThis.innerHeight || 900) * 0.65)) {
+      reader.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }
+  }
+}
+
+let gsapPluginsReady = false;
+function spawnClickSpark(x, y) {
+  const g = globalThis.gsap;
+  if (!g || !Number.isFinite(x) || !Number.isFinite(y) || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS?.(ns, "svg");
+  if (!svg) return;
+  svg.setAttribute("class", "click-spark");
+  svg.setAttribute("viewBox", "0 0 44 44");
+  svg.style.left = `${x}px`;
+  svg.style.top = `${y}px`;
+  const lines = [];
+  for (let i = 0; i < 8; i++) {
+    const line = document.createElementNS(ns, "line");
+    const ang = (i * Math.PI) / 4;
+    line.setAttribute("x1", "22"); line.setAttribute("y1", "22");
+    line.setAttribute("x2", "22"); line.setAttribute("y2", "22");
+    line._ang = ang;
+    svg.appendChild(line);
+    lines.push(line);
+  }
+  document.body.appendChild(svg);
+  const stateObj = { p: 0 };
+  g.to(stateObj, {
+    p: 1, duration: 0.38, ease: "power2.out",
+    onUpdate() {
+      const r1 = 6 + stateObj.p * 14, r2 = 10 + stateObj.p * 18;
+      lines.forEach(l => {
+        l.setAttribute("x1", String(22 + Math.cos(l._ang) * r1));
+        l.setAttribute("y1", String(22 + Math.sin(l._ang) * r1));
+        l.setAttribute("x2", String(22 + Math.cos(l._ang) * r2));
+        l.setAttribute("y2", String(22 + Math.sin(l._ang) * r2));
+        l.style.opacity = String(1 - stateObj.p);
+      });
+    },
+    onComplete() { svg.remove(); }
+  });
+}
+
+function initReactBits(scope = document) {
+  const g = globalThis.gsap;
+  if (!g || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+  if (!gsapPluginsReady && globalThis.ScrollTrigger) {
+    g.registerPlugin?.(globalThis.ScrollTrigger);
+    gsapPluginsReady = true;
+  }
+
+  /* 0. AnimatedContent elements */
+  $$("[data-ac]", scope).forEach(el => {
+    if (el.dataset.acDone) return;
+    el.dataset.acDone = "1";
+    let opts = {};
+    try { opts = JSON.parse(el.dataset.ac || "{}"); } catch (e) {}
+    mountAnimatedContent(el, opts);
+  });
+
+  /* 1. BlurText: preserve inner tags like <br> and <em> cleanly */
+  $$('[data-rb="blur-text"]', scope).forEach(el => {
+    if (el.dataset.rbDone) return;
+    el.dataset.rbDone = "1";
+    const html = el.innerHTML || "";
+    if (!html.trim()) return;
+    el.innerHTML = html.replace(/(^|>)([^<]+)/g, (_, pre, txt) =>
+      pre + txt.split(/(\s+)/).map(tok => (!tok || /^\s+$/.test(tok)) ? tok : `<span class="rb-word">${tok}</span>`).join("")
+    );
+    const words = $$(".rb-word", el);
+    if (words.length) {
+      g.fromTo(words, { opacity: 0, filter: "blur(8px)", y: 8 }, { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.42, stagger: 0.032, ease: "power3.out", clearProps: "filter,transform" });
+    }
+  });
+
+  /* 2. CountUp metrics */
+  $$('[data-rb="count-up"]', scope).forEach(el => {
+    if (el.dataset.rbDone) return;
+    el.dataset.rbDone = "1";
+    const target = Number(el.dataset.val ?? el.textContent) || 0;
+    if (target <= 0) { el.textContent = String(target); return; }
+    const obj = { v: 0 };
+    g.to(obj, { v: target, duration: 0.55, ease: "power2.out", onUpdate() { el.textContent = String(Math.round(obj.v)); } });
+  });
+
+  /* 3. AnimatedList stagger */
+  $$(".rb-anim-list", scope).forEach(list => {
+    if (list.dataset.rbDone) return;
+    list.dataset.rbDone = "1";
+    const items = $$(".rb-anim-item", list);
+    if (items.length) {
+      g.fromTo(items, { opacity: 0, y: 12, scale: 0.985 }, { opacity: 1, y: 0, scale: 1, duration: 0.34, stagger: 0.03, ease: "power2.out", clearProps: "transform" });
+    }
+  });
 }
 
 function render() {
+  cleanupAnimatedContent();
   document.documentElement.lang = lang;
   document.documentElement.style.setProperty("--scale", easy === "on" && +size < 1.15 ? "1.15" : size);
   document.body.classList.toggle("easy", easy === "on");
@@ -1300,8 +1599,8 @@ function render() {
     $("#tabs").innerHTML = "";
     $("#view").className = "";
     $("#view").innerHTML = landingView();
-    const changed = animatePageTransition("landing");
-    observeScrollReveals(changed);
+    if (lastRoute !== "landing") { lastRoute = "landing"; if ((globalThis.scrollY || 0) > 80) window.scrollTo?.(0, 0); }
+    initReactBits($("#view"));
     if ($("#loginForm", dlg) || $("#codeLoginForm", dlg) || $("#signupForm", dlg)) {
       if (dlg.open) openDialog(authMarkup());
     }
@@ -1317,8 +1616,12 @@ function render() {
   $("#whoPop").innerHTML = state.members.map(m => `<button type="button" data-who-id="${m.id}" aria-current="${m.id === curMember.id}">${esc(m.name)}${m.role === "view" ? ` (${t("View only")})` : ""}</button>`).join("");
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ""}>${t(l)}${k === "alerts" && n ? `<span class="count">${n}</span>` : ""}</a>`).join("");
   $("#view").innerHTML = views[v]();
-  const changed = animatePageTransition(v);
-  observeScrollReveals(changed);
+  if (lastRoute !== v) {
+    const had = lastRoute !== "";
+    lastRoute = v;
+    if (had && (globalThis.scrollY || 0) > 80) window.scrollTo?.(0, 0);
+  }
+  initReactBits($("#view"));
   swing = false;
 }
 
@@ -1380,9 +1683,9 @@ function showMed(id, back = false, flipped = false) {
     ${isExpired(m) ? `<div class="banner bad">${t("This pack is expired — do not use it.")}</div>` : ""}
     ${pills ? `<p><strong>${m.qty} ${esc(unitLabel(m.unit))}</strong> &mdash; ${usable ? t("Tap a tablet when you take one out of the strip.") : ""}</p>
       <div class="blister ${m.form === "Capsule" ? "caps" : ""}">${Array.from({ length: cap }, (_, i) => `<button class="pocket ${empty.has(i) ? "gone" : ""}" data-pop="${i}" aria-label="${empty.has(i) ? "Empty" : "Take out one"}" ${usable && !empty.has(i) ? "" : "disabled"}></button>`).join("")}</div>`
-    : `<div class="row">${packArt(m)}<p><strong>${m.qty} ${esc(unitLabel(m.unit))}</strong></p><button class="btn" data-act="use" data-id="${id}" ${usable && m.qty > 0 ? "" : "disabled"}>${t("Used 1")}</button></div>`}
+    : `<div class="row">${packArt(m)}<p><strong>${m.qty} ${esc(unitLabel(m.unit))}</strong></p><button class="btn sm" data-act="use" data-id="${id}" ${usable && m.qty > 0 ? "" : "disabled"}>${t("Used 1")}</button></div>`}
     <p class="muted">${t("Exp")} ${fmtExp(m)}. ${t("For")}: ${esc(m.forWhom ? personLabel(m.forWhom) : t("not set"))}.${m.rx ? " " + t("Prescription") + "." : ""}${m.notes ? ` ${t("Note")}: ` + esc(m.notes) : ""}</p>
-    ${canEdit() ? `<h3>${t("Move to")}</h3><div class="chips">${places().filter(l => l !== m.location).map(l => `<button class="btn quiet" data-move="${places().indexOf(l)}">${esc(placeLabel(l))}</button>`).join("")}</div>` : ""}`;
+    ${canEdit() ? `<h3>${t("Move to")}</h3><div class="chips">${places().filter(l => l !== m.location).map(l => `<button class="btn quiet sm" data-move="${places().indexOf(l)}">${esc(placeLabel(l))}</button>`).join("")}</div>` : ""}`;
 
   const about = rt ? `<h3>${t("Uses")}</h3><p>${esc(rt.uses)}</p><h3>${t("Warnings")}</h3><ul>${rt.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>
       <div class="banner info"><strong>${t("Storage guide")}:</strong> ${esc(rt.storageNote)}</div>
@@ -1392,8 +1695,8 @@ function showMed(id, back = false, flipped = false) {
       : "There is no checked information for this medicine yet. Read the leaflet in the pack or ask a pharmacist."}</p>`;
 
   openDialog(`<div class="row between" style="margin-bottom:.35rem"><h1>${esc(m.name)} <span class="muted">${esc(m.strength)}</span></h1><button class="btn quiet sm" data-act="close">${t("Close")}</button></div>
-    <div class="row between" style="margin-bottom:.45rem"><div class="row">${tags(m)}</div><div class="seg" role="group" aria-label="Language"><button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button></div></div>
-    <div class="row" style="margin-top:.55rem"><button class="btn" data-act="flip" data-id="${id}" data-back="${back ? 1 : ""}">${t(back ? "Back to the pack" : "Uses and warnings")}</button><button class="btn quiet" data-act="read" data-id="${id}">${t("Read aloud")}</button></div>
+    <div class="row between" style="margin-bottom:.45rem"><div class="row">${tags(m)}</div><div class="seg seg-sm" role="group" aria-label="Language"><button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button></div></div>
+    <div class="row" style="margin-top:.55rem"><button class="btn sm" data-act="flip" data-id="${id}" data-back="${back ? 1 : ""}">${t(back ? "Back to the pack" : "Uses and warnings")}</button><button class="btn quiet sm" data-act="read" data-id="${id}">${t("Read aloud")}</button></div>
     <div class="${flipped ? "flip" : ""}">${back ? about : front}</div>
     <div class="row" style="margin-top:1.2rem;padding-top:.85rem;border-top:1px solid var(--line)"><button class="btn quiet sm" data-act="edit" data-id="${id}" ${lock()}>${t("Edit")}</button><button class="btn danger sm" data-act="del" data-id="${id}" ${lock()}>${t("Delete")}</button></div>`);
   if (dlg.contains(document.activeElement) === false) $('[data-act="close"]', dlg)?.focus();
@@ -1858,7 +2161,26 @@ document.addEventListener("pointerdown", e => {
     card.onpointerup = card.onpointercancel = end;
   }
 });
+let activeMagnet = null;
 document.addEventListener("pointermove", e => {
+  const spot = e.target?.closest?.(".rb-spotlight");
+  if (spot) {
+    const r = spot.getBoundingClientRect();
+    spot.style.setProperty("--mx", `${e.clientX - r.left}px`);
+    spot.style.setProperty("--my", `${e.clientY - r.top}px`);
+  }
+  const mag = e.target?.closest?.(".rb-magnet");
+  if (activeMagnet && activeMagnet !== mag && globalThis.gsap) {
+    globalThis.gsap.to(activeMagnet, { x: 0, y: 0, duration: 0.35, ease: "elastic.out(1, 0.5)" });
+    activeMagnet = null;
+  }
+  if (mag && globalThis.gsap && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+    activeMagnet = mag;
+    const r = mag.getBoundingClientRect();
+    const dx = ((e.clientX - r.left) / r.width - 0.5) * 8;
+    const dy = ((e.clientY - r.top) / r.height - 0.5) * 6;
+    globalThis.gsap.to(mag, { x: dx, y: dy, duration: 0.2, ease: "power2.out" });
+  }
   if (!drag) return;
   drag.x = e.clientX; drag.y = e.clientY;
   if (drag.on) return moveGhost(e.clientX, e.clientY);
@@ -1949,7 +2271,16 @@ document.addEventListener("click", e => {
   if (d.act === "close" && (!session || !state)) return dlg.close();
   if (d.act === "signInDemo") return actions.signInDemo();
   if (b.id === "iqSearchBtn" && session && state) { clearTimeout(iqTimer); return searchLiveInfo(true); }
-  if (d.landStory) { landStoryIdx = (landStoryIdx + +d.landStory + landStories.length) % landStories.length; return render(); }
+  if (d.landStory) {
+    const dir = +d.landStory;
+    landStoryIdx = (landStoryIdx + dir + landStories.length) % landStories.length;
+    render();
+    const sc = $("#storyCard");
+    if (sc && globalThis.gsap && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      globalThis.gsap.fromTo(sc, { opacity: 0.4, x: dir * 24 }, { opacity: 1, x: 0, duration: 0.3, ease: "power2.out", clearProps: "transform" });
+    }
+    return;
+  }
   if (!session || !state) return;
   if (d.quickAdd && canEdit()) {
     const p = PRESETS.find(x => x.name === d.quickAdd);
@@ -1960,14 +2291,24 @@ document.addEventListener("click", e => {
     commit(`added ${p.name}`, () => state.meds.push({ id: Date.now(), name: p.name, ref: p.ref, strength: p.strength, form: p.form, qty: p.qty, unit: p.unit, low: p.low, expiry: exp, opened: "", location: loc, rx: p.rx, forWhom: "Everyone", notes: "", photo: "" }), `${p.name} added`);
     return;
   }
+  if (d.infoInhome) {
+    infoInHomeOnly = !infoInHomeOnly;
+    return render();
+  }
+  if (d.infoQuick !== undefined) {
+    infoInHomeOnly = false;
+    infoQuery = d.infoQuick;
+    liveInfoResults = []; liveInfoErr = ""; liveInfoQueryDone = "";
+    render();
+    return;
+  }
   if (d.infoRef) {
     infoSel = d.infoRef;
-    const grid = $("#infoGrid");
-    if (grid) grid.innerHTML = views.infoCards();
+    refreshInfoGrid(true);
     return;
   }
   if (d.homePlace !== undefined) { place = +d.homePlace; history.replaceState(null, "", "#cabinet"); return render(); }
-  if (d.quickUse) { beep(900, 180); return takeOne(+d.quickUse, undefined, false); }
+  if (d.quickUse) { spawnClickSpark(e.clientX, e.clientY); beep(900, 180); return takeOne(+d.quickUse, undefined, false); }
   if (d.cabView) { cabView = d.cabView; render(); return triggerStageMotion(); }
   if (d.open) { beep(600, 760, .06); return showMed(+d.open); }
   if (d.place) { place = d.place === "all" ? "all" : +d.place; swing = true; beep(180, 320, .2); render(); return triggerStageMotion(); }
@@ -1997,7 +2338,7 @@ document.addEventListener("click", e => {
     if (form) form.opened.value = localToday();
     return;
   }
-  if (d.pop) { b.classList.add("popping"); b.disabled = true; beep(900, 180); const id = openId; return void setTimeout(() => takeOne(id, +d.pop), 230); }
+  if (d.pop) { spawnClickSpark(e.clientX, e.clientY); b.classList.add("popping"); b.disabled = true; beep(900, 180); const id = openId; return void setTimeout(() => takeOne(id, +d.pop), 230); }
   if (d.move) { const id = openId; move(id, places()[+d.move]); return showMed(id); }
   if (d.step) { run.count = Math.max(0, run.count + +d.step); $("#count").value = run.count; return beep(500 + 100 * +d.step, 500, .05); }
   if (d.member) { state.me = +d.member; save(); return render(); }
@@ -2009,8 +2350,8 @@ document.addEventListener("input", e => {
   if (e.target.id === "q") { query = e.target.value; searchChanged(); }
   if (e.target.id === "iq") {
     infoQuery = e.target.value;
-    const grid = $("#infoGrid");
-    if (grid) grid.innerHTML = views.infoCards();
+    infoInHomeOnly = false;
+    refreshInfoGrid(false);
     clearTimeout(iqTimer);
     if (infoQuery.trim().length >= 3) iqTimer = setTimeout(() => searchLiveInfo(false), 480);
   }
