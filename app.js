@@ -10,7 +10,7 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 
 /* ---------- state & auth ---------- */
 let state = null, session = null, authMode = "login", authErr = "", pendingShare = "";
-let lang = "en", size = "1", sound = "on", easy = "off", query = "", infoQuery = "", infoSel = "paracetamol", personFilter = "all", cabView = "cards", run = null;
+let lang = "en", size = "1", sound = "on", easy = "off", warnDays = 60, query = "", infoQuery = "", infoSel = "paracetamol", personFilter = "all", cabView = "cards", run = null;
 let place = 0, swing = true, openId = null, bought = new Set(), showSeniorTools = false, speakingBtn = null;
 let landStoryIdx = 0, lastRoute = "", revealIO = null;
 const liveInfoCache = new Map();
@@ -74,6 +74,23 @@ async function hashSecret(str) {
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
   return "fnv-" + (h >>> 0).toString(16);
 }
+function generateFamilyCode(authData) {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const taken = new Set([DEMO_CODE, ...Object.values(authData?.households || {}).map(h => h.code).filter(Boolean)]);
+  for (let attempt = 0; attempt < 25; attempt++) {
+    let code = "";
+    if (globalThis.crypto?.getRandomValues) {
+      const bytes = new Uint8Array(6);
+      crypto.getRandomValues(bytes);
+      for (let i = 0; i < 6; i++) code += chars[bytes[i] % chars.length];
+    } else {
+      for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    if (!taken.has(code)) return code;
+  }
+  return Math.random().toString(36).slice(2, 8).toUpperCase();
+}
+
 function emptyHousehold(ownerName) {
   return {
     sample: false,
@@ -91,6 +108,7 @@ function emptyHousehold(ownerName) {
     shopExtra: [],
     shopHide: [],
     barcodeMap: {},
+    careContact: { doctor: "", phone: "" },
     checks: {},
     log: []
   };
@@ -102,6 +120,7 @@ function normalizeState(s) {
   if (!Array.isArray(s.shopHide)) s.shopHide = [];
   if (!s.placeKinds || typeof s.placeKinds !== "object") s.placeKinds = {};
   if (!s.barcodeMap || typeof s.barcodeMap !== "object") s.barcodeMap = {};
+  if (!s.careContact || typeof s.careContact !== "object") s.careContact = { doctor: "", phone: "" };
   if (!Array.isArray(s.locations) || !s.locations.length) s.locations = ["Kitchen cabinet", "Bedroom drawer", "Fridge door", "Travel pouch"];
   if (!Array.isArray(s.members) || !s.members.length) s.members = [{ id: 1, name: "Member", role: "edit" }];
   if (!s.checks) s.checks = {};
@@ -110,6 +129,7 @@ function normalizeState(s) {
 }
 function currentHousehold() {
   if (session?.type === "demo") return { name: "Demo Home", code: DEMO_CODE };
+  if (session?.type === "cloud") return { name: session.hhName || "Family Home", code: session.code || "", cloud: true };
   if (session?.type === "user") return readAuth().households[session.hhId] || null;
   return null;
 }
@@ -139,16 +159,120 @@ function setSession(sess) {
   } catch (e) {}
 }
 
+/* ---------- Firebase Google OAuth + Real-Time Firestore Sync ---------- */
+let fbCtx = null, cloudUnsub = null, cloudPushTimer = null, syncingFromCloud = false;
+const firebaseConfigured = () => !!String(globalThis.MEDISHELF_FIREBASE?.apiKey || "").trim();
+
+async function ensureFirebase() {
+  if (fbCtx) return fbCtx;
+  if (!firebaseConfigured()) return null;
+  const base = "https://www.gstatic.com/firebasejs/13.5.1";
+  const [appMod, authMod, dbMod] = await Promise.all([
+    import(`${base}/firebase-app.js`),
+    import(`${base}/firebase-auth.js`),
+    import(`${base}/firebase-firestore.js`)
+  ]);
+  const app = appMod.getApps?.().length ? appMod.getApp() : appMod.initializeApp(globalThis.MEDISHELF_FIREBASE);
+  const auth = authMod.getAuth(app);
+  const db = dbMod.getFirestore(app);
+  fbCtx = { ...authMod, ...dbMod, app, auth, db };
+  return fbCtx;
+}
+
+function stopCloudSync() {
+  clearTimeout(cloudPushTimer); cloudPushTimer = null;
+  if (cloudUnsub) { try { cloudUnsub(); } catch (e) {} cloudUnsub = null; }
+}
+
+async function subscribeCloudHousehold(hhId) {
+  if (!hhId || !firebaseConfigured()) return;
+  try {
+    const fb = await ensureFirebase();
+    if (!fb) return;
+    stopCloudSync();
+    cloudUnsub = fb.onSnapshot(fb.doc(fb.db, "households", hhId), snap => {
+      if (!snap.exists() || !session || session.hhId !== hhId) return;
+      const d = snap.data();
+      const incoming = normalizeState(d?.state);
+      if (!incoming) return;
+      if (d.code && session.code !== d.code) { session.code = d.code; setSession(session); }
+      if (d.name && session.hhName !== d.name) { session.hhName = d.name; setSession(session); }
+      const myName = state ? me()?.name : session.memberName;
+      const matched = myName ? incoming.members.find(m => m.name.toLowerCase() === myName.toLowerCase()) : null;
+      if (matched) incoming.me = matched.id;
+      const prevStr = state ? JSON.stringify(state.meds) + JSON.stringify(state.shopExtra) + JSON.stringify(state.locations) : "";
+      const nextStr = JSON.stringify(incoming.meds) + JSON.stringify(incoming.shopExtra) + JSON.stringify(incoming.locations);
+      if (prevStr === nextStr && state) return;
+      syncingFromCloud = true;
+      state = incoming;
+      try { localStorage.setItem(hhStorageKey(), JSON.stringify(state)); } catch (e) {}
+      syncingFromCloud = false;
+      render();
+      if (prevStr && d.updatedBy && d.updatedBy !== me().name) toast(`${d.updatedBy} synced an update`);
+    });
+  } catch (e) { /* keep local cache if offline */ }
+}
+
+function scheduleCloudPush() {
+  if (syncingFromCloud || session?.type !== "cloud" || !state || !firebaseConfigured()) return;
+  clearTimeout(cloudPushTimer);
+  cloudPushTimer = setTimeout(async () => {
+    try {
+      const fb = await ensureFirebase();
+      if (!fb || session?.type !== "cloud" || !state) return;
+      await fb.setDoc(fb.doc(fb.db, "households", session.hhId), {
+        name: session.hhName || "Family Home",
+        code: session.code || "",
+        state,
+        updatedAt: Date.now(),
+        updatedBy: me().name
+      }, { merge: true });
+    } catch (e) { /* offline: stays cached in localStorage */ }
+  }, 220);
+}
+
+async function joinCloudByCode(rawCode, memberName) {
+  const code = String(rawCode || "").trim().toUpperCase();
+  const fb = await ensureFirebase();
+  if (!fb) return null;
+  if (!fb.auth.currentUser && fb.signInAnonymously) {
+    try { await fb.signInAnonymously(fb.auth); } catch (e) {}
+  }
+  const codeSnap = await fb.getDoc(fb.doc(fb.db, "codes", code));
+  if (!codeSnap.exists()) return null;
+  const { hhId, name } = codeSnap.data();
+  const hhSnap = await fb.getDoc(fb.doc(fb.db, "households", hhId));
+  if (!hhSnap.exists()) return null;
+  const hhData = hhSnap.data();
+  const loaded = normalizeState(hhData.state) || emptyHousehold(memberName || "Member");
+  if (memberName) {
+    const ex = loaded.members.find(m => m.name.toLowerCase() === memberName.toLowerCase());
+    if (ex) loaded.me = ex.id;
+    else {
+      const nextId = Math.max(0, ...loaded.members.map(m => m.id)) + 1;
+      loaded.members.push({ id: nextId, name: memberName, role: "edit" });
+      loaded.me = nextId;
+    }
+    await fb.setDoc(fb.doc(fb.db, "households", hhId), { state: loaded, updatedAt: Date.now(), updatedBy: memberName }, { merge: true });
+  }
+  return { hhId, hhName: hhData.name || name || "Family Home", code: hhData.code || code, state: loaded, uid: fb.auth.currentUser?.uid || ("code_" + hhId) };
+}
+
 try {
   lang = localStorage.getItem(KEY + ".lang") || "en";
   if (lang !== "hi") lang = "en";
   size = localStorage.getItem(KEY + ".size") || "1";
   sound = localStorage.getItem(KEY + ".sound") || "on";
   easy = localStorage.getItem(KEY + ".easy") || "off";
+  warnDays = [30, 60, 90].includes(+localStorage.getItem(KEY + ".warnDays")) ? +localStorage.getItem(KEY + ".warnDays") : 60;
   const savedSess = JSON.parse(localStorage.getItem(SESSION_KEY));
-  if (savedSess && (savedSess.type === "demo" || (savedSess.type === "user" && savedSess.hhId))) {
+  if (savedSess && (savedSess.type === "demo" || ((savedSess.type === "user" || savedSess.type === "cloud") && savedSess.hhId))) {
     const loaded = loadHousehold(savedSess);
-    if (loaded) { session = savedSess; state = loaded; }
+    if (loaded) {
+      session = savedSess;
+      state = loaded;
+      if (savedSess.type === "cloud" && firebaseConfigured()) subscribeCloudHousehold(savedSess.hhId);
+    }
   }
 } catch (e) { /* storage unavailable */ }
 
@@ -159,6 +283,7 @@ function save() {
   if (!k || !state) return;
   try { localStorage.setItem(k, JSON.stringify(state)); }
   catch (e) { toast(t("Could not save. Browser storage is full or blocked.")); }
+  scheduleCloudPush();
 }
 function pref(k, v) { try { localStorage.setItem(KEY + "." + k, v); } catch (e) {} }
 
@@ -261,9 +386,15 @@ const HI = {
   "In list":"लिस्ट में है", "+ List":"+ लिस्ट", "Added to shopping list":"खरीदने की लिस्ट में जोड़ा गया",
   "Removed from shopping list":"लिस्ट से हटाया गया", "Edit item":"लिस्ट की दवा बदलें",
   "Note (optional, e.g. 2 strips)":"नोट (जैसे: 2 पत्ते)", "Future buy":"बाद में खरीदनी है",
-  "Barcode (optional)":"बारकोड नंबर (ज़रूरी नहीं)", "Scan barcode":"बारकोड स्कैन करें", "Stop camera":"कैमरा बंद करें",
-  "Look up":"खोजें", "Point camera at box barcode":"दवा के डिब्बे का बारकोड कैमरे के सामने रखें",
-  "Demo family code":"डेमो फैमिली कोड", "(or use a code created on this browser)":"(या इसी ब्राउज़र पर बना कोड डालें)"
+  "Barcode (optional)":"बारकोड नंबर (ज़रूरी नहीं)", "Scan barcode":"कैमरे से स्कैन", "Stop camera":"कैमरा बंद करें", "Scan image / QR":"फोटो / QR स्कैन",
+  "Look up":"खोजें", "Point camera at box barcode":"दवा के डिब्बे का बारकोड या QR कैमरे के सामने रखें",
+  "Demo family code":"डेमो फैमिली कोड", "(or use a code created on this browser)":"(या इसी ब्राउज़र पर बना कोड डालें)",
+  "Expiry alert window":"एक्सपायरी चेतावनी समय", "Warn before expiry":"एक्सपायरी से कितने दिन पहले अलर्ट दिखे",
+  "30 days":"30 दिन", "60 days":"60 दिन", "90 days":"90 दिन", "Household care":"परिवार और डॉक्टर",
+  "Emergency & doctor contact":"फैमिली डॉक्टर और मदद नंबर", "Doctor or clinic name":"डॉक्टर या क्लिनिक का नाम",
+  "Phone / helpline":"फ़ोन / हेल्पलाइन नंबर", "Save contact":"संपर्क सेव करें",
+  "Make view only":"सिर्फ देखने का अधिकार दें", "Allow updates":"बदलाव का अधिकार दें", "Remove member":"हटाएँ", "On":"चालू", "Off":"बंद", "New code":"नया कोड",
+  "Continue with Google":"Google से साइन इन करें", "Cloud sync":"क्लाउड सिंक"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -351,7 +482,7 @@ function openStatus(m) {
   return { daysAgo, limit, left, expiredByOpen: left < 0, soonByOpen: left >= 0 && left <= 7 };
 }
 const isExpired = m => isBoxExpired(m) || !!openStatus(m)?.expiredByOpen;
-const isSoon = m => !isExpired(m) && (daysLeft(m) <= 60 || !!openStatus(m)?.soonByOpen);
+const isSoon = m => !isExpired(m) && (daysLeft(m) <= warnDays || !!openStatus(m)?.soonByOpen);
 const isLow = m => m.qty <= m.low;
 
 function storageIssue(m) {
@@ -930,6 +1061,7 @@ const views = {
           <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 36, duration: 0.65, delay: 0.14 })}>
             <h2>${t("Recent changes")}</h2>
             ${hh?.code ? `<div class="code-line"><span>${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
+            ${(state.careContact?.doctor || state.careContact?.phone) ? `<div class="code-line" style="margin-top:.45rem"><span><strong>${esc(state.careContact.doctor || t("Emergency & doctor contact"))}</strong></span>${state.careContact.phone ? `<a class="quiet-link" href="tel:${esc(state.careContact.phone)}">${esc(state.careContact.phone)}</a>` : ""}</div>` : ""}
             ${memberStripHtml}
             ${logHtml}
           </section>
@@ -1105,40 +1237,50 @@ const views = {
   settings() {
     const colour = i => ["#0b6b4f","#8b522c","#2f5d9e","#6a4c93","#a5333b"][i % 5];
     const hh = currentHousehold();
+    const curMe = me();
+    const editCount = state.members.filter(m => m.role === "edit").length;
+    const canToggleCurRole = canEdit() && (curMe.role === "view" || editCount > 1);
+    const care = state.careContact || { doctor: "", phone: "" };
     return `<div class="home-head" style="margin-bottom:1rem" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 3 })}>
         <div>
           <h1 data-rb="blur-text">${t("Settings")}</h1>
           <p class="subhead" style="margin:0">${t("Manage household members, storage places, display accessibility, and backups in one place.")}</p>
         </div>
       </div>
-      <div class="cols" ${ac({ trigger: "mount", distance: 36, duration: 0.65, stagger: 0.08, delay: 0.05 })}>
-        <div class="panel" style="margin-top:0">
-          <h2>${t("Household")}</h2>
+      <div class="settings-grid" ${ac({ trigger: "mount", distance: 36, duration: 0.65, stagger: 0.08, delay: 0.05 })}>
+        <div class="panel rb-spotlight" style="margin-top:0">
+          <p class="settings-kicker">${t("Household")}</p>
+          <h2>${t("Household")} &amp; ${t("Storage places")}</h2>
           ${session?.type === "demo"
             ? `<div class="code-line"><span>${t("Signed in as")} <strong>${t("Local Demo User")}</strong> &bull; ${t("Family code")}: <strong>${DEMO_CODE}</strong></span><span class="row" style="gap:.4rem"><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${DEMO_CODE}">${t("Copy code")}</button><button type="button" class="quiet-link-btn" data-act="resetDemo">${t("Reset demo data")}</button></span></div>`
-            : hh?.code ? `<div class="code-line"><span>${esc(hh.name)} &bull; ${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
+            : hh?.code ? `<div class="code-line"><span>${esc(hh.name)} &bull; ${t("Family code")}: <strong>${esc(hh.code)}</strong> ${hh.cloud ? `<span class="cloud-pill"><i class="cloud-dot"></i>${t("Cloud sync")}</span>` : ""}</span><span class="row" style="gap:.4rem"><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button>${canEdit() ? `<button type="button" class="quiet-link-btn" data-act="regenCode">${t("New code")}</button>` : ""}</span></div>` : ""}
           <div class="setting-row">
             <div style="width:100%">
               <strong>${t("Who is using MediShelf?")}</strong>
-              <div class="row" style="margin-top:.55rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === me().id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><strong>${esc(m.name)}</strong><span class="muted">${t(m.role === "edit" ? "Can update" : "View only")}</span></button>`).join("")}</div>
-              <form id="addMember" class="row" style="margin-top:.75rem"><input name="name" placeholder="${t("Name")}" aria-label="${t("Name")}" required maxlength="30" ${lock()}>${customSelect({ name: "role", value: "edit", options: [["edit", t("Can update")], ["view", t("View only")]], disabled: !canEdit() })}<button class="btn sm" ${lock()}>${t("Add person")}</button></form>
+              <div class="row" style="margin-top:.55rem;gap:.5rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === curMe.id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><span><strong>${esc(m.name)}</strong> <small class="muted" style="display:inline">&bull; ${t(m.role === "edit" ? "Can update" : "View only")}</small></span></button>`).join("")}</div>
+              ${(canToggleCurRole || (canEdit() && state.members.length > 1)) ? `<div class="member-pill-actions">
+                ${canToggleCurRole ? `<button type="button" class="btn quiet sm" data-toggle-role="${curMe.id}">${curMe.role === "edit" ? t("Make view only") : t("Allow updates")} (${esc(curMe.name)})</button>` : ""}
+                ${canEdit() && state.members.length > 1 ? `<button type="button" class="btn danger sm" data-del-member="${curMe.id}">${t("Remove member")} ${esc(curMe.name)}</button>` : ""}
+              </div>` : ""}
+              <form id="addMember" class="row" style="margin-top:.75rem"><input name="name" placeholder="${t("Name")}" aria-label="${t("Name")}" required maxlength="30" style="flex:1 1 8rem" ${lock()}>${customSelect({ name: "role", value: "edit", options: [["edit", t("Can update")], ["view", t("View only")]], disabled: !canEdit() })}<button class="btn sm" ${lock()}>${t("Add person")}</button></form>
             </div>
           </div>
           <div class="setting-row">
             <div style="width:100%">
-              <div class="row between" style="margin-bottom:.35rem">
+              <div class="row between" style="margin-bottom:.45rem">
                 <strong>${t("Storage places")}</strong>
                 <button type="button" class="quiet-link-btn" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
               </div>
-              <ul class="lines">${places().map(loc => {
+              <div>${places().map(loc => {
                 const cnt = state.meds.filter(m => m.location === loc).length;
-                return `<li><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted">(${cnt})</small></span><span class="row">${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}${cnt === 0 && state.locations.includes(loc) && places().length > 1 ? `<button class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${lock()}>${t("Delete")}</button>` : ""}</span></li>`;
-              }).join("")}</ul>
+                return `<div class="place-setting-row"><span class="place-setting-left"><span class="place-setting-ico">${placeArt(loc)}</span><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted" style="display:inline">(${cnt})</small></span></span><span class="row" style="gap:.4rem">${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}${cnt === 0 && state.locations.includes(loc) && places().length > 1 ? `<button class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${lock()}>${t("Delete")}</button>` : ""}</span></div>`;
+              }).join("")}</div>
             </div>
           </div>
         </div>
 
-        <div class="panel" style="margin-top:0">
+        <div class="panel rb-spotlight" style="margin-top:0">
+          <p class="settings-kicker">${t("Quick guide")}</p>
           <h2>${t("Preferences & backup")}</h2>
           <div class="setting-row">
             <div><strong>${t("Text size")}</strong><small>${t("Scale labels and buttons across the app.")}</small></div>
@@ -1147,8 +1289,14 @@ const views = {
             </div>
           </div>
           <div class="setting-row">
+            <div><strong>${t("Expiry alert window")}</strong><small>${t("Warn before expiry")}</small></div>
+            <div class="seg seg-sm" role="group" aria-label="${t("Expiry alert window")}">
+              <button type="button" data-warn-days="30" aria-pressed="${warnDays === 30}">${t("30 days")}</button><button type="button" data-warn-days="60" aria-pressed="${warnDays === 60}">${t("60 days")}</button><button type="button" data-warn-days="90" aria-pressed="${warnDays === 90}">${t("90 days")}</button>
+            </div>
+          </div>
+          <div class="setting-row">
             <div><strong>${t("Easy mode")}</strong><small>${t("Larger cards with simplified pack details for seniors.")}</small></div>
-            <button type="button" class="btn quiet sm" id="easy" aria-pressed="${easy === "on"}">${t("Easy mode")}</button>
+            <button type="button" class="btn quiet sm" id="easy" aria-pressed="${easy === "on"}">${easy === "on" ? t("On") : t("Off")}</button>
           </div>
           <div class="setting-row">
             <div><strong>${t("Language")}</strong><small>${t("Switch UI, reference summaries, and Read Aloud voice.")}</small></div>
@@ -1158,7 +1306,18 @@ const views = {
           </div>
           <div class="setting-row">
             <div><strong>${t("Sound")}</strong><small>${t("Play gentle chimes when popping tablets or checking shelves.")}</small></div>
-            <button type="button" class="btn quiet sm" id="sound">${t(sound === "on" ? "Sound on" : "Sound off")}</button>
+            <button type="button" class="btn quiet sm" id="sound" aria-pressed="${sound === "on"}">${t(sound === "on" ? "Sound on" : "Sound off")}</button>
+          </div>
+          <div class="setting-row">
+            <div style="width:100%">
+              <strong>${t("Emergency & doctor contact")}</strong>
+              <small>${lang === "hi" ? "होम पेज पर जल्दी दिखने के लिए सेव करें।" : "Shown on your Home card for quick family access."}</small>
+              <form id="careContactForm" class="doctor-form">
+                <input name="doctor" placeholder="${t("Doctor or clinic name")}" value="${esc(care.doctor || "")}" maxlength="48" ${lock()}>
+                <input name="phone" placeholder="${t("Phone / helpline")}" value="${esc(care.phone || "")}" maxlength="24" ${lock()}>
+                <button class="btn sm" ${lock()}>${t("Save contact")}</button>
+              </form>
+            </div>
           </div>
           <div class="setting-row">
             <div style="width:100%">
@@ -1187,9 +1346,9 @@ function authMarkup() {
     </div>
     ${pendingShare ? `<div class="banner info">${t("Sign in or use the Demo User below to import the shared household link.")}</div>` : ""}
     <div class="auth-tabs" role="tablist">
-      <button type="button" class="btn quiet sm" data-auth-tab="login" aria-pressed="${authMode === "login"}">${t("Sign in")}</button>
-      <button type="button" class="btn quiet sm" data-auth-tab="code" aria-pressed="${authMode === "code"}">${t("Family code")}</button>
-      <button type="button" class="btn quiet sm" data-auth-tab="signup" aria-pressed="${authMode === "signup"}">${t("Create account")}</button>
+      <button type="button" data-auth-tab="login" aria-pressed="${authMode === "login"}">${t("Sign in")}</button>
+      <button type="button" data-auth-tab="code" aria-pressed="${authMode === "code"}">${t("Family code")}</button>
+      <button type="button" data-auth-tab="signup" aria-pressed="${authMode === "signup"}">${t("Create account")}</button>
     </div>
     ${authMode === "login" ? `<form id="loginForm" class="auth-form">
       <label class="full">${t("Email or username")}<input name="username" required maxlength="60" autocomplete="username"></label>
@@ -1212,6 +1371,10 @@ function authMarkup() {
       <button class="btn full">${t("Create account")}</button>
     </form>`}
     <div class="auth-divider">${t("or")}</div>
+    <button type="button" class="btn btn-google" data-act="googleSignIn" style="margin-bottom:.75rem">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8Z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.9-5H1.1v3.1C3.1 21.4 7.2 24 12 24Z"/><path fill="#FBBC05" d="M5.1 14.3c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3V6.6H1.1C.4 8.2 0 10.1 0 12s.4 3.8 1.1 5.4l4-3.1Z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.2 0 3.1 2.6 1.1 6.6l4 3.1c1-2.9 3.7-4.9 6.9-4.9Z"/></svg>
+      ${t("Continue with Google")}
+    </button>
     <div class="demo-box">
       <div style="flex:1 1 14rem"><strong>${t("Local Demo User")}</strong><p class="muted" style="margin:.15rem 0 0;font-size:.86rem">${t("Explore sample cabinet (Asha, Ravi & Meera) in one tap.")}</p></div>
       <button type="button" class="btn quiet sm" data-act="signInDemo">${t("Sign in as Demo User")}</button>
@@ -1541,12 +1704,16 @@ function mountAnimatedContent(el, opts = {}) {
   acCleanups.push(() => ctx.revert());
 }
 
-function triggerStageMotion() {
+function triggerStageMotion(dir = 1) {
   const st = $("#stage");
   if (!st) return;
-  st.classList?.remove("stage-enter");
-  void st.offsetWidth;
-  st.classList?.add("stage-enter");
+  if (globalThis.gsap && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+    swipeStageEl(st, dir, 22);
+  } else {
+    st.classList?.remove("stage-enter");
+    void st.offsetWidth;
+    st.classList?.add("stage-enter");
+  }
   initReactBits(st);
 }
 
@@ -1605,6 +1772,82 @@ function spawnClickSpark(x, y) {
     onComplete() { svg.remove(); }
   });
 }
+
+const pillCache = new Map();
+let lastAuthMode = authMode, prevRoomKey = null;
+function syncPillContainer(container, activeSel, cacheKey, animate = true) {
+  if (!container) return;
+  const active = $(activeSel, container);
+  if (!active || !(active.offsetWidth > 0)) return;
+  const next = { x: active.offsetLeft, y: active.offsetTop, w: active.offsetWidth, h: active.offsetHeight };
+  let glider = $(".pill-glider", container);
+  const existingGlider = !!glider;
+  if (!glider) {
+    glider = document.createElement("span");
+    glider.className = "pill-glider";
+    glider.setAttribute("aria-hidden", "true");
+    container.prepend(glider);
+  }
+  container.classList.add("has-glider");
+  if (container.scrollWidth > container.clientWidth + 4) {
+    active.scrollIntoView?.({ inline: "nearest", block: "nearest", behavior: "smooth" });
+  }
+  const prev = pillCache.get(cacheKey);
+  pillCache.set(cacheKey, next);
+  const g = globalThis.gsap;
+  const reduce = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const changed = prev && (Math.abs(prev.x - next.x) > 1 || Math.abs(prev.y - next.y) > 1 || Math.abs(prev.w - next.w) > 1);
+  if (animate && changed && !reduce) {
+    const dx = Math.abs(next.x - prev.x);
+    if (g) {
+      g.killTweensOf(glider);
+      const fromX = existingGlider ? (Number(g.getProperty?.(glider, "x")) || prev.x) : prev.x;
+      const fromY = existingGlider ? (Number(g.getProperty?.(glider, "y")) || prev.y) : prev.y;
+      const fromW = existingGlider ? (glider.offsetWidth || prev.w) : prev.w;
+      const fromH = existingGlider ? (glider.offsetHeight || prev.h) : prev.h;
+      g.fromTo(glider,
+        { x: fromX, y: fromY, width: fromW, height: fromH },
+        { x: next.x, y: next.y, width: next.w, height: next.h, duration: 0.44, ease: "power2.inOut" }
+      );
+      if (dx > 30) {
+        g.fromTo(glider, { scaleX: 1 }, { scaleX: 1.07, duration: 0.18, yoyo: true, repeat: 1, ease: "sine.inOut" });
+      }
+      return;
+    }
+    glider.style.transition = "none";
+    glider.style.transform = `translate3d(${prev.x}px, ${prev.y}px, 0)`;
+    glider.style.width = `${prev.w}px`;
+    glider.style.height = `${prev.h}px`;
+    glider.offsetWidth;
+    glider.style.transition = "transform .42s cubic-bezier(.34,1.18,.6,1),width .42s cubic-bezier(.34,1.18,.6,1),height .42s cubic-bezier(.34,1.18,.6,1)";
+  } else {
+    if (g) {
+      g.killTweensOf(glider);
+      g.set(glider, { x: next.x, y: next.y, width: next.w, height: next.h, scaleX: 1 });
+      return;
+    }
+    glider.style.transition = "none";
+  }
+  glider.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
+  glider.style.width = `${next.w}px`;
+  glider.style.height = `${next.h}px`;
+}
+function syncAllPillGliders(animate = true) {
+  syncPillContainer($("#tabs"), '[aria-current="page"]', "main-tabs", animate);
+  syncPillContainer($(".room-tabs"), '[aria-pressed="true"]', "room-tabs", animate);
+  $$(".seg", document).forEach((seg, idx) => {
+    const k = seg.getAttribute("aria-label") || seg.className || `seg-${idx}`;
+    syncPillContainer(seg, '[aria-pressed="true"]', `seg:${k}`, animate);
+  });
+  syncPillContainer($(".auth-tabs", dlg), '[aria-pressed="true"]', "auth-tabs", animate);
+}
+function swipeStageEl(el, dir = 1, dist = 28) {
+  const g = globalThis.gsap;
+  if (!el || !g || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+  g.killTweensOf(el);
+  g.fromTo(el, { x: dir * dist, opacity: 0.45 }, { x: 0, opacity: 1, duration: 0.34, ease: "power3.out", clearProps: "transform" });
+}
+window.addEventListener("resize", () => syncAllPillGliders(false));
 
 function initReactBits(scope = document) {
   const g = globalThis.gsap;
@@ -1692,6 +1935,7 @@ function render() {
   $("#signOut").hidden = !signedIn;
   $("#signOut").textContent = t("Sign out");
   if (!signedIn) {
+    pillCache.delete("main-tabs");
     if ($("#whoBtn")) $("#whoBtn").textContent = "";
     if ($("#whoPop")) $("#whoPop").innerHTML = "";
     $("#tabs").innerHTML = "";
@@ -1712,14 +1956,36 @@ function render() {
   const curMember = me();
   if ($("#whoBtn")) $("#whoBtn").textContent = `${curMember.name}${curMember.role === "view" ? ` (${t("View only")})` : ""}`;
   if ($("#whoPop")) $("#whoPop").innerHTML = state.members.map(m => `<button type="button" data-who-id="${m.id}" aria-current="${m.id === curMember.id}">${esc(m.name)}${m.role === "view" ? ` (${t("View only")})` : ""}</button>`).join("");
-  $("#tabs").innerHTML = TABS.map(([k, l]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ""}>${t(l)}${k === "cabinet" && n ? `<span class="count">${n}</span>` : ""}</a>`).join("");
+  const tabsEl = $("#tabs");
+  const curLinks = $$("a[data-tab]", tabsEl);
+  if (curLinks.length !== TABS.length || tabsEl.dataset.lang !== lang) {
+    tabsEl.dataset.lang = lang;
+    tabsEl.innerHTML = TABS.map(([k, l]) => `<a href="#${k}" data-tab="${k}" ${k === v ? 'aria-current="page"' : ""}>${t(l)}${k === "cabinet" && n ? `<span class="count">${n}</span>` : ""}</a>`).join("");
+  } else {
+    curLinks.forEach(a => {
+      if (a.dataset.tab === v) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+      if (a.dataset.tab === "cabinet") {
+        let cnt = $(".count", a);
+        if (n) {
+          if (!cnt) { cnt = document.createElement("span"); cnt.className = "count"; a.appendChild(cnt); }
+          cnt.textContent = String(n);
+        } else if (cnt) cnt.remove();
+      }
+    });
+  }
+  const prevTab = lastRoute;
   $("#view").innerHTML = views[v]();
   if (lastRoute !== v) {
-    const had = lastRoute !== "";
+    const had = lastRoute !== "" && lastRoute !== "landing";
+    const order = TABS.map(([k]) => k);
+    const prevIdx = order.indexOf(prevTab), nextIdx = order.indexOf(v);
     lastRoute = v;
     if (had && (globalThis.scrollY || 0) > 80) window.scrollTo?.(0, 0);
+    if (had && prevIdx !== -1 && nextIdx !== -1 && prevIdx !== nextIdx) swipeStageEl($("#view"), nextIdx > prevIdx ? 1 : -1, 46);
   }
   initReactBits($("#view"));
+  syncAllPillGliders(true);
   swing = false;
 }
 
@@ -1730,6 +1996,15 @@ function openDialog(html) {
   dlg.innerHTML = `<div class="sheet">${html}</div>`;
   if (keep) dlg.appendChild(toastEl);
   if (!dlg.open) dlg.showModal();
+  syncPillContainer($(".auth-tabs", dlg), '[aria-pressed="true"]', "auth-tabs", true);
+  if ($(".auth-tabs", dlg) && lastAuthMode !== authMode) {
+    const authOrder = ["login", "code", "signup"];
+    const dIdx = authOrder.indexOf(authMode) - authOrder.indexOf(lastAuthMode);
+    lastAuthMode = authMode;
+    swipeStageEl($(".auth-form", dlg), dIdx >= 0 ? 1 : -1, 22);
+  } else {
+    lastAuthMode = authMode;
+  }
 }
 dlg.addEventListener("close", () => { stopBarcodeScanner(); window.speechSynthesis?.cancel(); speakingBtn = null; openId = null; showSeniorTools = false; document.body.appendChild(toastEl); });
 
@@ -1868,10 +2143,12 @@ function showForm(id, prefillRef = "", prefillLoc = "", prefillName = "", prefil
     <form id="medForm" class="form" data-id="${id || ""}">
     ${!id ? `<div class="full chips" aria-label="Quick presets"><span class="muted" style="width:100%;font-size:.88rem">${t("Quick fill common packs:")}</span>${PRESETS.slice(0, 6).map(p => `<button type="button" class="btn quiet sm" data-preset="${esc(p.name)}">${esc(p.name)}</button>`).join("")}</div>` : ""}
     ${!id ? `<div class="full barcode-bar">
-      <label>${t("Barcode (optional)")}<input name="barcode" maxlength="48" placeholder="8901148000650" value="${esc(m.barcode || "")}" autocomplete="off"></label>
+      <label>${t("Barcode / QR (optional)")}<input name="barcode" maxlength="180" placeholder="8901148000650" value="${esc(m.barcode || "")}" autocomplete="off"></label>
       <div class="barcode-actions">
         <button type="button" class="btn quiet sm" id="scanBarcodeBtn">${t("Scan barcode")}</button>
+        <button type="button" class="btn quiet sm" id="scanFileBtn">${t("Scan image / QR")}</button>
         <button type="button" class="btn quiet sm" id="lookupBarcodeBtn">${t("Look up")}</button>
+        <input type="file" id="barcodeFile" accept="image/*" hidden>
       </div>
       <div id="camWrap" class="cam-viewfinder" style="display:none;flex-basis:100%"><video id="camVideo" playsinline muted></video><div class="scan-laser" aria-hidden="true"></div><span class="cam-hint">${t("Point camera at box barcode")}</span></div>
       <div id="barcodeStatus" class="muted" style="flex-basis:100%;font-size:.85rem"></div>
@@ -1913,8 +2190,27 @@ function showForm(id, prefillRef = "", prefillLoc = "", prefillName = "", prefil
       if (p) applyPreset(form, p, 0);
     });
     const scanBtn = $("#scanBarcodeBtn", form);
+    const scanFileBtn = $("#scanFileBtn", form);
+    const barcodeFile = $("#barcodeFile", form);
     const lookupBtn = $("#lookupBarcodeBtn", form);
     if (scanBtn) scanBtn.onclick = () => (barcodeStream ? stopBarcodeScanner(form) : startBarcodeScanner(form, 0));
+    if (scanFileBtn && barcodeFile) scanFileBtn.onclick = () => barcodeFile.click();
+    if (barcodeFile) {
+      barcodeFile.addEventListener("change", async () => {
+        const bf = barcodeFile.files?.[0];
+        if (!bf) return;
+        const st = $("#barcodeStatus", form);
+        if (st) st.textContent = "Decoding barcode / QR from image...";
+        const raw = await detectBarcodeFromFile(bf);
+        barcodeFile.value = "";
+        if (raw) {
+          beep(760, 980, .08);
+          await applyBarcodeLookup(form, raw, 0);
+        } else if (st) {
+          st.textContent = "No barcode or QR code detected in that photo. Try a sharper, closer shot or type the digits.";
+        }
+      });
+    }
     if (lookupBtn) lookupBtn.onclick = () => applyBarcodeLookup(form, form.barcode.value, 0);
     form.barcode?.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); applyBarcodeLookup(form, form.barcode.value, 0); } });
   }
@@ -1925,10 +2221,11 @@ function showForm(id, prefillRef = "", prefillLoc = "", prefillName = "", prefil
     if (!f) return;
     form.removePhoto.value = "";
     try {
+      const fullDecode = detectBarcodeFromFile(f);
       const dataUrl = await shrink(f);
       const img = $("#scanPrev", form);
       img.src = dataUrl; img.style.display = "block";
-      const decoded = await detectBarcodeFromImage(img);
+      const decoded = await fullDecode;
       if (decoded && form.barcode) await applyBarcodeLookup(form, decoded, id || 0);
       await tryStripScan(img, form, id || 0);
     } catch (e) { /* ignore preview error */ }
@@ -2002,8 +2299,81 @@ function findLocalRef(text) {
   return "";
 }
 
+function parseQrTextPayload(raw) {
+  const clean = String(raw || "").trim();
+  if (!clean) return { expiry: "", hit: null };
+  // JSON QR payloads e.g. {"name":"Azithral 500","expiry":"2028-03"}
+  if (clean.startsWith("{") && clean.endsWith("}")) {
+    try {
+      const obj = JSON.parse(clean);
+      if (obj && typeof obj === "object" && obj.name) {
+        const refKey = findLocalRef(obj.salt || obj.ref || obj.name);
+        return {
+          expiry: /^\d{4}-(0[1-9]|1[0-2])$/.test(obj.expiry || "") ? obj.expiry : "",
+          hit: {
+            name: String(obj.name).slice(0, 60),
+            ref: refKey || "",
+            strength: String(obj.strength || ""),
+            form: obj.form || "Tablet",
+            qty: Number(obj.qty) || 10,
+            unit: obj.unit || "tablets",
+            low: Number(obj.low) || 4,
+            rx: !!obj.rx,
+            notes: obj.notes ? String(obj.notes) : ""
+          }
+        };
+      }
+    } catch (e) {}
+  }
+  const expText = clean.match(/\b(20\d{2})[-/](0[1-9]|1[0-2])\b/) || clean.match(/\b(0[1-9]|1[0-2])[-/](20\d{2})\b/);
+  const expiry = expText ? (expText[1].length === 4 ? `${expText[1]}-${expText[2]}` : `${expText[2]}-${expText[1]}`) : "";
+  if (!/[a-z]/i.test(clean)) return { expiry, hit: null };
+  const normalized = clean.replace(/^https?:\/\/[^/]+/i, " ").replace(/[-_/+?&=]+/g, " ");
+  const presetHit = PRESETS.find(p => normalized.toLowerCase().includes(p.name.toLowerCase()));
+  if (presetHit) return { expiry, hit: { ...presetHit } };
+  const brandPair = Object.entries(BRAND_SALTS).find(([k]) => new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(normalized));
+  const brandHit = brandPair ? { brand: toTitleCase(brandPair[0]), ...brandPair[1] } : (typeof resolveBrandEntry === "function" ? resolveBrandEntry(normalized) : null);
+  const strengthM = normalized.match(/\b(\d+(?:\.\d+)?\s?(?:mg|ml|mcg|g|%))\b/i);
+  if (brandHit) {
+    return {
+      expiry,
+      hit: {
+        name: brandHit.brand,
+        ref: brandHit.ref || findLocalRef(brandHit.salt),
+        strength: strengthM ? strengthM[1] : "",
+        form: "Tablet",
+        qty: 10,
+        unit: "tablets",
+        low: 4,
+        rx: false,
+        notes: `Salt: ${brandHit.label || toTitleCase(brandHit.salt)}`
+      }
+    };
+  }
+  const localRef = findLocalRef(normalized);
+  if (localRef) {
+    const r = REFERENCES[localRef];
+    return {
+      expiry,
+      hit: {
+        name: r.name.split(" (")[0],
+        ref: localRef,
+        strength: strengthM ? strengthM[1] : "",
+        form: "Tablet",
+        qty: 10,
+        unit: "tablets",
+        low: 4,
+        rx: false
+      }
+    };
+  }
+  return { expiry, hit: null };
+}
+
 async function lookupBarcode(rawCode) {
   const parsed = parseGs1Barcode(rawCode);
+  const qr = parseQrTextPayload(rawCode);
+  const expiry = parsed.expiry || qr.expiry || "";
   const keys = [...new Set([
     parsed.raw,
     parsed.digits,
@@ -2013,13 +2383,17 @@ async function lookupBarcode(rawCode) {
   ].filter(Boolean))];
   const savedMap = state?.barcodeMap || {};
   for (const k of keys) {
-    if (savedMap[k]) return { source: "Household memory", ...parsed, hit: savedMap[k] };
+    if (savedMap[k]) return { source: "Household memory", ...parsed, expiry, hit: savedMap[k] };
   }
   const demoMap = typeof DEMO_BARCODES !== "undefined" ? DEMO_BARCODES : {};
   for (const k of keys) {
-    if (demoMap[k]) return { source: "Pack database", ...parsed, hit: demoMap[k] };
+    if (demoMap[k]) return { source: "Pack database", ...parsed, expiry, hit: demoMap[k] };
   }
-  const upcDigits = parsed.digits.replace(/\D/g, "");
+  if (qr.hit) {
+    return { source: "QR code data", ...parsed, expiry, hit: qr.hit };
+  }
+  const isNumericBarcode = /^01\d{14}/.test(parsed.raw.replace(/[\x1d()]/g, "")) || !/[a-z]/i.test(parsed.raw);
+  const upcDigits = isNumericBarcode ? parsed.digits.replace(/\D/g, "") : "";
   if (upcDigits.length >= 8 && typeof fetch === "function") {
     try {
       const candidates = [upcDigits, upcDigits.slice(-12), upcDigits.length === 12 ? "0" + upcDigits : ""].filter(Boolean);
@@ -2037,13 +2411,43 @@ async function lookupBarcode(rawCode) {
           return {
             source: "OpenFDA",
             ...parsed,
+            expiry,
             hit: { name: toTitleCase(brand).slice(0, 60), ref: refKey || "", strength: "", form, qty: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 10, unit, low: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 4, rx, notes: generic && !refKey ? `Salt: ${toTitleCase(generic)}` : "" }
           };
         }
       }
     } catch (e) { /* offline or not indexed on OpenFDA */ }
+    for (const host of ["world.openproductsfacts.org", "world.openfoodfacts.org"]) {
+      try {
+        const res = await fetch(`https://${host}/api/v2/product/${encodeURIComponent(upcDigits)}.json`);
+        if (!res.ok) continue;
+        const json = await res.json();
+        const prod = json?.product;
+        const pName = (prod?.product_name || prod?.generic_name || "").trim();
+        if (json?.status === 1 && pName) {
+          const refKey = findLocalRef(pName) || findLocalRef(prod?.brands || "");
+          const [form, unit] = mapFdaDosageForm(`${pName} ${prod?.quantity || ""}`);
+          return {
+            source: host.includes("products") ? "OpenProductsFacts" : "OpenFoodFacts",
+            ...parsed,
+            expiry,
+            hit: {
+              name: pName.slice(0, 60),
+              ref: refKey || "",
+              strength: "",
+              form,
+              qty: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 10,
+              unit,
+              low: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 4,
+              rx: false,
+              notes: prod?.brands ? `Brand: ${prod.brands}` : ""
+            }
+          };
+        }
+      } catch (e) { /* continue to next live source */ }
+    }
   }
-  return { source: "none", ...parsed, hit: null };
+  return { source: "none", ...parsed, expiry, hit: null };
 }
 
 async function applyBarcodeLookup(form, rawCode, editingId) {
@@ -2062,9 +2466,26 @@ async function applyBarcodeLookup(form, rawCode, editingId) {
     if (res.hit.notes && form.notes && !form.notes.value.trim()) setField(form, "notes", res.hit.notes);
     if (status) status.textContent = `Matched "${res.hit.name}" (${res.source})${res.expiry ? ` • Expiry ${res.expiry}` : ""}. Verify strength & expiry on the pack.`;
   } else {
-    if (status) status.textContent = `Barcode ${res.digits} captured${res.expiry ? ` (Expiry ${res.expiry})` : ""} — not in local/OpenFDA directory yet. Save once and this household will remember it next time.`;
+    if (status) status.textContent = `Barcode ${res.digits} captured${res.expiry ? ` (Expiry ${res.expiry})` : ""} — not in local or OpenFDA/OpenProducts directories yet. Save once and this household will remember it next time.`;
   }
   return res;
+}
+
+async function detectBarcodeFromFile(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, fail) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = fail;
+      i.src = url;
+    });
+    return await detectBarcodeFromImage(img);
+  } catch (e) {
+    return "";
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 async function detectBarcodeFromImage(imgEl) {
@@ -2085,13 +2506,25 @@ async function detectBarcodeFromImage(imgEl) {
   return "";
 }
 
+function startZxingStream(video, form, editingId) {
+  barcodeZxing = new globalThis.ZXing.BrowserMultiFormatReader();
+  barcodeZxing.decodeFromStream(barcodeStream, video, result => {
+    if (result?.getText?.() && barcodeStream) {
+      const val = result.getText();
+      beep(760, 980, .08);
+      stopBarcodeScanner(form);
+      applyBarcodeLookup(form, val, editingId);
+    }
+  });
+}
+
 async function startBarcodeScanner(form, editingId) {
   const status = $("#barcodeStatus", form);
   const wrap = $("#camWrap", form);
   const video = $("#camVideo", form);
   const btn = $("#scanBarcodeBtn", form);
   if (!navigator.mediaDevices?.getUserMedia) {
-    if (status) status.textContent = "Live camera is unavailable in this browser. Type the barcode number or upload a photo below.";
+    if (status) status.textContent = "Live camera is unavailable here — click 'Scan image / QR' or enter the code manually.";
     return;
   }
   try {
@@ -2101,8 +2534,15 @@ async function startBarcodeScanner(form, editingId) {
     await video.play();
     if (wrap) wrap.style.display = "block";
     if (btn) btn.textContent = t("Stop camera");
-    if (status) status.textContent = "Hold the box barcode steady inside the green frame.";
+    if (status) status.textContent = "Hold any barcode or QR code inside the green frame.";
+    let canNative = false;
     if ("BarcodeDetector" in window) {
+      try {
+        const fmts = await window.BarcodeDetector.getSupportedFormats?.();
+        canNative = !fmts || fmts.length > 0;
+      } catch (e) { canNative = false; }
+    }
+    if (canNative) {
       const det = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code", "data_matrix"] });
       let lastTick = 0;
       const tick = async ts => {
@@ -2117,21 +2557,15 @@ async function startBarcodeScanner(form, editingId) {
               await applyBarcodeLookup(form, hits[0].rawValue, editingId);
               return;
             }
-          } catch (e) {}
+          } catch (e) {
+            if (globalThis.ZXing?.BrowserMultiFormatReader) return startZxingStream(video, form, editingId);
+          }
         }
         barcodeRaf = requestAnimationFrame(tick);
       };
       barcodeRaf = requestAnimationFrame(tick);
     } else if (globalThis.ZXing?.BrowserMultiFormatReader) {
-      barcodeZxing = new globalThis.ZXing.BrowserMultiFormatReader();
-      barcodeZxing.decodeFromVideoElement(video, (result) => {
-        if (result?.getText?.() && barcodeStream) {
-          const val = result.getText();
-          beep(760, 980, .08);
-          stopBarcodeScanner(form);
-          applyBarcodeLookup(form, val, editingId);
-        }
-      });
+      startZxingStream(video, form, editingId);
     } else {
       stopBarcodeScanner(form);
       if (status) status.textContent = "Barcode decoder library could not load offline — enter the barcode digits or upload a photo.";
@@ -2367,8 +2801,70 @@ const actions = {
       save(); render(); toast("Demo data reset");
     });
   },
+  async googleSignIn() {
+    if (!firebaseConfigured()) {
+      authErr = "Add your Firebase keys in firebase-config.js to enable Google OAuth & cloud sync.";
+      return dlg.open ? openDialog(authMarkup()) : render();
+    }
+    if (location?.protocol === "file:") {
+      authErr = "Google Sign-In needs http://localhost (e.g. VS Code Live Server or python -m http.server), not file://.";
+      return dlg.open ? openDialog(authMarkup()) : render();
+    }
+    try {
+      authErr = "";
+      const fb = await ensureFirebase();
+      const provider = new fb.GoogleAuthProvider();
+      provider.setCustomParameters?.({ prompt: "select_account" });
+      const cred = await fb.signInWithPopup(fb.auth, provider);
+      const u = cred.user;
+      const uName = (u.displayName || u.email?.split("@")[0] || "Member").slice(0, 36);
+      const userRef = fb.doc(fb.db, "users", u.uid);
+      const userSnap = await fb.getDoc(userRef);
+      let hhId, hhName, code, loaded;
+      if (userSnap.exists() && userSnap.data()?.hhId) {
+        hhId = userSnap.data().hhId;
+        const hhSnap = await fb.getDoc(fb.doc(fb.db, "households", hhId));
+        if (hhSnap.exists()) {
+          const hd = hhSnap.data();
+          hhName = hd.name || `${uName}'s Home`;
+          code = hd.code || generateFamilyCode();
+          loaded = normalizeState(hd.state) || emptyHousehold(uName);
+        }
+      }
+      if (!loaded) {
+        hhId = "hh_" + u.uid.slice(0, 12);
+        hhName = `${uName}'s Home`;
+        code = generateFamilyCode();
+        loaded = emptyHousehold(uName);
+        await fb.setDoc(fb.doc(fb.db, "households", hhId), { name: hhName, code, ownerUid: u.uid, state: loaded, updatedAt: Date.now(), updatedBy: uName });
+        await fb.setDoc(fb.doc(fb.db, "codes", code), { hhId, name: hhName });
+        await fb.setDoc(userRef, { hhId, name: uName, email: u.email || "", updatedAt: Date.now() }, { merge: true });
+      }
+      const sess = { type: "cloud", userId: u.uid, hhId, hhName, code, email: u.email || "", memberName: uName };
+      setSession(sess);
+      state = loaded;
+      try { localStorage.setItem(hhStorageKey(sess), JSON.stringify(state)); } catch (e) {}
+      if (dlg.open) dlg.close();
+      place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
+      subscribeCloudHousehold(hhId);
+      if (!pendingShare) history.replaceState(null, "", "#home");
+      render();
+      toast(`Signed in with Google (${uName})`);
+      if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
+    } catch (err) {
+      const c = err?.code || "";
+      authErr = c === "auth/popup-closed-by-user" ? "Google sign-in was cancelled."
+        : c === "auth/unauthorized-domain" ? `Add "${location.hostname}" under Firebase Auth -> Settings -> Authorized domains.`
+        : c === "auth/popup-blocked" ? "Allow popups for this site and try Continue with Google again."
+        : c === "permission-denied" ? "Firestore Rules blocked access — publish the Firestore Rules for users/households/codes in Firebase Console."
+        : (err?.message || "Google sign-in failed.");
+      return dlg.open ? openDialog(authMarkup()) : render();
+    }
+  },
   signOut() {
     stopBarcodeScanner();
+    stopCloudSync();
+    if (fbCtx?.signOut && fbCtx?.auth) { try { fbCtx.signOut(fbCtx.auth); } catch (e) {} }
     window.speechSynthesis?.cancel(); speakingBtn = null;
     if (dlg.open) dlg.close();
     setSession(null);
@@ -2417,6 +2913,30 @@ const actions = {
   },
   copylist: () => copy(buildShoppingText(), "Shopping list copied"),
   copyCode: (id, b) => copy(b?.dataset.code || "", "Family code copied"),
+  async regenCode() {
+    if (!canEdit()) return;
+    if (session?.type === "cloud" && firebaseConfigured()) {
+      try {
+        const fb = await ensureFirebase();
+        const oldCode = session.code;
+        const nextCode = generateFamilyCode();
+        await fb.setDoc(fb.doc(fb.db, "codes", nextCode), { hhId: session.hhId, name: session.hhName || "Family Home" });
+        await fb.setDoc(fb.doc(fb.db, "households", session.hhId), { code: nextCode, updatedAt: Date.now(), updatedBy: me().name }, { merge: true });
+        if (oldCode && oldCode !== nextCode && fb.deleteDoc) { try { await fb.deleteDoc(fb.doc(fb.db, "codes", oldCode)); } catch (e) {} }
+        session.code = nextCode; setSession(session);
+        render();
+        return toast(`New family code: ${nextCode}`);
+      } catch (e) { return toast("Could not update cloud code."); }
+    }
+    if (session?.type !== "user") return;
+    const auth = readAuth();
+    const hh = auth.households[session.hhId];
+    if (!hh) return;
+    hh.code = generateFamilyCode(auth);
+    writeAuth(auth);
+    render();
+    toast(`New family code: ${hh.code}`);
+  },
   sharelist: () => shareText(buildShoppingText()),
   here: () => answerCard("here"), missing: () => answerCard("missing"), skip: () => answerCard("skip"),
   back() {
@@ -2531,7 +3051,7 @@ document.addEventListener("keydown", e => {
 });
 
 function closeAllDropdowns() {
-  $$(".lang-pop,.ms-dd-pop").forEach(p => p.hidden = true);
+  $$(".lang-pop,.ms-dd-pop").forEach(p => { p.hidden = true; p.style.maxHeight = ""; });
   $$("[data-lang-toggle],[data-dd-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
   $$(".ms-dd.is-open").forEach(el => el.classList.remove("is-open", "flip-up"));
   $$(".dd-elevate").forEach(el => el.classList.remove("dd-elevate"));
@@ -2552,10 +3072,25 @@ document.addEventListener("click", e => {
     if (open && dd.classList.contains("ms-dd")) {
       dd.classList.add("is-open");
       dd.closest(".setting-row")?.classList.add("dd-elevate");
+      dd.closest(".place-setting-row")?.classList.add("dd-elevate");
       dd.closest("li")?.classList.add("dd-elevate");
       dd.closest(".panel")?.classList.add("dd-elevate");
-      const rect = pop.getBoundingClientRect?.();
-      if (rect && rect.bottom > (globalThis.innerHeight || 900) - 16) dd.classList.add("flip-up");
+      const btnRect = b.getBoundingClientRect?.();
+      const popRect = pop.getBoundingClientRect?.();
+      const sheet = !dd.closest("#addPlaceModal") ? dd.closest(".sheet") : null;
+      const sheetRect = sheet?.getBoundingClientRect?.();
+      const minTop = sheetRect ? Math.max(sheetRect.top + 8, 8) : 8;
+      const maxBot = sheetRect ? Math.min(sheetRect.bottom - 8, (globalThis.innerHeight || 900) - 8) : (globalThis.innerHeight || 900) - 8;
+      if (btnRect && popRect) {
+        const spaceBelow = maxBot - btnRect.bottom - 8;
+        const spaceAbove = btnRect.top - minTop - 8;
+        if (popRect.height > spaceBelow && spaceAbove > spaceBelow) {
+          dd.classList.add("flip-up");
+          pop.style.maxHeight = `${Math.max(115, Math.min(240, spaceAbove))}px`;
+        } else {
+          pop.style.maxHeight = `${Math.max(115, Math.min(240, spaceBelow))}px`;
+        }
+      }
     }
     return;
   }
@@ -2609,9 +3144,32 @@ document.addEventListener("click", e => {
   if (b.id === "easy") { easy = easy === "on" ? "off" : "on"; pref("easy", easy); return render(); }
   if (b.id === "sound") { sound = sound === "on" ? "off" : "on"; pref("sound", sound); beep(660); return render(); }
   if (d.size) { size = d.size; pref("size", size); return render(); }
+  if (d.warnDays) { warnDays = +d.warnDays; pref("warnDays", String(warnDays)); return render(); }
+  if (d.toggleRole && session && state && canEdit()) {
+    const m = state.members.find(x => x.id === +d.toggleRole);
+    const editCnt = state.members.filter(x => x.role === "edit").length;
+    if (m && (m.role === "view" || editCnt > 1)) {
+      m.role = m.role === "edit" ? "view" : "edit";
+      logIt(`changed ${m.name} role to ${m.role}`);
+      save(); render();
+    }
+    return;
+  }
+  if (d.delMember && session && state && canEdit() && state.members.length > 1) {
+    const m = state.members.find(x => x.id === +d.delMember);
+    if (!m) return;
+    const remainingEditors = state.members.filter(x => x.id !== m.id && x.role === "edit");
+    if (!remainingEditors.length) return toast("Keep at least one member who can update.");
+    state.members = state.members.filter(x => x.id !== m.id);
+    if (state.me === m.id) state.me = state.members[0].id;
+    logIt(`removed ${m.name}`);
+    save(); render(); toast(`Removed ${m.name}`);
+    return;
+  }
   if (d.act === "openAuth") return actions.openAuth(0, b);
   if (d.act === "close" && (!session || !state)) return dlg.close();
   if (d.act === "signInDemo") return actions.signInDemo();
+  if (d.act === "googleSignIn") return actions.googleSignIn();
   if (b.id === "iqSearchBtn" && session && state) { clearTimeout(iqTimer); return searchLiveInfo(true); }
   if (d.landStory) {
     const dir = +d.landStory;
@@ -2690,9 +3248,16 @@ document.addEventListener("click", e => {
   if (d.homeAttn) { place = "attn"; history.replaceState(null, "", "#cabinet"); return render(); }
   if (d.homePlace !== undefined) { place = +d.homePlace; history.replaceState(null, "", "#cabinet"); return render(); }
   if (d.quickUse) { spawnClickSpark(e.clientX, e.clientY); beep(900, 180); return takeOne(+d.quickUse, undefined, false); }
-  if (d.cabView) { cabView = d.cabView; render(); return triggerStageMotion(); }
+  if (d.cabView) { const prevC = cabView; cabView = d.cabView; render(); return triggerStageMotion(cabView === "list" && prevC === "cards" ? 1 : -1); }
   if (d.open) { beep(600, 760, .06); return showMed(+d.open); }
-  if (d.place) { place = (d.place === "all" || d.place === "attn") ? d.place : +d.place; swing = true; beep(180, 320, .2); render(); return triggerStageMotion(); }
+  if (d.place) {
+    const order = [...places().map((_, i) => String(i)), "all", "attn"];
+    const prevIdx = order.indexOf(String(place));
+    place = (d.place === "all" || d.place === "attn") ? d.place : +d.place;
+    const nextIdx = order.indexOf(String(place));
+    swing = true; beep(180, 320, .2); render();
+    return triggerStageMotion(prevIdx !== -1 && nextIdx !== -1 && nextIdx < prevIdx ? -1 : 1);
+  }
   if (d.person !== undefined) {
     personFilter = d.person;
     if (personFilter !== "all" && place !== "all") {
@@ -2777,8 +3342,23 @@ document.addEventListener("submit", async e => {
       hh = { name: "Demo Home", code: DEMO_CODE };
       sess = { type: "demo" };
       loaded = loadHousehold(sess);
-    } else {
-      authErr = "Family code not found on this browser. Try demo code AZSH57.";
+    } else if (firebaseConfigured()) {
+      try {
+        const cloudJoin = await joinCloudByCode(code, memberName);
+        if (cloudJoin) {
+          hh = { name: cloudJoin.hhName, code: cloudJoin.code };
+          sess = { type: "cloud", userId: cloudJoin.uid, hhId: cloudJoin.hhId, hhName: cloudJoin.hhName, code: cloudJoin.code, memberName };
+          loaded = cloudJoin.state;
+        }
+      } catch (err) {
+        authErr = "Could not verify cloud code. Check Firebase rules or sign in with Google first.";
+        return render();
+      }
+    }
+    if (!sess) {
+      authErr = firebaseConfigured()
+        ? "Family code not found. Check the 6-character code or try AZSH57."
+        : "Family code not found on this browser. Try demo code AZSH57.";
       return render();
     }
     if (!loaded) { authErr = "Household data could not be loaded."; return render(); }
@@ -2796,6 +3376,7 @@ document.addEventListener("submit", async e => {
     setSession(sess);
     state = loaded;
     save();
+    if (sess.type === "cloud") subscribeCloudHousehold(sess.hhId);
     place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
     if (!pendingShare) history.replaceState(null, "", "#home");
     render();
@@ -2849,7 +3430,7 @@ document.addEventListener("submit", async e => {
       }
     } else {
       hhId = "hh_" + Date.now();
-      const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+      const code = generateFamilyCode(auth);
       auth.households[hhId] = { name: hhName, code };
       hhState = emptyHousehold(fullName);
     }
@@ -2888,6 +3469,11 @@ document.addEventListener("submit", async e => {
     x.note = (d.get("note") || "").trim();
     x.rx = d.has("rx");
     dlg.close(); save(); render(); toast(t("Saved"));
+    return;
+  }
+  if (f.id === "careContactForm") {
+    state.careContact = { doctor: (d.get("doctor") || "").trim(), phone: (d.get("phone") || "").trim() };
+    save(); render(); toast(t("Saved"));
     return;
   }
   if (f.id === "addMember") { const name = d.get("name").trim(); if (!name) return; state.members.push({ id: Date.now(), name, role: d.get("role") }); logIt(`added ${name}`); }
