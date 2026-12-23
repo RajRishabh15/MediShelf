@@ -1395,29 +1395,37 @@ function landingView() {
   return `<div class="land-page">
     <section class="land-hero" id="top">
       <div class="wrap">
-        <div class="land-hero-grid">
-          <div ${ac({ trigger: "mount", distance: 38, duration: 0.72, ease: "power3.out", blur: 3, stagger: 0.08 })}>
-            <h1 class="land-h1" data-rb="blur-text">${hi ? "घर में कौन-सी दवा कहाँ रखी है,<br><em>तुरंत पता चल जाए।</em>" : "Know what medicines are at home,<br><em>before anyone has to look.</em>"}</h1>
-            <p class="land-lead">${hi
-              ? "हर घर में आधी बची गोलियों के पत्ते, सिरप और आई ड्रॉप्स अलग-अलग कमरों, दराज़ और फ्रिज में रखे रहते हैं। MediShelf इन सबको एक साफ जगह सँभाल कर रखता है, ताकि घर का कोई भी व्यक्ति देख सके कि कौन-सी दवा कहाँ है, तारीख बची है या नहीं, और वह किस काम आती है।"
-              : "Every home ends up with half-used tablet strips, syrups, and eye drops scattered across kitchen shelves, bedroom drawers, and the fridge. MediShelf keeps one simple list for your household so anyone can check where something is kept, see if it has expired, and read plain medicine info — without guessing."}</p>
-            <div class="land-cta">
-              <button type="button" class="btn rb-magnet" data-act="signInDemo">${hi ? "डेमो घर देख कर समझें" : "Open sample home"} &rarr;</button>
-              <button type="button" class="btn quiet rb-magnet" data-act="openAuth" data-mode="signup">${hi ? "अपना घर जोड़ें" : "Set up your home"}</button>
-            </div>
-            <p class="land-note">${hi ? "क्या आपके पास पहले से फैमिली कोड है?" : "Already have a family code?"} <button type="button" class="land-link-inline" data-act="openAuth" data-mode="code">${hi ? "कोड से खोलें" : "Join with your code"}</button></p>
+        <div class="land-hero-center" ${ac({ trigger: "mount", distance: 38, duration: 0.72, ease: "power3.out", blur: 3, stagger: 0.08 })}>
+          <h1 class="land-h1 land-brand-h1" data-rb="blur-text">Medi<em>Shelf.</em></h1>
+          <p class="land-sub">${hi ? "घर में कौन-सी दवा कहाँ रखी है, तुरंत पता चल जाए।" : "Know what medicines are at home, before anyone has to look."}</p>
+          <div class="land-cta" style="margin-top:.55rem">
+            <button type="button" class="btn rb-magnet" data-act="signInDemo">${hi ? "डेमो घर देख कर समझें" : "Open sample home"} &rarr;</button>
+            <button type="button" class="btn quiet rb-magnet" data-act="openAuth" data-mode="signup">${hi ? "अपना घर जोड़ें" : "Set up your home"}</button>
           </div>
-          <div class="hero-visual" ${ac({ trigger: "mount", direction: "horizontal", distance: 60, duration: 0.8, scale: 0.96, delay: 0.12 })}>
-            <div class="hero-sage-shape rb-spotlight">
-              <img src="assets/hero-meds.jpg" alt="Medicine capsule and dropper bottle" class="hero-img">
-            </div>
-          </div>
+          <p class="land-note">${hi ? "क्या आपके पास पहले से फैमिली कोड है?" : "Already have a family code?"} <button type="button" class="land-link-inline" data-act="openAuth" data-mode="code">${hi ? "कोड से खोलें" : "Join with your code"}</button></p>
         </div>
         <div class="hero-facts" ${ac({ trigger: "mount", distance: 26, duration: 0.6, stagger: 0.06, delay: 0.18 })}>
           <div class="hero-fact"><strong>17 ${hi ? "घरेलू साल्ट" : "common salts"}</strong><span>${hi ? "ऑफलाइन हिंदी व अंग्रेज़ी में" : "Saved offline in EN & हिन्दी"}</span></div>
           <div class="hero-fact"><strong>OpenFDA + NLM</strong><span>${hi ? "किसी भी दवा की लाइव जानकारी" : "Live lookup for extra brands"}</span></div>
           <div class="hero-fact"><strong>${hi ? "28-दिन टाइमर" : "28-day bottle clock"}</strong><span>${hi ? "खुली आई ड्रॉप्स व सिरप पर नज़र" : "Tracks opened drops & syrups"}</span></div>
           <div class="hero-fact"><strong>${hi ? "कोई डोज़ सलाह नहीं" : "Zero dose advice"}</strong><span>${hi ? "सिर्फ पैक पर लिखी जानकारी" : "Always refers you to a doctor"}</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="land-sec soft-band" id="overview">
+      <div class="wrap land-intro-grid">
+        <div ${ac({ distance: 34, duration: 0.68, blur: 3, threshold: 0.12 })}>
+          <p class="land-kicker">${hi ? "MediShelf क्यों" : "WHY MEDISHELF"}</p>
+          <h2 class="serif-h2" style="margin-bottom:.85rem">${hi ? "पूरे घर की दवाओं की सीधी और साफ लिस्ट।" : "One simple household list, <em>without the guesswork.</em>"}</h2>
+          <p class="land-lead" style="margin:0">${hi
+            ? "हर घर में आधी बची गोलियों के पत्ते, सिरप और आई ड्रॉप्स अलग-अलग कमरों, दराज़ और फ्रिज में रखे रहते हैं। MediShelf इन सबको एक साफ जगह सँभाल कर रखता है, ताकि घर का कोई भी व्यक्ति देख सके कि कौन-सी दवा कहाँ है, तारीख बची है या नहीं, और वह किस काम आती है।"
+            : "Every home ends up with half-used tablet strips, syrups, and eye drops scattered across kitchen shelves, bedroom drawers, and the fridge. MediShelf keeps one simple list for your household so anyone can check where something is kept, see if it has expired, and read plain medicine info — without guessing."}</p>
+        </div>
+        <div class="hero-visual" ${ac({ direction: "horizontal", distance: 56, duration: 0.78, scale: 0.96, threshold: 0.12 })}>
+          <div class="hero-sage-shape rb-spotlight">
+            <img src="assets/hero-meds.jpg" alt="Medicine capsule and dropper bottle" class="hero-img">
+          </div>
         </div>
       </div>
     </section>
