@@ -404,7 +404,7 @@ const HI = {
   "Take 1 out":"1 गोली निकालें", "Caregiver options":"अतिरिक्त विकल्प", "Print":"प्रिंट करें",
   "Search verified medicines or salts":"दवा या साल्ट का नाम खोजें", "In home":"घर में है", "Add to cabinet":"अलमारी में जोड़ें",
   "Storage checks":"रखने की जगह की जाँच", "Same salt in more than one pack":"एक ही साल्ट दो पैक में है",
-  "Who is using MediShelf?":"अभी कौन देख रहा है?", "Recent changes":"हाल के बदलाव", "Storage places":"दवा रखने की जगहें",
+  "Who is using MediShelf?":"अभी कौन देख रहा है?", "Active profile":"अभी कौन", "Recent changes":"हाल के बदलाव", "Storage places":"दवा रखने की जगहें",
   "Backup":"बैकअप", "Share household link":"परिवार का लिंक शेयर करें", "Copy link":"लिंक कॉपी करें",
   "Cool & dry":"ठंडी और सूखी जगह", "Warm / steam risk":"गर्मी या भाप वाली जगह", "Fridge (2-8°C)":"फ्रिज (2-8°C)", "Travel / heat risk":"सफर / गर्मी वाली जगह",
   "MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.":"MediShelf कोई दवा या डोज़ नहीं बताता। दवा लेने से पहले डॉक्टर या केमिस्ट से पूछें। इमरजेंसी में 112 पर कॉल करें।",
@@ -1097,7 +1097,7 @@ const views = {
     const dupList = duplicates();
     const rxCount = state.meds.filter(m => m.rx).length;
     const otcCount = Math.max(0, total - rxCount);
-    const memberStripHtml = `<div class="member-pill-strip">${state.members.map(m => `<span class="member-chip" data-me="${m.id === me().id ? 1 : 0}"><b>${esc(m.name[0]?.toUpperCase())}</b>${esc(m.name)}</span>`).join("")}</div>`;
+    const memberStripHtml = `<div class="member-pill-strip" role="group" aria-label="${t("Who is using MediShelf?")}"><span class="member-strip-lbl">${t("Active profile")}:</span>${state.members.map(m => `<button type="button" class="member-chip" data-member="${m.id}" data-me="${m.id === me().id ? 1 : 0}" aria-pressed="${m.id === me().id}"><b>${esc(m.name[0]?.toUpperCase())}</b><span>${esc(m.name)}</span></button>`).join("")}</div>`;
 
     const safetyHtml = `
       ${dupList.length
@@ -1338,8 +1338,8 @@ const views = {
         <button type="button" class="btn sm" id="iqSearchBtn" ${liveInfoLoading ? "disabled" : ""}>${liveInfoLoading ? `<span class="btn-spin" aria-hidden="true"></span> ` : ""}${t("Search online")}</button>
       </div>
       <div class="info-chips">
-        <button type="button" class="info-chip" data-info-inhome="1" aria-pressed="${infoInHomeOnly}">${t("In home")}</button>
-        ${quickChips.map(([val, lbl]) => `<button type="button" class="info-chip" data-info-quick="${esc(val)}" aria-pressed="${!infoInHomeOnly && infoQuery.trim().toLowerCase() === val}">${esc(lbl)}</button>`).join("")}
+        <button type="button" class="btn quiet sm" data-info-inhome="1" aria-pressed="${infoInHomeOnly}">${t("In home")}</button>
+        ${quickChips.map(([val, lbl]) => `<button type="button" class="btn quiet sm" data-info-quick="${esc(val)}" aria-pressed="${!infoInHomeOnly && infoQuery.trim().toLowerCase() === val}">${esc(lbl)}</button>`).join("")}
       </div>
       <div class="banner warn" style="margin-top:.85rem;margin-bottom:0"><strong>${t("Safety boundary:")}</strong> ${t("MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.")}</div>
     </div>
