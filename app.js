@@ -11,10 +11,10 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 let state = null, session = null, authMode = "login", authErr = "", pendingShare = "";
 let lang = "en", size = "1", sound = "on", easy = "off", query = "", infoQuery = "", infoSel = "paracetamol", personFilter = "all", cabView = "cards", run = null;
 let place = 0, swing = true, openId = null, bought = new Set(), showSeniorTools = false, speakingBtn = null;
-let landCat = "All", landQuery = "", landStoryIdx = 0;
+let landCat = "All", landQuery = "", landStoryIdx = 0, lastRoute = "", revealIO = null;
 const landStories = [
   { name: "Multi-Room Homes", role: "Kitchen, bedroom & fridge tracking", quote: "Instead of opening three cupboards at night, anyone at home can check where strips are kept and whether moisture-sensitive tablets sit near kitchen steam." },
-  { name: "Elderly Parents", role: "Easy Mode • EN, हिन्दी & मराठी", quote: "With A++ typography and Read Aloud in Hindi or Marathi, parents never squint at small leaflet print—and can spot when eye drops pass their 28-day limit." },
+  { name: "Elderly Parents", role: "Easy Mode • English & हिन्दी", quote: "With A++ typography and Read Aloud in Hindi or English, parents never squint at small leaflet print—and can spot when eye drops pass their 28-day limit." },
   { name: "Family Caregivers", role: "Shared Family Code & Custom Rooms", quote: "A 6-character Family Code lets relatives share one live inventory, organise custom shelves or drawers, and avoid buying duplicate salts at the chemist." }
 ];
 const landItems = [
@@ -108,6 +108,7 @@ function setSession(sess) {
 
 try {
   lang = localStorage.getItem(KEY + ".lang") || "en";
+  if (lang !== "hi") lang = "en";
   size = localStorage.getItem(KEY + ".size") || "1";
   sound = localStorage.getItem(KEY + ".sound") || "on";
   easy = localStorage.getItem(KEY + ".easy") || "off";
@@ -128,138 +129,91 @@ function save() {
 }
 function pref(k, v) { try { localStorage.setItem(KEY + "." + k, v); } catch (e) {} }
 
-/* ---------- multilingual UI (EN, HI, MR) ---------- */
+/* ---------- multilingual UI (English & natural Hindi) ---------- */
 const HI = {
-  "Using as":"उपयोगकर्ता", "Home":"होम", "Cabinet":"अलमारी", "Medicine info":"दवा जानकारी", "Tidy up":"सफ़ाई", "Shelf check":"जाँच", "Family":"परिवार", "Settings":"सेटिंग्स", "Family & settings":"परिवार और सेटिंग्स",
-  "Needs attention":"ध्यान देने योग्य", "Your rooms":"आपके कमरे", "Quick actions":"त्वरित कार्य", "See all":"सभी देखें", "Open cabinet":"अलमारी खोलें",
-  "Easy mode":"सरल मोड", "Sound on":"आवाज़ चालू", "Sound off":"आवाज़ बंद",
-  "Verified salts":"सत्यापित साल्ट", "Display & accessibility":"प्रदर्शन और पहुँच", "Account & backup":"खाता और बैकअप", "Backup & household data":"बैकअप और परिवार डेटा", "Quick guide":"त्वरित मार्गदर्शन", "Text size":"अक्षर आकार", "Language":"भाषा", "Sound":"आवाज़",
-  "Where is it?":"दवा कहाँ रखी है?", "Search by medicine name or salt":"दवा, साल्ट या व्यक्ति का नाम लिखें",
-  "Add medicine":"दवा जोड़ें", "All places":"सभी जगह", "All family":"पूरा परिवार", "Cards":"कार्ड", "List":"सूची", "need attention":"पर ध्यान दें", "All packs OK":"सभी दवाएँ ठीक हैं",
-  "Expired":"एक्सपायर", "Expires soon":"जल्द एक्सपायर", "Opened expired":"खुलने के बाद समय समाप्त", "Opened soon":"जल्द उपयोग करें",
-  "Running low":"कम बची है", "Out of stock":"खत्म", "Prescription":"पर्ची वाली दवा", "In date":"ठीक है", "Storage check":"रखने की जाँच",
-  "Exp":"एक्सपायरी", "Stored in":"यहाँ रखी है", "Read aloud":"पढ़कर सुनाएँ", "Stop reading":"पढ़ना रोकें",
-  "Edit":"बदलें", "Delete":"हटाएँ", "Close":"बंद करें", "Save":"सहेजें", "Cancel":"रद्द करें",
-  "Uses and warnings":"उपयोग और सावधानियाँ", "Back to the pack":"पैक पर वापस", "Uses":"उपयोग", "Warnings":"सावधानियाँ",
-  "Storage guide":"रखने का तरीका", "Source":"स्रोत", "Move to":"यहाँ रखें", "Undo":"वापस लें",
-  "Set aside for disposal":"फेंकने के लिए अलग रखें", "Disposal bag":"निपटान बैग", "Confirm disposed":"निपटारा पूरा हुआ",
-  "Cabinet readiness":"अलमारी की तैयारी", "Shopping list":"खरीदने की सूची", "Copy list":"सूची कॉपी करें", "Share / WhatsApp":"व्हाट्सएप / शेयर करें",
+  "Using as":"प्रोफ़ाइल", "Home":"होम", "Cabinet":"अलमारी", "Info":"जानकारी", "Medicine info":"दवा की जानकारी", "Tidy up":"ध्यान दें", "Check":"जाँच", "Shelf check":"जगह जाँच", "Family":"परिवार", "Settings":"सेटिंग्स", "Family & settings":"परिवार और सेटिंग्स", "Preferences & backup":"पसंद और बैकअप",
+  "Needs attention":"ध्यान देने वाली दवाएँ", "Your rooms":"घर की जगहें", "Quick actions":"जल्दी करें", "See all":"सभी देखें", "Open cabinet":"अलमारी खोलें",
+  "Easy mode":"बड़ा और आसान मोड", "Sound on":"आवाज़ चालू", "Sound off":"आवाज़ बंद",
+  "Verified salts":"दवा के मुख्य साल्ट", "Display & accessibility":"स्क्रीन और भाषा", "Account & backup":"खाता और बैकअप", "Backup & household data":"बैकअप और डेटा", "Quick guide":"जल्दी समझें", "Text size":"लिखावट का साइज", "Language":"भाषा", "Sound":"आवाज़",
+  "Where is it?":"दवा कहाँ रखी है?", "Search by medicine name or salt":"दवा का नाम, साल्ट या व्यक्ति लिखकर खोजें",
+  "Add medicine":"दवा जोड़ें", "All places":"सभी जगह", "All family":"पूरा परिवार", "Cards":"कार्ड", "List":"लिस्ट", "need attention":"पर ध्यान दें", "All packs OK":"सभी दवाएँ ठीक हैं",
+  "Expired":"तारीख निकल गई", "Expires soon":"तारीख पास है", "Opened expired":"खुलने के बाद पुरानी", "Opened soon":"खुलने के बाद जल्द खत्म",
+  "Running low":"कम बची है", "Out of stock":"खत्म हो गई", "Prescription":"पर्ची वाली दवा", "In date":"ठीक है", "Storage check":"रखने की जगह जाँचें",
+  "Exp":"एक्सपायरी", "Stored in":"यहाँ रखी है", "Read aloud":"बोलकर सुनाएँ", "Stop reading":"सुनना बंद करें",
+  "Edit":"बदलें", "Delete":"हटाएँ", "Close":"बंद करें", "Save":"सेव करें", "Cancel":"रद्द करें",
+  "Uses and warnings":"किस काम आती है और सावधानी", "Back to the pack":"पैक पर वापस", "Uses":"किस काम आती है", "Warnings":"सावधानी",
+  "Storage guide":"कहाँ और कैसे रखें", "Source":"जानकारी का स्रोत", "Move to":"यहाँ रखें", "Undo":"वापस लें",
+  "Set aside for disposal":"फेंकने के लिए अलग रखें", "Disposal bag":"खराब दवा बैग", "Confirm disposed":"फेंक दिया — हटाएँ",
+  "Cabinet readiness":"अलमारी की स्थिति", "Shopping list":"खरीदने की लिस्ट", "Copy list":"लिस्ट कॉपी करें", "Share / WhatsApp":"WhatsApp / शेयर करें",
   "Start check":"जाँच शुरू करें", "It is here":"यहाँ है", "Not found":"नहीं मिली", "Skip":"छोड़ें", "Back one":"पिछला",
-  "Mark as opened today":"आज खोली गई चिह्नित करें", "Safe to use":"उपयोग के लिए ठीक है", "Do not use":"उपयोग न करें",
-  "Take 1 out":"1 बाहर निकालें", "Caregiver options":"अतिरिक्त विकल्प", "Print":"प्रिंट करें",
-  "Search verified medicines or salts":"सत्यापित दवा या साल्ट खोजें", "In home":"घर में मौजूद", "Add to cabinet":"अलमारी में जोड़ें",
-  "Storage checks":"भंडारण सावधानियाँ", "Same salt in more than one pack":"एक ही साल्ट एक से अधिक पैक में",
-  "Who is using MediShelf?":"MediShelf कौन उपयोग कर रहा है?", "Recent changes":"हाल के बदलाव", "Storage places":"रखने की जगहें",
-  "Backup":"बैकअप", "Share household link":"परिवार लिंक शेयर करें", "Copy link":"लिंक कॉपी करें",
-  "Cool & dry":"ठंडी व सूखी जगह", "Warm / steam risk":"गर्मी / भाप का जोखिम", "Fridge (2-8°C)":"फ्रिज (2-8°C)", "Travel / heat risk":"यात्रा / गर्मी का जोखिम",
-  "MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.":"MediShelf कोई दवा या खुराक नहीं सुझाता। दवा लेने से पहले डॉक्टर या फार्मासिस्ट से पूछें। आपातकाल में 112 पर कॉल करें।",
-  "Prototype: data is saved only in this browser.":"प्रोटोटाइप: जानकारी केवल इसी ब्राउज़र में सहेजी जाती है।",
-  "Local prototype: accounts and demo data are saved in this browser.":"स्थानीय प्रोटोटाइप: खाते और डेमो जानकारी इसी ब्राउज़र में सहेजी जाती है।",
-  "Sign in":"साइन इन करें", "Create account":"खाता बनाएँ", "Family code":"परिवार कोड", "Sign in with family code":"परिवार कोड से साइन इन करें", "Your name (optional)":"आपका नाम (वैकल्पिक)", "Copy code":"कोड कॉपी करें", "Sign out":"साइन आउट", "Sign in as Demo User":"डेमो उपयोगकर्ता के रूप में प्रवेश करें",
-  "Email or username":"ईमेल या उपयोगकर्ता नाम", "Password":"पासवर्ड", "Your name":"आपका नाम",
-  "Household name (optional)":"परिवार का नाम (वैकल्पिक)", "Join household code (optional)":"मौजूदा परिवार कोड (वैकल्पिक)",
-  "Reset demo data":"डेमो डेटा रीसेट करें", "Local Demo User":"स्थानीय डेमो उपयोगकर्ता", "Household":"परिवार कोड",
-  "Organise medicines across your home":"घर की सभी दवाओं को व्यवस्थित रखें",
-  "Why MediShelf":"MediShelf क्यों", "How it works":"यह कैसे काम करता है",
-  "Know where every medicine at home is kept.":"घर की हर दवा कहाँ रखी है, एक जगह जानें।",
-  "Create household":"परिवार खाता बनाएँ", "Try demo cabinet":"डेमो अलमारी देखें",
-  "in date and stocked":"ठीक और स्टॉक में", "item":"दवा", "items":"दवाएँ", "Checked":"जाँचा गया", "Not checked yet":"अभी नहीं जाँचा गया",
-  "Everything looks good":"सब ठीक है", "Nothing to buy.":"खरीदने के लिए कुछ नहीं है।", "All clear":"सब साफ़ है",
-  "Nothing is expired or close to expiry.":"कोई भी दवा एक्सपायर या एक्सपायरी के करीब नहीं है।",
-  "For":"किसके लिए", "Everyone":"सभी के लिए", "Restocked":"स्टॉक भरा", "Open":"खोलें",
-  "Can update":"बदल सकते हैं", "View only":"केवल देख सकते हैं", "Add person":"व्यक्ति जोड़ें", "Add place":"जगह जोड़ें",
+  "Mark as opened today":"आज खोली — नोट करें", "Safe to use":"इस्तेमाल के लिए ठीक है", "Do not use":"इस्तेमाल न करें",
+  "Take 1 out":"1 गोली निकालें", "Caregiver options":"अतिरिक्त विकल्प", "Print":"प्रिंट करें",
+  "Search verified medicines or salts":"दवा या साल्ट का नाम खोजें", "In home":"घर में है", "Add to cabinet":"अलमारी में जोड़ें",
+  "Storage checks":"रखने की जगह की जाँच", "Same salt in more than one pack":"एक ही साल्ट दो पैक में है",
+  "Who is using MediShelf?":"अभी कौन देख रहा है?", "Recent changes":"हाल के बदलाव", "Storage places":"दवा रखने की जगहें",
+  "Backup":"बैकअप", "Share household link":"परिवार का लिंक शेयर करें", "Copy link":"लिंक कॉपी करें",
+  "Cool & dry":"ठंडी और सूखी जगह", "Warm / steam risk":"गर्मी या भाप वाली जगह", "Fridge (2-8°C)":"फ्रिज (2-8°C)", "Travel / heat risk":"सफर / गर्मी वाली जगह",
+  "MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.":"MediShelf कोई दवा या डोज़ नहीं बताता। दवा लेने से पहले डॉक्टर या केमिस्ट से पूछें। इमरजेंसी में 112 पर कॉल करें।",
+  "Prototype: data is saved only in this browser.":"प्रोटोटाइप: डेटा सिर्फ इसी ब्राउज़र में सेव रहता है।",
+  "Local prototype: accounts and demo data are saved in this browser.":"यह लोकल प्रोटोटाइप है: अकाउंट और डेटा सिर्फ इसी ब्राउज़र में सेव रहता है।",
+  "Sign in":"साइन इन करें", "Create account":"नया अकाउंट बनाएँ", "Family code":"फैमिली कोड", "Sign in with family code":"फैमिली कोड से खोलें", "Your name (optional)":"आपका नाम (ज़रूरी नहीं)", "Copy code":"कोड कॉपी करें", "Sign out":"साइन आउट", "Sign in as Demo User":"डेमो अकाउंट से खोलें",
+  "Email or username":"ईमेल या यूज़रनेम", "Password":"पासवर्ड", "Your name":"आपका नाम",
+  "Household name (optional)":"घर का नाम (ज़रूरी नहीं)", "Join household code (optional)":"जुड़ने के लिए फैमिली कोड (ज़रूरी नहीं)",
+  "Reset demo data":"डेमो डेटा रीसेट करें", "Local Demo User":"लोकल डेमो यूज़र", "Household":"घर / परिवार",
+  "Organise medicines across your home":"घर की सभी दवाएँ एक जगह संभालें",
+  "Why MediShelf":"MediShelf क्यों", "How it works":"कैसे काम करता है",
+  "Know where every medicine at home is kept.":"घर की हर दवा कहाँ रखी है, तुरंत जानें।",
+  "Create household":"नया घर अकाउंट बनाएँ", "Try demo cabinet":"डेमो अलमारी देखें",
+  "in date and stocked":"ठीक और स्टॉक में", "item":"दवा", "items":"दवाएँ", "Checked":"जाँचा गया", "Not checked yet":"अभी जाँच नहीं हुई",
+  "Everything looks good":"सब कुछ ठीक है", "Nothing to buy.":"अभी कुछ खरीदना नहीं है।", "All clear":"सब ठीक",
+  "Nothing is expired or close to expiry.":"कोई भी दवा खराब या एक्सपायर होने वाली नहीं है।",
+  "For":"किसके लिए", "Everyone":"सबके लिए", "Restocked":"नया पैक आ गया", "Open":"खोलें",
+  "Can update":"बदलाव कर सकते हैं", "View only":"सिर्फ देख सकते हैं", "Add person":"व्यक्ति जोड़ें", "Add place":"नई जगह जोड़ें",
   "Copy backup":"बैकअप कॉपी करें", "Restore backup":"बैकअप वापस लाएँ", "Remove all medicines":"सभी दवाएँ हटाएँ",
-  "Used 1":"1 उपयोग की", "Saved":"सहेजा गया",
-  "Tap a pack to open it. Drag it (on a phone, press and hold) to move it.":"खोलने के लिए पैक पर टैप करें। दूसरी जगह रखने के लिए खींचें (फोन पर दबाकर रखें)।",
-  "Tap a pack for big clear info and read-aloud.":"बड़ी साफ़ जानकारी और सुनने के लिए पैक पर टैप करें।",
-  "Nothing stored here yet. Add a medicine, or drag one in from another place.":"यहाँ अभी कोई दवा नहीं रखी है। नई दवा जोड़ें या किसी दूसरी जगह से खींचकर लाएँ।",
-  "Safety boundary:":"सुरक्षा सीमा:",
-  "MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.":"MediShelf केवल सामान्य, स्रोत-आधारित जानकारी देता है। यह लक्षणों के आधार पर दवा या खुराक नहीं सुझाता। डॉक्टर या फार्मासिस्ट से पूछें।",
-  "Stand at one storage place and go through its packs, one card at a time.":"एक रखने की जगह पर खड़े होकर वहाँ के हर पैक को एक-एक कार्ड से जाँचें।",
-  "Name on the pack":"पैक पर लिखा नाम", "Salt printed on the pack":"पैक पर लिखा साल्ट", "Not listed, or a combination":"सूची में नहीं, या मिश्रण",
-  "Strength":"शक्ति (mg/ml)", "Form":"प्रकार", "Quantity":"मात्रा", "Counted in":"इकाई", "Tell me when it drops to":"कम होने पर चेतावनी (संख्या)",
-  "Expiry month":"एक्सपायरी माह", "Opened on (optional, for drops / syrups / tubes)":"खोलने की तारीख (वैकल्पिक — ड्रॉप्स / सिरप / ट्यूब)",
-  "Today":"आज", "Prescription medicine (often marked Rx or with a red line)":"पर्ची वाली दवा (अक्सर Rx या लाल रेखा से चिह्नित)",
-  "Photo of the pack (for identification & strip check)":"पैक की फोटो (पहचान व पत्ते की जाँच के लिए)", "Note":"नोट",
-  "Quick fill common packs:":"सामान्य दवाएँ जल्दी भरें:", "Remove photo":"फोटो हटाएँ",
-  "Needs refrigerator (2-8°C). Move to fridge.":"फ्रिज (2-8°C) की जरूरत है। फ्रिज में रखें।",
-  "Warm or steam risk here. Keep in a cool, dry drawer away from stove/bathroom.":"यहाँ गर्मी या भाप का जोखिम है। चूल्हे/बाथरूम से दूर ठंडी सूखी दराज में रखें।",
-  "Keep cool; avoid leaving in warm travel bags.":"ठंडी जगह रखें; गर्म ट्रैवल बैग में छोड़ने से बचें।",
-  "Usually stored at room temperature — check label before refrigerating.":"आमतौर पर सामान्य तापमान पर रखी जाती है — फ्रिज में रखने से पहले लेबल जाँचें।",
-  "Do not use these. Move them to the disposal bag, then ask a pharmacist how to dispose of them.":"इनका उपयोग न करें। इन्हें निपटान बैग में डालें और फार्मासिस्ट से सही निपटारा पूछें।",
-  "Printed expiry within 60 days, or opened bottle nearing limit.":"एक्सपायरी 60 दिनों के भीतर है, या खुली बोतल की सीमा पूरी होने वाली है।",
-  "Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.":"कम या एक्सपायर दवाएँ। दुकान पर निशान लगाएँ। पर्ची वाली दवा डॉक्टर या फार्मासिस्ट से जाँचें।",
-  "Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.":"उपयोग योग्य दवाओं से अलग रखें और फार्मेसी या सुरक्षित कचरा संग्रह में दें।"
+  "Used 1":"1 इस्तेमाल की", "Saved":"सेव हो गया",
+  "Tap a pack to open it. Drag it (on a phone, press and hold) to move it.":"देखने के लिए पैक पर टैप करें। दूसरी जगह रखने के लिए खींचें।",
+  "Tap a pack for big clear info and read-aloud.":"बड़ी साफ़ जानकारी और आवाज़ में सुनने के लिए पैक पर टैप करें।",
+  "Nothing stored here yet. Add a medicine, or drag one in from another place.":"यहाँ अभी कोई दवा नहीं है। नई दवा जोड़ें या दूसरी जगह से लाएँ।",
+  "Safety boundary:":"ज़रूरी सुरक्षा नियम:",
+  "MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.":"MediShelf सिर्फ सामान्य जानकारी देता है। यह लक्षण देखकर कोई दवा या डोज़ नहीं बताता। सही सलाह के लिए डॉक्टर या केमिस्ट से पूछें।",
+  "Stand at one storage place and go through its packs, one card at a time.":"एक जगह के पास खड़े होकर वहाँ की हर दवा एक-एक करके जाँचें।",
+  "Name on the pack":"पैक पर लिखा नाम", "Salt printed on the pack":"पैक पर लिखा साल्ट", "Not listed, or a combination":"लिस्ट में नहीं, या मिक्स दवा है",
+  "Strength":"पावर (mg/ml)", "Form":"प्रकार", "Quantity":"संख्या", "Counted in":"गिनती (गोली/बोतल)", "Tell me when it drops to":"कितनी बचने पर अलर्ट करें",
+  "Expiry month":"एक्सपायरी का महीना", "Opened on (optional, for drops / syrups / tubes)":"कब खोली (ड्रॉप्स / सिरप / ट्यूब के लिए)",
+  "Today":"आज", "Prescription medicine (often marked Rx or with a red line)":"डॉक्टर की पर्ची वाली दवा (अक्सर Rx या लाल निशान होता है)",
+  "Photo of the pack (for identification & strip check)":"पैक की फोटो (पहचान के लिए)", "Note":"नोट",
+  "Quick fill common packs:":"आम दवाएँ जल्दी भरें:", "Remove photo":"फोटो हटाएँ",
+  "Needs refrigerator (2-8°C). Move to fridge.":"इसे फ्रिज (2-8°C) में रखना ज़रूरी है। फ्रिज में रखें।",
+  "Warm or steam risk here. Keep in a cool, dry drawer away from stove/bathroom.":"यहाँ गर्मी या भाप लग सकती है। गैस/बाथरूम से दूर ठंडी, सूखी जगह रखें।",
+  "Keep cool; avoid leaving in warm travel bags.":"ठंडी जगह रखें; धूप या गर्म बैग में न छोड़ें।",
+  "Usually stored at room temperature — check label before refrigerating.":"आमतौर पर कमरे के तापमान पर रखी जाती है — फ्रिज में रखने से पहले लेबल पढ़ें।",
+  "Do not use these. Move them to the disposal bag, then ask a pharmacist how to dispose of them.":"इन्हें इस्तेमाल न करें। खराब दवा बैग में डालें और केमिस्ट से पूछकर सही तरीके से फेंकें।",
+  "Printed expiry within 60 days, or opened bottle nearing limit.":"एक्सपायरी 60 दिन के अंदर है, या खुली बोतल के इस्तेमाल का समय पूरा होने वाला है।",
+  "Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.":"कम बची या एक्सपायर दवाएँ। दुकान से लेते समय टिक लगाएँ। पर्ची वाली दवा डॉक्टर से पूछकर ही लें।",
+  "Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.":"इस्तेमाल की दवाओं से अलग रखें और केमिस्ट या सुरक्षित कचरा गाड़ी में दें।",
+  "Hello,":"नमस्ते,", "across":"— कुल", "places":"जगहों में",
+  "No expired strips, 28-day deadlines, or room warnings.":"कोई भी दवा एक्सपायर या गलत जगह पर नहीं रखी है।",
+  "Add your first medicine pack or storage room to begin.":"शुरू करने के लिए अपनी पहली दवा या रखने की जगह जोड़ें।",
+  "Changes made by anyone in the household appear here.":"परिवार में कोई भी बदलाव करेगा तो यहाँ दिखेगा।",
+  "Medicine":"दवा", "Room":"जगह", "Issue":"क्या देखना है", "Action":"क्या करें",
+  "Review expired strips, opened-bottle deadlines, unsafe storage rooms, duplicate salts, and what to restock.":"एक्सपायर दवाएँ, खुली बोतल की तारीख, गलत जगह और खत्म हो रही दवाएँ यहाँ देखें।",
+  "Search verified general uses, warnings, and storage rules across common household salts.":"आम घरेलू दवाओं के साल्ट, सावधानी और रखने का सही तरीका यहाँ खोजें।",
+  "Manage household members, storage places, display accessibility, and backups in one place.":"घर के सदस्य, रखने की जगह, भाषा, लिखावट साइज और बैकअप यहाँ से संभालें।",
+  "Signed in as":"लॉग इन:", "Scale labels and buttons across the app.":"पूरे ऐप के अक्षर और बटन बड़े या छोटे करें।",
+  "Larger cards with simplified pack details for seniors.":"बुज़ुर्गों के लिए बड़े कार्ड और आसान जानकारी।",
+  "Switch UI, reference summaries, and Read Aloud voice.":"ऐप की भाषा और पढ़कर सुनाने की आवाज़ बदलें।",
+  "Play gentle chimes when popping tablets or checking shelves.":"गोली निकालने या जाँच करने पर हल्की आवाज़ चलाएँ।",
+  "Move your cabinet to another device or save a JSON copy.":"दूसरे फोन पर ले जाने के लिए लिंक या बैकअप कॉपी करें।",
+  "Not reviewed by a pharmacist.":"फार्मासिस्ट द्वारा जाँचा हुआ नहीं है।",
+  "Tap a tablet when you take one out of the strip.":"जब पत्ता इस्तेमाल करें तो निकाली गई गोली पर टैप करें।",
+  "This pack is expired — do not use it.":"इस पैक की तारीख निकल चुकी है — इसे इस्तेमाल न करें।"
 };
 
-const MR = {
-  "Using as":"वापरकर्ता", "Home":"होम", "Cabinet":"कपाट", "Medicine info":"औषध माहिती", "Tidy up":"आवराआवर", "Shelf check":"तपासणी", "Family":"कुटुंब", "Settings":"सेटिंग्ज", "Family & settings":"कुटुंब आणि सेटिंग्ज",
-  "Needs attention":"लक्ष देणे आवश्यक", "Your rooms":"तुमच्या जागा", "Quick actions":"त्वरित कृती", "See all":"सर्व पहा", "Open cabinet":"कपाट उघडा",
-  "Easy mode":"सोपा मोड", "Sound on":"आवाज चालू", "Sound off":"आवाज बंद",
-  "Verified salts":"पडताळलेले घटक", "Display & accessibility":"प्रदर्शन आणि सुलभता", "Account & backup":"खाते आणि बॅकअप", "Backup & household data":"बॅकअप आणि कुटुंब डेटा", "Quick guide":"थोडक्यात माहिती", "Text size":"अक्षर आकार", "Language":"भाषा", "Sound":"आवाज",
-  "Where is it?":"औषध कुठे ठेवले आहे?", "Search by medicine name or salt":"औषध, घटक किंवा व्यक्तीचे नाव लिहा",
-  "Add medicine":"औषध जोडा", "All places":"सर्व जागा", "All family":"संपूर्ण कुटुंब", "Cards":"कार्ड्स", "List":"यादी", "need attention":"तपासावे लागतील", "All packs OK":"सर्व औषधे ठीक आहेत",
-  "Expired":"मुदत संपली", "Expires soon":"लवकरच मुदत संपेल", "Opened expired":"उघडल्यानंतर मुदत संपली", "Opened soon":"लवकर वापरा",
-  "Running low":"कमी उरले आहे", "Out of stock":"संपले", "Prescription":"प्रिस्क्रिप्शन औषध", "In date":"ठीक आहे", "Storage check":"साठवण तपासणी",
-  "Exp":"मुदत", "Stored in":"येथे ठेवले आहे", "Read aloud":"वाचून दाखवा", "Stop reading":"वाचणे थांबवा",
-  "Edit":"बदला", "Delete":"हटवा", "Close":"बंद करा", "Save":"जतन करा", "Cancel":"रद्द करा",
-  "Uses and warnings":"वापर आणि सूचना", "Back to the pack":"पॅककडे परत", "Uses":"वापर", "Warnings":"सावधानता",
-  "Storage guide":"साठवण पद्धत", "Source":"स्रोत", "Move to":"येथे ठेवा", "Undo":"मागे घ्या",
-  "Set aside for disposal":"विल्हेवाटीसाठी वेगळे ठेवा", "Disposal bag":"विल्हेवाट पिशवी", "Confirm disposed":"विल्हेवाट पूर्ण",
-  "Cabinet readiness":"कपाटाची सज्जता", "Shopping list":"खरेदीची यादी", "Copy list":"यादी कॉपी करा", "Share / WhatsApp":"व्हॉट्सअ‍ॅप / शेअर करा",
-  "Start check":"तपासणी सुरू करा", "It is here":"येथे आहे", "Not found":"सापडले नाही", "Skip":"वगळा", "Back one":"मागील",
-  "Mark as opened today":"आज उघडले म्हणून नोंदवा", "Safe to use":"वापरण्यास सुरक्षित", "Do not use":"वापरू नका",
-  "Take 1 out":"1 बाहेर काढा", "Caregiver options":"अतिरिक्त पर्याय", "Print":"प्रिंट करा",
-  "Search verified medicines or salts":"पडताळलेली औषधे किंवा घटक शोधा", "In home":"घरात उपलब्ध", "Add to cabinet":"कपाटात जोडा",
-  "Storage checks":"साठवण तपासण्या", "Same salt in more than one pack":"एकच घटक एकापेक्षा जास्त पॅकमध्ये",
-  "Who is using MediShelf?":"MediShelf कोण वापरत आहे?", "Recent changes":"अलीकडील बदल", "Storage places":"साठवण जागा",
-  "Backup":"बॅकअप", "Share household link":"कुटुंब लिंक शेअर करा", "Copy link":"लिंक कॉपी करा",
-  "Cool & dry":"थंड व कोरडी जागा", "Warm / steam risk":"उष्णता / वाफेचा धोका", "Fridge (2-8°C)":"फ्रिज (2-8°C)", "Travel / heat risk":"प्रवास / उष्णतेचा धोका",
-  "MediShelf does not suggest medicines or doses. Ask a doctor or pharmacist before taking anything. In an emergency in India, call 112.":"MediShelf कोणतेही औषध किंवा डोस सुचवत नाही. औषध घेण्यापूर्वी डॉक्टर किंवा फार्मासिस्टचा सल्ला घ्या. आपत्कालीन परिस्थितीत 112 वर कॉल करा.",
-  "Prototype: data is saved only in this browser.":"प्रोटोटाइप: माहिती फक्त या ब्राउझरमध्ये जतन केली जाते.",
-  "Local prototype: accounts and demo data are saved in this browser.":"स्थानिक प्रोटोटाइप: खाती आणि डेमो माहिती या ब्राउझरमध्ये जतन केली जाते.",
-  "Sign in":"साइन इन करा", "Create account":"नवीन खाते तयार करा", "Family code":"कुटुंब कोड", "Sign in with family code":"कुटुंब कोडने साइन इन करा", "Your name (optional)":"तुमचे नाव (ऐच्छिक)", "Copy code":"कोड कॉपी करा", "Sign out":"साइन आउट", "Sign in as Demo User":"डेमो वापरकर्ता म्हणून प्रवेश करा",
-  "Email or username":"ईमेल किंवा वापरकर्ता नाव", "Password":"पासवर्ड", "Your name":"तुमचे नाव",
-  "Household name (optional)":"कुटुंबाचे नाव (ऐच्छिक)", "Join household code (optional)":"कुटुंब कोड (ऐच्छिक)",
-  "Reset demo data":"डेमो डेटा रीसेट करा", "Local Demo User":"स्थानिक डेमो वापरकर्ता", "Household":"कुटुंब",
-  "Organise medicines across your home":"घरातील सर्व औषधे एकाच ठिकाणी व्यवस्थित ठेवा",
-  "Why MediShelf":"MediShelf का?", "How it works":"हे कसे काम करते",
-  "Know where every medicine at home is kept.":"घरातील प्रत्येक औषध कुठे ठेवले आहे, एकाच ठिकाणी पहा.",
-  "Create household":"कुटुंब खाते तयार करा", "Try demo cabinet":"डेमो कपाट पहा",
-  "in date and stocked":"मुदतीत आणि साठ्यात", "item":"औषध", "items":"औषधे", "Checked":"तपासले", "Not checked yet":"अद्याप तपासले नाही",
-  "Everything looks good":"सर्व काही ठीक आहे", "Nothing to buy.":"खरेदीसाठी काही नाही.", "All clear":"सर्व व्यवस्थित",
-  "Nothing is expired or close to expiry.":"कोणतेही औषध मुदतबाह्य किंवा मुदतीजवळ नाही.",
-  "For":"कोणासाठी", "Everyone":"सर्वांसाठी", "Restocked":"पुन्हा भरले", "Open":"उघडा",
-  "Can update":"बदल करू शकतात", "View only":"फक्त पाहू शकतात", "Add person":"व्यक्ती जोडा", "Add place":"जागा जोडा",
-  "Copy backup":"बॅकअप कॉपी करा", "Restore backup":"बॅकअप परत आणा", "Remove all medicines":"सर्व औषधे हटवा",
-  "Used 1":"1 वापरले", "Saved":"जतन केले",
-  "Tap a pack to open it. Drag it (on a phone, press and hold) to move it.":"उघडण्यासाठी पॅकवर टॅप करा. दुसऱ्या जागी हलवण्यासाठी ओढा (फोनवर दाबून ठेवा).",
-  "Tap a pack for big clear info and read-aloud.":"मोठी स्पष्ट माहिती आणि ऐकण्यासाठी पॅकवर टॅप करा.",
-  "Nothing stored here yet. Add a medicine, or drag one in from another place.":"येथे अद्याप कोणतेही औषध ठेवलेले नाही. नवीन औषध जोडा किंवा दुसऱ्या जागेतून ओढून आणा.",
-  "Safety boundary:":"सुरक्षा मर्यादा:",
-  "MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.":"MediShelf फक्त सामान्य, स्रोतांवर आधारित माहिती देते. हे लक्षणांनुसार औषध किंवा डोस सुचवत नाही. डॉक्टर किंवा फार्मासिस्टचा सल्ला घ्या.",
-  "Stand at one storage place and go through its packs, one card at a time.":"एका साठवण जागेजवळ उभे राहून तेथील प्रत्येक पॅक एकामागोमाग तपासा.",
-  "Name on the pack":"पॅकवरील नाव", "Salt printed on the pack":"पॅकवरील घटक (सॉल्ट)", "Not listed, or a combination":"यादीत नाही, किंवा मिश्रण",
-  "Strength":"प्रमाण (mg/ml)", "Form":"प्रकार", "Quantity":"संख्या", "Counted in":"मोजणी एकक", "Tell me when it drops to":"कमी झाल्यावर सूचना (संख्या)",
-  "Expiry month":"मुदत महिना", "Opened on (optional, for drops / syrups / tubes)":"उघडल्याची तारीख (ऐच्छिक — ड्रॉप्स / सिरप / ट्यूब)",
-  "Today":"आज", "Prescription medicine (often marked Rx or with a red line)":"प्रिस्क्रिप्शन औषध (Rx किंवा लाल रेषेने चिन्हांकित)",
-  "Photo of the pack (for identification & strip check)":"पॅकचा फोटो (ओळख व पट्टी तपासणीसाठी)", "Note":"टीप",
-  "Quick fill common packs:":"सामान्य औषधे पटकन भरा:", "Remove photo":"फोटो काढा",
-  "Needs refrigerator (2-8°C). Move to fridge.":"फ्रिजची (2-8°C) गरज आहे. फ्रिजमध्ये ठेवा.",
-  "Warm or steam risk here. Keep in a cool, dry drawer away from stove/bathroom.":"येथे उष्णता किंवा वाफेचा धोका आहे. शेगडी/बाथरूमपासून दूर थंड कोरड्या ड्रॉवरमध्ये ठेवा.",
-  "Keep cool; avoid leaving in warm travel bags.":"थंड जागी ठेवा; गरम प्रवासी पिशवीत ठेवणे टाळा.",
-  "Usually stored at room temperature — check label before refrigerating.":"सामान्यतः खोलीच्या तापमानाला ठेवले जाते — फ्रिजमध्ये ठेवण्यापूर्वी लेबल तपासा.",
-  "Do not use these. Move them to the disposal bag, then ask a pharmacist how to dispose of them.":"ही औषधे वापरू नका. ती विल्हेवाट पिशवीत ठेवा आणि फार्मासिस्टकडे विल्हेवाटीबाबत विचारा.",
-  "Printed expiry within 60 days, or opened bottle nearing limit.":"मुदत 60 दिवसांत संपत आहे, किंवा उघडलेल्या बाटलीची मुदत जवळ आली आहे.",
-  "Low or expired items. Tick them off at the shop. Check prescription items with the doctor or pharmacist.":"कमी किंवा मुदत संपलेली औषधे. दुकानात खूण करा. प्रिस्क्रिप्शन औषधे डॉक्टर किंवा फार्मासिस्टकडून तपासा.",
-  "Keep separated from usable medicines and hand over to a pharmacy take-back or safe municipal disposal.":"वापरण्यायोग्य औषधांपासून वेगळे ठेवा आणि फार्मसी किंवा सुरक्षित कचरा संकलनाकडे द्या."
-};
-
-const t = s => (lang === "hi" && HI[s]) || (lang === "mr" && MR[s]) || s;
-const locale = () => (lang === "hi" ? "hi-IN" : lang === "mr" ? "mr-IN" : "en-IN");
+const t = s => (lang === "hi" && HI[s]) || s;
+const locale = () => (lang === "hi" ? "hi-IN" : "en-IN");
 function refText(r) {
   if (!r) return null;
-  const loc = (lang === "hi" || lang === "mr") && r[lang] ? r[lang] : null;
+  const loc = lang === "hi" && r.hi ? r.hi : null;
   return {
     name: loc?.name || r.name,
     uses: loc?.uses || r.uses,
@@ -510,7 +464,7 @@ const views = {
           <span class="mini">${packArt(m)}<span><strong>${esc(m.name)}</strong><small class="muted">${esc(m.location)} &bull; ${m.qty} ${esc(m.unit)}</small></span></span>
           ${priorityTag(m)}
         </button>`).join("")}</div>`
-      : `<div class="home-ok"><strong>${t("All packs OK")}</strong><p class="muted" style="margin:.2rem 0 0">${total ? "No expired strips, 28-day deadlines, or room warnings." : "Add your first medicine pack or storage room to begin."}</p></div>`;
+      : `<div class="home-ok"><strong>${t("All packs OK")}</strong><p class="muted" style="margin:.2rem 0 0">${total ? t("No expired strips, 28-day deadlines, or room warnings.") : t("Add your first medicine pack or storage room to begin.")}</p></div>`;
 
     const roomsHtml = allPlaces.map((loc, i) => {
       const list = state.meds.filter(m => m.location === loc);
@@ -533,12 +487,12 @@ const views = {
 
     const logHtml = state.log.length
       ? `<ul class="lines">${state.log.slice(0, 6).map(e => `<li><span><strong>${esc(e.who)}</strong> ${esc(e.text)}</span><span class="muted" style="font-size:.82rem">${fmtDay(e.at)}</span></li>`).join("")}</ul>`
-      : `<p class="muted" style="margin-top:.5rem">Changes made by anyone in the household appear here.</p>`;
+      : `<p class="muted" style="margin-top:.5rem">${t("Changes made by anyone in the household appear here.")}</p>`;
 
     return `<div class="home-head">
         <div>
-          <h1>Hello, ${esc(me().name)}</h1>
-          <p class="subhead" style="margin:0">${esc(hh?.name || t("Local Demo User"))} &bull; ${total} ${t(total === 1 ? "item" : "items")} across ${allPlaces.length} places${iss.length ? ` &bull; ${iss.length} ${t("need attention")}` : ""}</p>
+          <h1>${t("Hello,")} ${esc(me().name)}</h1>
+          <p class="subhead" style="margin:0">${esc(hh?.name || t("Local Demo User"))} &bull; ${total} ${t(total === 1 ? "item" : "items")} ${t("across")} ${allPlaces.length} ${t("places")}${iss.length ? ` &bull; ${iss.length} ${t("need attention")}` : ""}</p>
         </div>
         <button type="button" class="btn sm" data-act="add" ${lock()}>+ ${t("Add medicine")}</button>
       </div>
@@ -643,7 +597,7 @@ const views = {
       <div class="detail-block"><strong>${t("Uses")}</strong><p>${esc(rt.uses)}</p></div>
       <div class="detail-block"><strong>${t("Warnings")}</strong><ul>${rt.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>
       <div class="banner info"><strong>${t("Storage guide")}:</strong> ${esc(rt.storageNote)}</div>
-      <p class="muted" style="font-size:.86rem;margin-top:.75rem">${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}</a> (revised ${esc(rt.revised)}). Not reviewed by a pharmacist.</p>
+      <p class="muted" style="font-size:.86rem;margin-top:.75rem">${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}</a> (${esc(rt.revised)}). ${t("Not reviewed by a pharmacist.")}</p>
     </article>`;
     return `<div class="info-split">${listHtml}${detailHtml}</div>`;
   },
@@ -652,7 +606,7 @@ const views = {
     return `<div class="page-top">
       <span class="land-pill-tag">${t("Verified salts")}</span>
       <h1>${t("Medicine info")}</h1>
-      <p class="subhead" style="margin:0">Search verified general uses, warnings, and storage rules across common household salts.</p>
+      <p class="subhead" style="margin:0">${t("Search verified general uses, warnings, and storage rules across common household salts.")}</p>
       <div class="inner-search-box" style="margin-top:.85rem"><input class="search" id="iq" type="search" placeholder="${t("Search verified medicines or salts")}" aria-label="${t("Search verified medicines or salts")}" value="${esc(infoQuery)}"></div>
       <div class="banner warn" style="margin-top:.85rem;margin-bottom:0"><strong>${t("Safety boundary:")}</strong> ${t("MediShelf provides general, sourced information only. It never recommends a medicine based on symptoms or suggests doses. Ask a doctor or pharmacist.")}</div>
     </div>
@@ -679,7 +633,7 @@ const views = {
 
     const tableHtml = rows.length
       ? `<div class="panel" style="padding:0;overflow:hidden"><div class="table-wrap"><table class="alerts-table">
-          <thead><tr><th>Medicine</th><th>Room</th><th>Issue</th><th>Action</th></tr></thead>
+          <thead><tr><th>${t("Medicine")}</th><th>${t("Room")}</th><th>${t("Issue")}</th><th>${t("Action")}</th></tr></thead>
           <tbody>${rows.map(r => `<tr data-row="${r.m.id}">
             <td><span class="mini">${packArt(r.m)}<span><strong>${esc(r.m.name)}</strong><small class="muted">${r.m.qty} ${esc(r.m.unit)}</small></span></span></td>
             <td>${esc(r.m.location)}</td>
@@ -701,7 +655,7 @@ const views = {
       ${buy.length ? `<ul class="lines">${buy.map(m => `<li class="${bought.has(m.id) ? "done" : ""}"><label class="row"><input type="checkbox" class="tick" data-buy="${m.id}" ${bought.has(m.id) ? "checked" : ""}><span>${esc(m.name)} ${esc(m.strength)}${m.rx ? ` (${t("Prescription")})` : ""}</span></label><button class="btn quiet sm" data-act="edit" data-id="${m.id}" ${lock()}>${t("Restocked")}</button></li>`).join("")}</ul><div class="row" style="margin-top:.8rem"><button class="btn sm" data-act="copylist">${t("Copy list")}</button><button class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : `<p>${t("Nothing to buy.")}</p>`}</div>`;
 
     return `<div class="page-top"><span class="land-pill-tag">${t("Cabinet readiness")}</span><h1>${t("Tidy up")}</h1>
-      <p class="subhead" style="margin:0">Review expired strips, opened-bottle deadlines, unsafe storage rooms, duplicate salts, and what to restock.</p></div>
+      <p class="subhead" style="margin:0">${t("Review expired strips, opened-bottle deadlines, unsafe storage rooms, duplicate salts, and what to restock.")}</p></div>
       ${dupHtml}
       ${tableHtml}
       ${disposalHtml ? `<div class="cols">${shoppingHtml}${disposalHtml}</div>` : shoppingHtml}`;
@@ -729,75 +683,79 @@ const views = {
     const colour = i => ["#0b6b4f","#8b522c","#2f5d9e","#6a4c93","#a5333b"][i % 5];
     const auth = readAuth();
     const hh = session?.type === "user" ? auth.households[session.hhId] : null;
-    return `<div class="page-top"><span class="land-pill-tag">${t("Household")}</span><h1>${t("Family & settings")}</h1>
-      <p class="subhead" style="margin:0">Manage household members, storage places, display accessibility, and backups in one place.</p></div>
-      <div class="panel"><h2>${t("Who is using MediShelf?")}</h2>
-        ${session?.type === "demo"
-          ? `<p class="muted" style="margin-top:.45rem">Signed in as <strong>${t("Local Demo User")}</strong> <button type="button" class="btn quiet sm" data-act="resetDemo" style="margin-left:.45rem">${t("Reset demo data")}</button></p>`
-          : hh?.code ? `<p class="muted" style="margin-top:.45rem">${esc(hh.name)} — ${t("Family code")}: <strong>${esc(hh.code)}</strong> <button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}" style="margin-left:.35rem">${t("Copy code")}</button></p>` : ""}
-        <div class="row" style="margin-top:.6rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === me().id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><strong>${esc(m.name)}</strong><span class="muted">${t(m.role === "edit" ? "Can update" : "View only")}</span></button>`).join("")}</div>
-        <form id="addMember" class="row" style="margin-top:.8rem"><input name="name" placeholder="Name" aria-label="Name" required maxlength="30" ${lock()}>${customSelect({ name: "role", value: "edit", options: [["edit", t("Can update")], ["view", t("View only")]], disabled: !canEdit() })}<button class="btn" ${lock()}>${t("Add person")}</button></form>
+    return `<div class="home-head" style="margin-bottom:1rem">
+        <div>
+          <h1>${t("Settings")}</h1>
+          <p class="subhead" style="margin:0">${t("Manage household members, storage places, display accessibility, and backups in one place.")}</p>
+        </div>
       </div>
       <div class="cols">
-        <div>
-          <div class="panel"><h2>${t("Storage places")}</h2>
-            <ul class="lines">${places().map(loc => {
-              const cnt = state.meds.filter(m => m.location === loc).length;
-              return `<li><span><strong>${esc(loc)}</strong> <small class="muted">(${cnt})</small></span><span class="row">${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}${cnt === 0 && state.locations.includes(loc) && places().length > 1 ? `<button class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${lock()}>${t("Delete")}</button>` : ""}</span></li>`;
-            }).join("")}</ul>
-            <form id="addPlace" class="row" style="margin-top:.8rem"><input name="place" placeholder="e.g. Pooja room shelf" aria-label="New storage place" required maxlength="40" ${lock()}>${customSelect({ name: "kind", value: "dry", options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), disabled: !canEdit() })}<button class="btn" ${lock()}>${t("Add place")}</button></form>
+        <div class="panel" style="margin-top:0">
+          <h2>${t("Household")}</h2>
+          ${session?.type === "demo"
+            ? `<div class="code-line"><span>${t("Signed in as")} <strong>${t("Local Demo User")}</strong></span><button type="button" class="quiet-link-btn" data-act="resetDemo">${t("Reset demo data")}</button></div>`
+            : hh?.code ? `<div class="code-line"><span>${esc(hh.name)} &bull; ${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="quiet-link-btn" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
+          <div class="setting-row">
+            <div style="width:100%">
+              <strong>${t("Who is using MediShelf?")}</strong>
+              <div class="row" style="margin-top:.55rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === me().id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><strong>${esc(m.name)}</strong><span class="muted">${t(m.role === "edit" ? "Can update" : "View only")}</span></button>`).join("")}</div>
+              <form id="addMember" class="row" style="margin-top:.75rem"><input name="name" placeholder="Name" aria-label="Name" required maxlength="30" ${lock()}>${customSelect({ name: "role", value: "edit", options: [["edit", t("Can update")], ["view", t("View only")]], disabled: !canEdit() })}<button class="btn sm" ${lock()}>${t("Add person")}</button></form>
+            </div>
           </div>
-          <div class="panel"><h2>${t("Recent changes")}</h2>${state.log.length ? `<ul class="lines">${state.log.slice(0, 12).map(e => `<li><span><strong>${esc(e.who)}</strong> ${esc(e.text)}</span><span class="muted">${new Date(e.at).toLocaleString(locale(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span></li>`).join("")}</ul>` : '<p class="muted">Changes made by anyone will appear here.</p>'}</div>
+          <div class="setting-row">
+            <div style="width:100%">
+              <div class="row between" style="margin-bottom:.35rem">
+                <strong>${t("Storage places")}</strong>
+                <button type="button" class="quiet-link-btn" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
+              </div>
+              <ul class="lines">${places().map(loc => {
+                const cnt = state.meds.filter(m => m.location === loc).length;
+                return `<li><span><strong>${esc(loc)}</strong> <small class="muted">(${cnt})</small></span><span class="row">${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}${cnt === 0 && state.locations.includes(loc) && places().length > 1 ? `<button class="btn danger sm" data-act="delPlace" data-place-name="${esc(loc)}" ${lock()}>${t("Delete")}</button>` : ""}</span></li>`;
+              }).join("")}</ul>
+            </div>
+          </div>
         </div>
-        <div>
-          <div class="panel">
-            <h2>${t("Display & accessibility")}</h2>
-            <div class="setting-row">
-              <div><strong>${t("Text size")}</strong><small>Scale labels and buttons across the app.</small></div>
-              <div class="seg" role="group" aria-label="Text size">
-                <button type="button" data-size="1" aria-pressed="${size === "1"}">A</button><button type="button" data-size="1.15" aria-pressed="${size === "1.15"}">A+</button><button type="button" data-size="1.3" aria-pressed="${size === "1.3"}">A++</button>
-              </div>
-            </div>
-            <div class="setting-row">
-              <div><strong>${t("Easy mode")}</strong><small>Larger cards with simplified pack details for seniors.</small></div>
-              <button type="button" class="btn quiet" id="easy" aria-pressed="${easy === "on"}">${t("Easy mode")}</button>
-            </div>
-            <div class="setting-row">
-              <div><strong>${t("Language")}</strong><small>Switch UI, reference summaries, and Read Aloud voice.</small></div>
-              <div class="row">
-                <button type="button" class="chip" data-set-lang="en" aria-pressed="${lang === "en"}">English</button>
-                <button type="button" class="chip" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
-                <button type="button" class="chip" data-set-lang="mr" aria-pressed="${lang === "mr"}">मराठी</button>
-              </div>
-            </div>
-            <div class="setting-row">
-              <div><strong>${t("Sound")}</strong><small>Play gentle chimes when popping tablets or checking shelves.</small></div>
-              <button type="button" class="btn quiet" id="sound">${t(sound === "on" ? "Sound on" : "Sound off")}</button>
+
+        <div class="panel" style="margin-top:0">
+          <h2>${t("Preferences & backup")}</h2>
+          <div class="setting-row">
+            <div><strong>${t("Text size")}</strong><small>${t("Scale labels and buttons across the app.")}</small></div>
+            <div class="seg" role="group" aria-label="Text size">
+              <button type="button" data-size="1" aria-pressed="${size === "1"}">A</button><button type="button" data-size="1.15" aria-pressed="${size === "1.15"}">A+</button><button type="button" data-size="1.3" aria-pressed="${size === "1.3"}">A++</button>
             </div>
           </div>
-
-          <div class="panel">
-            <h2>${t("Backup & household data")}</h2>
-            <p class="muted">Move your cabinet to another device or save a JSON copy.</p>
-            <div class="row" style="margin-top:.7rem">
-              <button type="button" class="btn quiet sm" data-act="shareCabinet">${t("Copy link")}</button>
-              <button type="button" class="btn quiet sm" data-act="backup">${t("Copy backup")}</button>
-              <button type="button" class="btn quiet sm" data-act="restore" ${lock()}>${t("Restore backup")}</button>
-              <button type="button" class="btn danger sm" data-act="clear" ${lock()}>${t("Remove all medicines")}</button>
+          <div class="setting-row">
+            <div><strong>${t("Easy mode")}</strong><small>${t("Larger cards with simplified pack details for seniors.")}</small></div>
+            <button type="button" class="btn quiet sm" id="easy" aria-pressed="${easy === "on"}">${t("Easy mode")}</button>
+          </div>
+          <div class="setting-row">
+            <div><strong>${t("Language")}</strong><small>${t("Switch UI, reference summaries, and Read Aloud voice.")}</small></div>
+            <div class="row">
+              <button type="button" class="chip" data-set-lang="en" aria-pressed="${lang === "en"}">English</button>
+              <button type="button" class="chip" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
             </div>
           </div>
-
-          <div class="panel">
-            <h2>${t("Quick guide")}</h2>
-            <p class="muted"><strong>1. ${t("Cabinet")}:</strong> Tap a room or search by salt/person; tap a pack to pop a tablet or read aloud.</p>
-            <p class="muted"><strong>2. ${t("Tidy up")} &amp; ${t("Shelf check")}:</strong> Spot expired strips, 28-day opened drops, and kitchen steam risks.</p>
-            <p class="muted"><strong>Safety:</strong> MediShelf never suggests medicines for symptoms. Emergency (India): <strong>112</strong>.</p>
+          <div class="setting-row">
+            <div><strong>${t("Sound")}</strong><small>${t("Play gentle chimes when popping tablets or checking shelves.")}</small></div>
+            <button type="button" class="btn quiet sm" id="sound">${t(sound === "on" ? "Sound on" : "Sound off")}</button>
+          </div>
+          <div class="setting-row">
+            <div style="width:100%">
+              <strong>${t("Backup & household data")}</strong>
+              <small>${t("Move your cabinet to another device or save a JSON copy.")}</small>
+              <div class="row" style="margin-top:.65rem">
+                <button type="button" class="btn quiet sm" data-act="shareCabinet">${t("Copy link")}</button>
+                <button type="button" class="btn quiet sm" data-act="backup">${t("Copy backup")}</button>
+                <button type="button" class="btn quiet sm" data-act="restore" ${lock()}>${t("Restore backup")}</button>
+                <button type="button" class="btn danger sm" data-act="clear" ${lock()}>${t("Remove all medicines")}</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>`;
   }
 };
-const TABS = [["home","Home"],["cabinet","Cabinet"],["info","Medicine info"],["alerts","Tidy up"],["check","Shelf check"],["settings","Family & settings"]];
+const TABS = [["home","Home"],["cabinet","Cabinet"],["info","Info"],["alerts","Tidy up"],["check","Check"],["settings","Settings"]];
 const current = () => { const h = location.hash.split("=")[0].slice(1); return views[h] ? h : h === "family" ? "settings" : "home"; };
 
 function authMarkup() {
@@ -987,7 +945,7 @@ function landingView() {
         <div class="about-points">
           <div class="about-pt">
             <span class="pt-icon">${placeArt("Bedroom drawer")}</span>
-            <div><strong>3 Regional Languages</strong><small>Full UI &amp; voice Read Aloud in EN, हिन्दी &amp; मराठी</small></div>
+            <div><strong>2 Languages</strong><small>Full UI &amp; voice Read Aloud in English &amp; हिन्दी</small></div>
           </div>
           <div class="about-pt">
             <span class="pt-icon">${placeArt("Fridge door")}</span>
@@ -1066,11 +1024,73 @@ function landingView() {
         <div class="land-foot-langs">
           <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button>
           <button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
-          <button type="button" data-set-lang="mr" aria-pressed="${lang === "mr"}">मराठी</button>
         </div>
       </div>
     </footer>
   </div>`;
+}
+
+function animatePageTransition(route) {
+  if (lastRoute === route) return false;
+  const hadRoute = lastRoute !== "";
+  lastRoute = route;
+  if (hadRoute && (globalThis.scrollY || 0) > 80) window.scrollTo?.(0, 0);
+  const vEl = $("#view");
+  if (vEl) {
+    vEl.classList?.remove("page-enter");
+    void vEl.offsetWidth;
+    vEl.classList?.add("page-enter");
+  }
+  return true;
+}
+
+function observeScrollReveals(routeChanged) {
+  const targets = $$(
+    ".land-sec, .care-card, .cta-banner, .home-grid > *, .cabinet, .info-split, .alerts-table, .check-card, .panel"
+  );
+  if (!targets.length) return;
+  const IO = globalThis.IntersectionObserver;
+  if (!IO || !routeChanged) {
+    targets.forEach(el => {
+      el.removeAttribute?.("data-reveal");
+      el.classList?.add("is-in");
+    });
+    return;
+  }
+  document.body.classList?.add("has-io");
+  if (!revealIO) {
+    revealIO = new IO(entries => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add("is-in");
+        revealIO.unobserve(entry.target);
+      });
+    }, { threshold: 0.06, rootMargin: "0px 0px -24px 0px" });
+  }
+  const vh = globalThis.innerHeight || 900;
+  targets.forEach((el, i) => {
+    if (el.closest?.(".land-hero")) {
+      el.classList.add("is-in");
+      return;
+    }
+    const rect = el.getBoundingClientRect?.();
+    if (!rect || rect.top < vh * 0.94) {
+      el.style?.setProperty("--d", `${Math.min(i, 5) * 35}ms`);
+      el.classList.add("is-in");
+    } else {
+      el.style?.setProperty("--d", `${(i % 4) * 55}ms`);
+      el.setAttribute("data-reveal", "");
+      revealIO.observe(el);
+    }
+  });
+}
+
+function triggerStageMotion() {
+  const st = $("#stage");
+  if (!st) return;
+  st.classList?.remove("stage-enter");
+  void st.offsetWidth;
+  st.classList?.add("stage-enter");
 }
 
 function render() {
@@ -1092,6 +1112,8 @@ function render() {
     $("#tabs").innerHTML = "";
     $("#view").className = "";
     $("#view").innerHTML = landingView();
+    const changed = animatePageTransition("landing");
+    observeScrollReveals(changed);
     if ($("#loginForm", dlg) || $("#codeLoginForm", dlg) || $("#signupForm", dlg)) {
       if (dlg.open) openDialog(authMarkup());
     }
@@ -1107,6 +1129,8 @@ function render() {
   $("#whoPop").innerHTML = state.members.map(m => `<button type="button" data-who-id="${m.id}" aria-current="${m.id === curMember.id}">${esc(m.name)}${m.role === "view" ? ` (${t("View only")})` : ""}</button>`).join("");
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<a href="#${k}" ${k === v ? 'aria-current="page"' : ""}>${t(l)}${k === "alerts" && n ? `<span class="count">${n}</span>` : ""}</a>`).join("");
   $("#view").innerHTML = views[v]();
+  const changed = animatePageTransition(v);
+  observeScrollReveals(changed);
   swing = false;
 }
 
@@ -1163,20 +1187,20 @@ function showMed(id, back = false, flipped = false) {
     ${storWarn ? `<div class="banner warn"><strong>${t("Storage check")}:</strong> ${esc(storWarn)}</div>` : ""}
     ${openSection}
     ${m.photo ? `<p><img src="${esc(m.photo)}" alt="Photo of ${esc(m.name)}" style="max-width:100%;max-height:12rem;border-radius:12px"></p>` : ""}
-    ${isExpired(m) ? `<div class="banner bad">This pack is expired (${isBoxExpired(m) ? fmtExp(m) : `opened ${op.daysAgo} days ago`}). Do not use it.</div>` : ""}
-    ${pills ? `<p><strong>${m.qty} ${esc(m.unit)} left.</strong> ${usable ? "Tap a tablet when you take one out of the strip." : ""}</p>
+    ${isExpired(m) ? `<div class="banner bad">${t("This pack is expired — do not use it.")}</div>` : ""}
+    ${pills ? `<p><strong>${m.qty} ${esc(m.unit)}</strong> &mdash; ${usable ? t("Tap a tablet when you take one out of the strip.") : ""}</p>
       <div class="blister ${m.form === "Capsule" ? "caps" : ""}">${Array.from({ length: cap }, (_, i) => `<button class="pocket ${empty.has(i) ? "gone" : ""}" data-pop="${i}" aria-label="${empty.has(i) ? "Empty" : "Take out one"}" ${usable && !empty.has(i) ? "" : "disabled"}></button>`).join("")}</div>`
-    : `<div class="row">${packArt(m)}<p><strong>${m.qty} ${esc(m.unit)} left</strong></p><button class="btn" data-act="use" data-id="${id}" ${usable && m.qty > 0 ? "" : "disabled"}>${t("Used 1")}</button></div>`}
+    : `<div class="row">${packArt(m)}<p><strong>${m.qty} ${esc(m.unit)}</strong></p><button class="btn" data-act="use" data-id="${id}" ${usable && m.qty > 0 ? "" : "disabled"}>${t("Used 1")}</button></div>`}
     <p class="muted">${t("Exp")} ${fmtExp(m)}. ${t("For")}: ${esc(m.forWhom || "not set")}.${m.rx ? " " + t("Prescription") + "." : ""}${m.notes ? " Note: " + esc(m.notes) : ""}</p>
     ${canEdit() ? `<h3>${t("Move to")}</h3><div class="chips">${places().filter(l => l !== m.location).map(l => `<button class="btn quiet" data-move="${places().indexOf(l)}">${esc(l)}</button>`).join("")}</div>` : ""}`;
 
   const about = rt ? `<h3>${t("Uses")}</h3><p>${esc(rt.uses)}</p><h3>${t("Warnings")}</h3><ul>${rt.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>
       <div class="banner info"><strong>${t("Storage guide")}:</strong> ${esc(rt.storageNote)}</div>
-      <p class="muted">${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}, ${esc(rt.name)}</a>. Revised ${esc(rt.revised)}. Summary not yet reviewed by a pharmacist.</p>`
+      <p class="muted">${t("Source")}: <a href="${esc(rt.url)}" target="_blank" rel="noopener">${esc(rt.source)}, ${esc(rt.name)}</a>. ${esc(rt.revised)}. ${t("Not reviewed by a pharmacist.")}</p>`
     : `<p>There is no checked information for this medicine yet. Read the leaflet in the pack or ask a pharmacist.</p>`;
 
   openDialog(`<div class="row between" style="margin-bottom:.35rem"><h1>${esc(m.name)} <span class="muted">${esc(m.strength)}</span></h1><button class="btn quiet sm" data-act="close">${t("Close")}</button></div>
-    <div class="row between" style="margin-bottom:.45rem"><div class="row">${tags(m)}</div><div class="seg" role="group" aria-label="Language"><button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button><button type="button" data-set-lang="mr" aria-pressed="${lang === "mr"}">मराठी</button></div></div>
+    <div class="row between" style="margin-bottom:.45rem"><div class="row">${tags(m)}</div><div class="seg" role="group" aria-label="Language"><button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">EN</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button></div></div>
     <div class="row" style="margin-top:.55rem"><button class="btn" data-act="flip" data-id="${id}" data-back="${back ? 1 : ""}">${t(back ? "Back to the pack" : "Uses and warnings")}</button><button class="btn quiet" data-act="read" data-id="${id}">${t("Read aloud")}</button></div>
     <div class="${flipped ? "flip" : ""}">${back ? about : front}</div>
     <div class="row" style="margin-top:1.2rem;padding-top:.85rem;border-top:1px solid var(--line)"><button class="btn quiet sm" data-act="edit" data-id="${id}" ${lock()}>${t("Edit")}</button><button class="btn danger sm" data-act="del" data-id="${id}" ${lock()}>${t("Delete")}</button></div>`);
@@ -1754,9 +1778,9 @@ document.addEventListener("click", e => {
   }
   if (d.homePlace !== undefined) { place = +d.homePlace; history.replaceState(null, "", "#cabinet"); return render(); }
   if (d.quickUse) { beep(900, 180); return takeOne(+d.quickUse, undefined, false); }
-  if (d.cabView) { cabView = d.cabView; return render(); }
+  if (d.cabView) { cabView = d.cabView; render(); return triggerStageMotion(); }
   if (d.open) { beep(600, 760, .06); return showMed(+d.open); }
-  if (d.place) { place = d.place === "all" ? "all" : +d.place; swing = true; beep(180, 320, .2); return render(); }
+  if (d.place) { place = d.place === "all" ? "all" : +d.place; swing = true; beep(180, 320, .2); render(); return triggerStageMotion(); }
   if (d.person !== undefined) {
     personFilter = d.person;
     if (personFilter !== "all" && place !== "all") {

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MediShelf — Household Medicine Cabinet</title>
-<meta name="description" content="MediShelf helps families keep track of medicines already at home: where they are kept, when they expire, and verified information in English, Hindi, and Marathi.">
+<meta name="description" content="MediShelf helps families keep track of medicines already at home: where they are kept, when they expire, and verified information in English and Hindi.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap">
 <link rel="stylesheet" href="styles.css">
@@ -18,13 +18,11 @@
     </a>
     <nav class="tabs" id="tabs"></nav>
     <div class="tools">
-      <div class="tool-label" id="whoWrap"><span data-t="Using as"></span>
-        <div class="ms-dd" id="whoDd">
-          <button type="button" class="btn quiet sm ms-dd-btn" id="whoBtn" data-dd-toggle aria-expanded="false"></button>
-          <div class="ms-dd-pop" id="whoPop" hidden></div>
-        </div>
+      <div class="ms-dd" id="whoWrap">
+        <button type="button" class="btn quiet sm ms-dd-btn" id="whoBtn" data-dd-toggle aria-expanded="false" aria-label="Switch family member"></button>
+        <div class="ms-dd-pop" id="whoPop" hidden></div>
       </div>
-      <button class="btn quiet sm" id="signOut" hidden></button>
+      <button class="nav-signout" id="signOut" hidden></button>
     </div>
   </div>
 </header>
