@@ -3034,13 +3034,33 @@ function initHomeDna(scope = document) {
   }, { threshold: 0.01 }) : null;
   if (io && stage) io.observe(stage);
 
-  const spinePoint = (t, mobile) => {
+  const spineRight = (t, mobile) => {
     const y = -20 + t * (h + 40);
     const wave = mobile
       ? (0.90 - 0.62 * t + 0.14 * Math.sin(t * Math.PI * 2.3 + 0.25))
       : (0.91 - 0.38 * t + 0.15 * Math.sin(t * Math.PI * 2.2 + 0.45));
     const x = w * wave + mx * (mobile ? 6 : 16) * Math.sin(t * Math.PI) + my * 4 * Math.cos(t * Math.PI);
     return { x, y };
+  };
+
+  const spineLeft = (t, mobile) => {
+    const y = -20 + t * (h + 40);
+    const wave = mobile
+      ? (0.14 + 0.64 * t - 0.13 * Math.sin(t * Math.PI * 2.2 + 0.2))
+      : (0.15 + 0.48 * t - 0.14 * Math.sin(t * Math.PI * 2.3 + 0.35));
+    const x = w * wave - mx * (mobile ? 5 : 14) * Math.sin(t * Math.PI) + my * 4 * Math.cos(t * Math.PI);
+    return { x, y };
+  };
+
+  const sampleSpine = (pointFn, mobile, t) => {
+    const dt = 0.004;
+    const pPrev = pointFn(Math.max(0, t - dt), mobile);
+    const pNext = pointFn(Math.min(1, t + dt), mobile);
+    const p = pointFn(t, mobile);
+    const dx = pNext.x - pPrev.x, dy = pNext.y - pPrev.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const inGreeting = p.y < 215 && p.x < w * 0.52;
+    return { x: p.x, y: p.y, nx: -dy / len, ny: dx / len, veil: inGreeting ? 0.48 : 0.94 };
   };
 
   const drawFrame = currentPhase => {
@@ -3058,19 +3078,20 @@ function initHomeDna(scope = document) {
       samples,
       rungs,
       turns,
+      baseAmp: baseAmp * 0.92,
+      totalPhase: -totalPhase * 0.88 + 1.15,
+      baseAlpha: baseAlpha * 0.9,
+      spineAt: t => sampleSpine(spineLeft, mobile, t)
+    });
+
+    drawDnaHelix(ctx, {
+      samples,
+      rungs,
+      turns,
       baseAmp,
       totalPhase,
       baseAlpha,
-      spineAt: t => {
-        const dt = 0.004;
-        const pPrev = spinePoint(Math.max(0, t - dt), mobile);
-        const pNext = spinePoint(Math.min(1, t + dt), mobile);
-        const p = spinePoint(t, mobile);
-        const dx = pNext.x - pPrev.x, dy = pNext.y - pPrev.y;
-        const len = Math.hypot(dx, dy) || 1;
-        const inGreeting = p.y < 210 && p.x < w * 0.52;
-        return { x: p.x, y: p.y, nx: -dy / len, ny: dx / len, veil: inGreeting ? 0.55 : 0.96 };
-      }
+      spineAt: t => sampleSpine(spineRight, mobile, t)
     });
   };
 
