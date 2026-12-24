@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=34">
+  <link rel="stylesheet" href="styles.css?v=56">
 </head>
 
 <body>
@@ -40,7 +40,11 @@
       </a>
       <nav class="tabs" id="tabs"></nav>
       <div class="tools">
-        <button type="button" class="btn quiet sm signout-ico" id="signOut" title="Sign out" aria-label="Sign out"
+        <button type="button" class="btn quiet sm head-alerts" id="headAlerts" hidden title="Flagged alerts"
+          aria-label="Flagged alerts"></button>
+        <a href="#settings" class="head-avatar" id="headAvatar" hidden title="Settings &amp; profile"
+          aria-label="Settings &amp; profile"></a>
+        <button type="button" class="btn quiet sm btn-ico signout-ico" id="signOut" title="Sign out" aria-label="Sign out"
           hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
@@ -103,16 +107,18 @@
     </div>
   </footer>
 
+  <nav class="ph-dock" id="phDock" aria-label="Quick navigation" hidden></nav>
+
   <dialog id="dlg"></dialog>
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.18/dist/lenis.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
-  <script src="firebase-config.js?v=34"></script>
-  <script src="data.js?v=34"></script>
-  <script src="art.js?v=34"></script>
-  <script src="app.js?v=34"></script>
+  <script src="firebase-config.js?v=56"></script>
+  <script src="data.js?v=56"></script>
+  <script src="art.js?v=56"></script>
+  <script src="app.js?v=56"></script>
 </body>
 
 </html>
