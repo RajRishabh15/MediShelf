@@ -2691,8 +2691,13 @@ function showForm(id, prefillRef = "", prefillLoc = "", prefillName = "", prefil
   form.ref.addEventListener("change", () => checkDupWarning(form.ref.value, id || 0));
   if (!id) {
     form.name.addEventListener("input", () => {
-      const p = PRESETS.find(x => x.name.toLowerCase() === form.name.value.trim().toLowerCase());
-      if (p) applyPreset(form, p, 0);
+      const val = form.name.value.trim();
+      const p = PRESETS.find(x => x.name.toLowerCase() === val.toLowerCase());
+      if (p) return applyPreset(form, p, 0);
+      if (val.length >= 3 && !form.ref.value) {
+        const b = typeof resolveBrandEntry === "function" ? resolveBrandEntry(val) : null;
+        if (b?.ref) setField(form, "ref", b.ref);
+      }
     });
     const scanBtn = $("#scanBarcodeBtn", form);
     const scanFileBtn = $("#scanFileBtn", form);
@@ -2705,14 +2710,18 @@ function showForm(id, prefillRef = "", prefillLoc = "", prefillName = "", prefil
         const bf = barcodeFile.files?.[0];
         if (!bf) return;
         const st = $("#barcodeStatus", form);
-        if (st) st.textContent = "Decoding barcode / QR from image...";
+        if (st) st.textContent = "Decoding barcode, QR, or pack text...";
         const raw = await detectBarcodeFromFile(bf);
-        barcodeFile.value = "";
         if (raw) {
+          barcodeFile.value = "";
           beep(760, 980, .08);
           await applyBarcodeLookup(form, raw, 0);
-        } else if (st) {
-          st.textContent = "No barcode or QR code detected in that photo. Try a sharper, closer shot or type the digits.";
+          return;
+        }
+        const ocrRes = await scanImageTextFallback(bf, form, 0, st);
+        barcodeFile.value = "";
+        if (!ocrRes && st) {
+          st.textContent = "No barcode or readable medicine text detected. Try a brighter, close-up photo or type the pack name.";
         }
       });
     }
@@ -2875,6 +2884,41 @@ function parseQrTextPayload(raw) {
   return { expiry, hit: null };
 }
 
+function gs1Region(digits) {
+  const d = String(digits || "").replace(/\D/g, "");
+  if (d.length < 12) return "";
+  if (d.startsWith("890")) return "India";
+  const p2 = Number(d.slice(0, 2));
+  if (p2 >= 0 && p2 <= 13) return "US / Canada";
+  if (p2 >= 30 && p2 <= 37) return "France";
+  if (p2 >= 40 && p2 <= 44) return "Germany";
+  if (p2 === 45 || p2 === 49) return "Japan";
+  if (p2 === 50) return "UK";
+  if (d.startsWith("69")) return "China";
+  return "";
+}
+function parseExternalProductHit(pName, prodBrand = "", qtyHint = "", rx = false) {
+  const cleanName = String(pName || "").trim();
+  if (!cleanName) return null;
+  const combined = `${cleanName} ${prodBrand || ""} ${qtyHint || ""}`.trim();
+  const brandHit = typeof resolveBrandEntry === "function" ? resolveBrandEntry(cleanName) || resolveBrandEntry(prodBrand) : null;
+  const refKey = findLocalRef(cleanName) || brandHit?.ref || findLocalRef(prodBrand || "") || "";
+  const [form, unit] = mapFdaDosageForm(combined);
+  const strengthM = combined.match(/\b(\d+(?:\.\d+)?\s?(?:mg|ml|mcg|iu|gm?|%))\b/i);
+  const cntM = combined.match(/\b(\d{1,2})\s*(?:tablets?|tabs?|capsules?|caps?|sachets?|strips?|pcs?|'?s)\b/i);
+  const isSingle = form === "Syrup" || form === "Drops" || form === "Ointment";
+  return {
+    name: cleanName.slice(0, 60),
+    ref: refKey,
+    strength: strengthM ? strengthM[1] : "",
+    form,
+    qty: cntM ? Math.max(1, Number(cntM[1])) : (isSingle ? 1 : 10),
+    unit,
+    low: isSingle ? 1 : 4,
+    rx: !!rx,
+    notes: brandHit?.label ? `Salt: ${brandHit.label}` : (prodBrand ? `Brand: ${String(prodBrand).slice(0, 40)}` : "")
+  };
+}
 async function lookupBarcode(rawCode) {
   const parsed = parseGs1Barcode(rawCode);
   const qr = parseQrTextPayload(rawCode);
@@ -2899,60 +2943,72 @@ async function lookupBarcode(rawCode) {
   }
   const isNumericBarcode = /^01\d{14}/.test(parsed.raw.replace(/[\x1d()]/g, "")) || !/[a-z]/i.test(parsed.raw);
   const upcDigits = isNumericBarcode ? parsed.digits.replace(/\D/g, "") : "";
-  if (upcDigits.length >= 8 && typeof fetch === "function") {
-    try {
-      const candidates = [upcDigits, upcDigits.slice(-12), upcDigits.length === 12 ? "0" + upcDigits : ""].filter(Boolean);
-      const q = candidates.map(c => `openfda.upc:"${c}"`).join("+OR+");
-      const res = await fetch(`https://api.fda.gov/drug/label.json?search=${encodeURIComponent(q)}&limit=1`);
-      if (res.ok) {
-        const json = await res.json();
-        const doc = json?.results?.[0];
-        if (doc) {
-          const brand = doc.openfda?.brand_name?.[0] || doc.openfda?.generic_name?.[0] || "";
-          const generic = doc.openfda?.generic_name?.[0] || doc.openfda?.substance_name?.[0] || "";
-          const refKey = findLocalRef(generic) || findLocalRef(brand);
-          const [form, unit] = mapFdaDosageForm(doc.openfda?.dosage_form?.[0]);
-          const rx = /PRESCRIPTION/i.test(doc.openfda?.product_type?.[0] || "");
-          return {
-            source: "OpenFDA",
-            ...parsed,
-            expiry,
-            hit: { name: toTitleCase(brand).slice(0, 60), ref: refKey || "", strength: "", form, qty: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 10, unit, low: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 4, rx, notes: generic && !refKey ? `Salt: ${toTitleCase(generic)}` : "" }
-          };
-        }
-      }
-    } catch (e) { /* offline or not indexed on OpenFDA */ }
-    for (const host of ["world.openproductsfacts.org", "world.openfoodfacts.org"]) {
+  if (upcDigits.length >= 8) {
+    if (firebaseConfigured()) {
       try {
-        const res = await fetch(`https://${host}/api/v2/product/${encodeURIComponent(upcDigits)}.json`);
-        if (!res.ok) continue;
-        const json = await res.json();
-        const prod = json?.product;
-        const pName = (prod?.product_name || prod?.generic_name || "").trim();
-        if (json?.status === 1 && pName) {
-          const refKey = findLocalRef(pName) || findLocalRef(prod?.brands || "");
-          const [form, unit] = mapFdaDosageForm(`${pName} ${prod?.quantity || ""}`);
-          return {
-            source: host.includes("products") ? "OpenProductsFacts" : "OpenFoodFacts",
-            ...parsed,
-            expiry,
-            hit: {
-              name: pName.slice(0, 60),
-              ref: refKey || "",
-              strength: "",
-              form,
-              qty: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 10,
-              unit,
-              low: form === "Syrup" || form === "Drops" || form === "Ointment" ? 1 : 4,
-              rx: false,
-              notes: prod?.brands ? `Brand: ${prod.brands}` : ""
+        const fb = await ensureFirebase();
+        if (fb) {
+          for (const k of keys.filter(x => /^\d{8,14}$/.test(x))) {
+            const snap = await fb.getDoc(fb.doc(fb.db, "barcodes", k));
+            if (snap.exists() && snap.data()?.name) {
+              const bd = snap.data();
+              return { source: "Global MediShelf community", ...parsed, expiry, hit: { name: bd.name, ref: bd.ref || "", strength: bd.strength || "", form: bd.form || "Tablet", qty: bd.qty || 10, unit: bd.unit || "tablets", low: bd.low ?? 4, rx: !!bd.rx, notes: bd.notes || "" } };
             }
-          };
+          }
         }
-      } catch (e) { /* continue to next live source */ }
+      } catch (e) { /* ignore if rules disallow public barcode reads */ }
+    }
+    if (typeof fetch === "function") {
+      try {
+        const candidates = [upcDigits, upcDigits.slice(-12), upcDigits.length === 12 ? "0" + upcDigits : ""].filter(Boolean);
+        const q = candidates.map(c => `openfda.upc:"${c}"`).join("+OR+");
+        const res = await fetch(`https://api.fda.gov/drug/label.json?search=${encodeURIComponent(q)}&limit=1`);
+        if (res.ok) {
+          const json = await res.json();
+          const doc = json?.results?.[0];
+          if (doc) {
+            const brand = doc.openfda?.brand_name?.[0] || doc.openfda?.generic_name?.[0] || "";
+            const generic = doc.openfda?.generic_name?.[0] || doc.openfda?.substance_name?.[0] || "";
+            const rx = /PRESCRIPTION/i.test(doc.openfda?.product_type?.[0] || "");
+            const hit = parseExternalProductHit(toTitleCase(brand), generic, doc.openfda?.dosage_form?.[0] || "", rx);
+            if (hit) {
+              if (!hit.ref && generic) hit.notes = `Salt: ${toTitleCase(generic)}`;
+              return { source: "OpenFDA", ...parsed, expiry, hit };
+            }
+          }
+        }
+      } catch (e) { /* offline or not indexed on OpenFDA */ }
+      for (const [host, label] of [
+        ["world.openproductsfacts.org", "OpenProductsFacts"],
+        ["world.openfoodfacts.org", "OpenFoodFacts"],
+        ["world.openbeautyfacts.org", "OpenBeautyFacts"]
+      ]) {
+        try {
+          const res = await fetch(`https://${host}/api/v2/product/${encodeURIComponent(upcDigits)}.json`);
+          if (!res.ok) continue;
+          const json = await res.json();
+          const prod = json?.product;
+          const pName = (prod?.product_name || prod?.generic_name || "").trim();
+          if (json?.status === 1 && pName) {
+            const hit = parseExternalProductHit(pName, prod?.brands || "", prod?.quantity || "");
+            if (hit) return { source: label, ...parsed, expiry, hit };
+          }
+        } catch (e) { /* continue to next live source */ }
+      }
+      try {
+        const res = await fetch(`https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(upcDigits)}`);
+        if (res.ok) {
+          const json = await res.json();
+          const item0 = json?.items?.[0];
+          if (item0?.title) {
+            const hit = parseExternalProductHit(item0.title, item0.brand || "", item0.size || item0.weight || "");
+            if (hit) return { source: "UPCitemdb", ...parsed, expiry, hit };
+          }
+        }
+      } catch (e) { /* UPCitemdb rate limit or CORS fallback */ }
     }
   }
-  return { source: "none", ...parsed, expiry, hit: null };
+  return { source: "none", region: gs1Region(upcDigits), ...parsed, expiry, hit: null };
 }
 
 async function applyBarcodeLookup(form, rawCode, editingId) {
@@ -2978,7 +3034,9 @@ async function applyBarcodeLookup(form, rawCode, editingId) {
     if (res.hit.notes && form.notes && !form.notes.value.trim()) setField(form, "notes", res.hit.notes);
     if (status) status.textContent = `Matched "${res.hit.name}" (${res.source})${res.expiry ? ` • Expiry ${res.expiry}` : ""}. Verify strength & expiry on the pack.`;
   } else {
-    if (status) status.textContent = `Barcode ${res.digits} captured${res.expiry ? ` (Expiry ${res.expiry})` : ""} — not in local or OpenFDA/OpenProducts directories yet. Save once and this household will remember it next time.`;
+    const originTag = res.region ? ` (${res.region} pack)` : "";
+    if (status) status.textContent = `Barcode ${res.digits}${originTag}${res.expiry ? ` • Expiry ${res.expiry}` : ""} — not in global public directories yet. Tap 'Scan image / QR' on the front/text side of the strip or type Name below, and MediShelf will save this barcode globally.`;
+    form.name?.focus?.();
   }
   return res;
 }
@@ -3088,32 +3146,100 @@ async function startBarcodeScanner(form, editingId) {
   }
 }
 
+let ocrLoadPromise = null;
+function ensureOcr() {
+  if (globalThis.Tesseract?.recognize) return Promise.resolve(globalThis.Tesseract);
+  if (ocrLoadPromise) return ocrLoadPromise;
+  ocrLoadPromise = new Promise(resolve => {
+    if (typeof document === "undefined" || !document.head) return resolve(null);
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+    s.onload = () => resolve(globalThis.Tesseract || null);
+    s.onerror = () => resolve(null);
+    document.head.appendChild(s);
+  });
+  return ocrLoadPromise;
+}
+async function readImageText(imgSource) {
+  if ("TextDetector" in window && imgSource instanceof HTMLElement) {
+    try {
+      const blocks = await new window.TextDetector().detect(imgSource);
+      const tOut = blocks.map(b => b.rawValue).join(" ").trim();
+      if (tOut.length >= 4) return tOut;
+    } catch (e) { }
+  }
+  const tess = await ensureOcr();
+  if (tess?.recognize) {
+    try {
+      const res = await tess.recognize(imgSource, "eng");
+      return String(res?.data?.text || "").trim();
+    } catch (e) { }
+  }
+  return "";
+}
+function extractMedicineFromText(rawText) {
+  const clean = String(rawText || "").replace(/\s+/g, " ").trim();
+  if (!clean) return null;
+  const low = clean.toLowerCase();
+  const expM = clean.match(/\b(20\d{2})[-/](0[1-9]|1[0-2])\b/) || clean.match(/\b(0[1-9]|1[0-2])[-/](20\d{2})\b/);
+  const expiry = expM ? (expM[1].length === 4 ? `${expM[1]}-${expM[2]}` : `${expM[2]}-${expM[1]}`) : "";
+  const presetHit = PRESETS.find(p => low.includes(p.name.toLowerCase()) || low.includes(p.name.split(" ")[0].toLowerCase()));
+  const matchedSalts = Object.entries(REFERENCES).filter(([k, r]) => low.includes(k.replace("_", " ")) || low.includes(r.name.split(" (")[0].toLowerCase()));
+  let brandHit = null;
+  for (const [k, b] of Object.entries(BRAND_SALTS)) {
+    if (k.length >= 3 && new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(low)) {
+      brandHit = { brand: toTitleCase(k) + (/\bplus\b/i.test(low) && !/plus/i.test(k) ? " Plus" : ""), ...b };
+      break;
+    }
+  }
+  const strengthM = clean.match(/\b(\d+(?:\.\d+)?\s?(?:mg|ml|mcg|iu|gm?|%))\b/i);
+  const cntM = clean.match(/\b(\d{1,3})\s*(?:tablets?|tabs?|capsules?|caps?|sachets?)\b/i);
+  const [form, unit] = mapFdaDosageForm(clean);
+  const isSingle = form === "Syrup" || form === "Drops" || form === "Ointment";
+  if (presetHit) return { expiry, hit: { ...presetHit, strength: strengthM ? strengthM[1] : presetHit.strength, qty: cntM ? Number(cntM[1]) : presetHit.qty } };
+  if (brandHit || matchedSalts.length) {
+    const primaryRef = brandHit?.ref || matchedSalts[0]?.[0] || "";
+    const primaryName = brandHit?.brand || matchedSalts[0]?.[1]?.name?.split(" (")[0] || "";
+    const saltSummary = matchedSalts.length > 1
+      ? `Salt: ${matchedSalts.map(([, r]) => r.name.split(" (")[0]).join(" + ")}`
+      : (brandHit?.label ? `Salt: ${brandHit.label}` : "");
+    return {
+      expiry,
+      hit: {
+        name: primaryName,
+        ref: primaryRef,
+        strength: strengthM ? strengthM[1] : "",
+        form,
+        qty: cntM ? Math.max(1, Number(cntM[1])) : (isSingle ? 1 : 10),
+        unit,
+        low: isSingle ? 1 : 4,
+        rx: /\bRx\b/.test(clean) || /prescription/i.test(low),
+        notes: saltSummary
+      }
+    };
+  }
+  return expiry ? { expiry, hit: null } : null;
+}
+async function scanImageTextFallback(imgOrFile, form, editingId, statusEl) {
+  if (statusEl) statusEl.textContent = "Reading pack text (OCR)...";
+  const text = await readImageText(imgOrFile);
+  if (!text) return null;
+  const parsed = extractMedicineFromText(text);
+  if (parsed?.expiry && form.expiry && !form.expiry.value) form.expiry.value = parsed.expiry;
+  if (parsed?.hit) {
+    applyPreset(form, parsed.hit, editingId);
+    if (parsed.hit.notes && form.notes && !form.notes.value.trim()) setField(form, "notes", parsed.hit.notes);
+    if (statusEl) statusEl.textContent = `Detected "${parsed.hit.name}" from pack text${parsed.expiry ? ` • Expiry ${parsed.expiry}` : ""}. Verify details before saving.`;
+    return parsed;
+  }
+  return null;
+}
 async function tryStripScan(imgEl, form, editingId) {
   const status = $("#scanStatus", form);
-  if (!("TextDetector" in window)) {
-    status.textContent = "Preview ready — verify name and expiry printed on your strip before saving.";
-    return;
-  }
+  if (!status) return;
   try {
-    status.textContent = "Scanning strip text...";
-    const detector = new window.TextDetector();
-    const blocks = await detector.detect(imgEl);
-    const text = blocks.map(b => b.rawValue).join(" ");
-    const expMatch = text.match(/\b(20\d{2})[-/](0[1-9]|1[0-2])\b/) || text.match(/\b(0[1-9]|1[0-2])[-/](20\d{2})\b/);
-    let found = [];
-    if (expMatch) {
-      const ym = expMatch[1].length === 4 ? `${expMatch[1]}-${expMatch[2]}` : `${expMatch[2]}-${expMatch[1]}`;
-      if (!form.expiry.value) form.expiry.value = ym;
-      found.push(`expiry ${ym}`);
-    }
-    const presetHit = PRESETS.find(p => text.toLowerCase().includes(p.name.split(" ")[0].toLowerCase()));
-    if (presetHit && !form.name.value.trim()) {
-      applyPreset(form, presetHit, editingId);
-      found.push(presetHit.name);
-    }
-    status.textContent = found.length
-      ? `Detected ${found.join(", ")}. Please double-check against the photo before saving.`
-      : "Photo loaded — check the strip photo above and enter details manually.";
+    const res = await scanImageTextFallback(imgEl, form, editingId, status);
+    if (!res) status.textContent = "Preview ready — verify name and expiry printed on your strip before saving.";
   } catch (e) {
     status.textContent = "Preview ready — verify name and expiry printed on your strip before saving.";
   }
@@ -4371,9 +4497,12 @@ document.addEventListener("submit", async e => {
     if (med.barcode) {
       state.barcodeMap = state.barcodeMap || {};
       const parsedBc = parseGs1Barcode(med.barcode);
-      const entry = { name: med.name, ref: med.ref, strength: med.strength, form: med.form, qty: med.qty || 10, unit: med.unit, low: med.low, rx: med.rx };
+      const entry = { name: med.name, ref: med.ref, strength: med.strength, form: med.form, qty: med.qty || 10, unit: med.unit, low: med.low, rx: med.rx, notes: med.notes || "" };
       state.barcodeMap[med.barcode] = entry;
       if (parsedBc.digits) state.barcodeMap[parsedBc.digits] = entry;
+      if (session?.type === "cloud" && firebaseConfigured() && parsedBc.digits.length >= 8) {
+        ensureFirebase().then(fb => fb?.auth?.currentUser && fb.setDoc(fb.doc(fb.db, "barcodes", parsedBc.digits), { ...entry, updatedAt: Date.now() }, { merge: true })).catch(() => { });
+      }
     }
     if (!state.locations.includes(med.location)) state.locations.push(med.location);
     if (old) {
@@ -4396,7 +4525,7 @@ window.addEventListener("hashchange", () => {
   if (!session || !state) return;
   window.speechSynthesis?.cancel(); speakingBtn = null;
   endDrag(false); if (dlg.open) dlg.close();
-  if (current() !== "check") run = null; swing = current() === "cabinet"; render();
+  run = null; swing = current() === "cabinet"; render();
 });
 checkIncomingShare();
 render();
