@@ -109,6 +109,7 @@ function emptyHousehold(ownerName) {
     shopHide: [],
     barcodeMap: {},
     careContact: { doctor: "", phone: "" },
+    prefs: { lang, size, easy, sound, warnDays },
     checks: {},
     log: []
   };
@@ -121,6 +122,7 @@ function normalizeState(s) {
   if (!s.placeKinds || typeof s.placeKinds !== "object") s.placeKinds = {};
   if (!s.barcodeMap || typeof s.barcodeMap !== "object") s.barcodeMap = {};
   if (!s.careContact || typeof s.careContact !== "object") s.careContact = { doctor: "", phone: "" };
+  if (!s.prefs || typeof s.prefs !== "object") s.prefs = {};
   if (!Array.isArray(s.locations) || !s.locations.length) s.locations = ["Kitchen cabinet", "Bedroom drawer", "Fridge door", "Travel pouch"];
   if (!Array.isArray(s.members) || !s.members.length) s.members = [{ id: 1, name: "Member", role: "edit" }];
   if (!s.checks) s.checks = {};
@@ -174,8 +176,27 @@ const syncSignature = s => s ? JSON.stringify({
   checks: s.checks || {},
   log: s.log || [],
   barcodeMap: s.barcodeMap || {},
-  careContact: s.careContact || {}
+  careContact: s.careContact || {},
+  prefs: s.prefs || {}
 }) : "";
+const toCloudEmail = u => {
+  const clean = String(u || "").trim().toLowerCase();
+  return clean.includes("@") ? clean : `${clean.replace(/[^a-z0-9._-]/g, "") || "user"}@users.medishelf.app`;
+};
+function syncPrefsToState() {
+  if (!session || !state) return;
+  state.prefs = { lang, size, easy, sound, warnDays };
+  save();
+}
+function applyPrefsFromState(s) {
+  const p = s?.prefs;
+  if (!p || typeof p !== "object") return;
+  if (p.lang === "en" || p.lang === "hi") { lang = p.lang; pref("lang", lang); }
+  if (["1", "1.15", "1.3"].includes(String(p.size))) { size = String(p.size); pref("size", size); }
+  if (p.easy === "on" || p.easy === "off") { easy = p.easy; pref("easy", easy); }
+  if (p.sound === "on" || p.sound === "off") { sound = p.sound; pref("sound", sound); }
+  if ([30, 60, 90].includes(+p.warnDays)) { warnDays = +p.warnDays; pref("warnDays", String(warnDays)); }
+}
 
 async function ensureFirebase() {
   if (fbCtx) {
@@ -210,6 +231,9 @@ async function flushCloudPush(showToast = false) {
   try {
     const fb = await ensureFirebase();
     if (!fb || session?.type !== "cloud" || !state) return false;
+    if (!fb.auth.currentUser && session?.uidFallbackAnon && fb.signInAnonymously) {
+      try { await fb.signInAnonymously(fb.auth); } catch (e) { }
+    }
     if (!fb.auth.currentUser) {
       cloudStatus = "error";
       cloudErrMsg = "Session expired — sign in again to sync.";
@@ -273,6 +297,7 @@ async function subscribeCloudHousehold(hhId) {
       if (prevSig === nextSig && state) return;
       syncingFromCloud = true;
       state = incoming;
+      applyPrefsFromState(state);
       try { localStorage.setItem(hhStorageKey(), JSON.stringify(state)); } catch (e) { }
       syncingFromCloud = false;
       render();
@@ -1836,7 +1861,6 @@ function authMarkup() {
       <label class="full">${t("Password")}<input name="password" type="password" required minlength="4" maxlength="60" autocomplete="current-password"></label>
       <p class="auth-err" role="alert">${esc(authErr)}</p>
       <button class="btn full" ${authBusy ? "disabled" : ""}>${authBusy === "login" ? `<span class="btn-spin" aria-hidden="true"></span> ${t("Signing in...")}` : t("Sign in")}</button>
-      <small class="muted full" style="text-align:center">${t("Saved on this browser only — use Continue with Google below for multi-device cloud sync.")}</small>
     </form>` : authMode === "code" ? `<form id="codeLoginForm" class="auth-form">
       <label class="full">${t("Family code")}<input name="code" required maxlength="10" placeholder="${t("6-char code")}" style="text-transform:uppercase;letter-spacing:.12em;font-weight:700"></label>
       <label class="full">${t("Your name (optional)")}<input name="memberName" maxlength="40" placeholder="${t("e.g. Dadaji or Meera")}"></label>
@@ -1850,7 +1874,6 @@ function authMarkup() {
       <label class="full">${t("Join household code (optional)")}<input name="joinCode" maxlength="10" placeholder="${t("6-char code")}"></label>
       <p class="auth-err" role="alert">${esc(authErr)}</p>
       <button class="btn full" ${authBusy ? "disabled" : ""}>${authBusy === "signup" ? `<span class="btn-spin" aria-hidden="true"></span> ${t("Creating...")}` : t("Create account")}</button>
-      <small class="muted full" style="text-align:center">${t("Saved on this browser only — use Continue with Google below for multi-device cloud sync.")}</small>
     </form>`}
     <div class="auth-divider">${t("or")}</div>
     <button type="button" class="btn btn-google" data-act="googleSignIn" style="margin-bottom:.75rem" ${authBusy ? "disabled" : ""}>
@@ -4562,6 +4585,7 @@ const actions = {
       authBusy = ""; pendingJoinCode = ""; pendingJoinName = "";
       setSession(sess);
       state = loaded;
+      applyPrefsFromState(state);
       try { localStorage.setItem(hhStorageKey(sess), JSON.stringify(state)); } catch (e) { }
       if (dlg.open) dlg.close();
       place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
@@ -4883,6 +4907,7 @@ document.addEventListener("click", e => {
   if (d.setLang) {
     lang = d.setLang;
     pref("lang", lang);
+    syncPrefsToState();
     $$(".lang-pop").forEach(p => p.hidden = true);
     $$("[data-lang-toggle]").forEach(tbtn => tbtn.setAttribute("aria-expanded", "false"));
     render();
@@ -4925,12 +4950,12 @@ document.addEventListener("click", e => {
     }
     return;
   }
-  if (d.authTab) { authMode = d.authTab; authErr = ""; return dlg.open ? openDialog(authMarkup()) : render(); }
+  if (d.authTab) { authMode = d.authTab; authBusy = ""; authErr = ""; return dlg.open ? openDialog(authMarkup()) : render(); }
   if (b.id === "signOut") return actions.signOut();
-  if (d.easy) { easy = d.easy; pref("easy", easy); return render(); }
-  if (d.sound) { sound = d.sound; pref("sound", sound); beep(660); return render(); }
-  if (d.size) { size = d.size; pref("size", size); return render(); }
-  if (d.warnDays) { warnDays = +d.warnDays; pref("warnDays", String(warnDays)); return render(); }
+  if (d.easy) { easy = d.easy; pref("easy", easy); syncPrefsToState(); return render(); }
+  if (d.sound) { sound = d.sound; pref("sound", sound); syncPrefsToState(); beep(660); return render(); }
+  if (d.size) { size = d.size; pref("size", size); syncPrefsToState(); return render(); }
+  if (d.warnDays) { warnDays = +d.warnDays; pref("warnDays", String(warnDays)); syncPrefsToState(); return render(); }
   if (d.toggleRole && session && state && canEdit()) {
     const m = state.members.find(x => x.id === +d.toggleRole);
     const editCnt = state.members.filter(x => x.role === "edit").length;
@@ -5148,6 +5173,12 @@ document.addEventListener("change", e => {
 document.addEventListener("submit", async e => {
   e.preventDefault();
   const f = e.target, d = new FormData(f);
+  const failAuth = msg => {
+    authBusy = "";
+    authErr = msg;
+    if (dlg.open) openDialog(authMarkup());
+    else render();
+  };
   if (f.id === "codeLoginForm") {
     const code = (d.get("code") || "").trim().toUpperCase();
     const memberName = (d.get("memberName") || "").trim();
@@ -5178,21 +5209,17 @@ document.addEventListener("submit", async e => {
           if (err?.code === "ANON_OR_AUTH_REQUIRED" || err?.code === "permission-denied") {
             pendingJoinCode = code;
             pendingJoinName = memberName;
-            authBusy = "";
-            authErr = `Click "Continue with Google & Join ${code}" below (or enable Anonymous Auth in Firebase Console for 1-step code sign-in).`;
-            return render();
+            return failAuth(`Click "Continue with Google & Join ${code}" below (or enable Anonymous Auth in Firebase Console for 1-step code sign-in).`);
           }
-          authErr = "Could not verify cloud code. Check Firebase setup or try AZSH57.";
-          return render();
+          return failAuth("Could not verify cloud code. Check Firebase setup or try AZSH57.");
         }
       }
       if (!sess) {
-        authErr = firebaseConfigured()
+        return failAuth(firebaseConfigured()
           ? "Family code not found. Check the 6-character code or try AZSH57."
-          : "Family code not found on this browser. Try demo code AZSH57.";
-        return render();
+          : "Family code not found on this browser. Try demo code AZSH57.");
       }
-      if (!loaded) { authErr = "Household data could not be loaded."; return render(); }
+      if (!loaded) return failAuth("Household data could not be loaded.");
       if (memberName) {
         const existing = loaded.members.find(m => m.name.toLowerCase() === memberName.toLowerCase());
         if (existing) loaded.me = existing.id;
@@ -5202,10 +5229,11 @@ document.addEventListener("submit", async e => {
           loaded.me = nextId;
         }
       }
-      authErr = "";
+      authBusy = ""; authErr = "";
       if (dlg.open) dlg.close();
       setSession(sess);
       state = loaded;
+      applyPrefsFromState(state);
       save();
       if (sess.type === "cloud") subscribeCloudHousehold(sess.hhId);
       place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
@@ -5214,7 +5242,9 @@ document.addEventListener("submit", async e => {
       toast(`Signed in to ${hh.name}`);
       if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
       return;
-    } finally { authBusy = ""; }
+    } finally {
+      if (authBusy) { authBusy = ""; if (dlg.open && !session) openDialog(authMarkup()); }
+    }
   }
   if (f.id === "loginForm") {
     const username = (d.get("username") || "").trim().toLowerCase();
@@ -5222,11 +5252,12 @@ document.addEventListener("submit", async e => {
     authBusy = "login"; authErr = "";
     if (dlg.open) openDialog(authMarkup());
     try {
-      if (firebaseConfigured() && username.includes("@")) {
+      const cloudEmail = toCloudEmail(username);
+      if (firebaseConfigured()) {
         try {
           const fb = await ensureFirebase();
           if (fb?.signInWithEmailAndPassword) {
-            const cred = await fb.signInWithEmailAndPassword(fb.auth, username, password);
+            const cred = await fb.signInWithEmailAndPassword(fb.auth, cloudEmail, password);
             const u = cred.user;
             const uName = (u.displayName || username.split("@")[0] || "Member").slice(0, 36);
             const userSnap = await fb.getDoc(fb.doc(fb.db, "users", u.uid));
@@ -5249,13 +5280,14 @@ document.addEventListener("submit", async e => {
               loaded = emptyHousehold(uName);
               await fb.setDoc(fb.doc(fb.db, "households", hhId), { name: hhName, code, ownerUid, state: loaded, updatedAt: Date.now(), updatedBy: uName });
               await fb.setDoc(fb.doc(fb.db, "codes", code), { hhId, name: hhName });
-              await fb.setDoc(fb.doc(fb.db, "users", u.uid), { hhId, name: uName, email: username, updatedAt: Date.now() }, { merge: true });
+              await fb.setDoc(fb.doc(fb.db, "users", u.uid), { hhId, name: uName, email: cloudEmail, updatedAt: Date.now() }, { merge: true });
             }
-            const sess = { type: "cloud", userId: u.uid, hhId, hhName, code, ownerUid, email: username, memberName: uName };
-            authErr = "";
+            const sess = { type: "cloud", userId: u.uid, hhId, hhName, code, ownerUid, email: cloudEmail, memberName: uName };
+            authBusy = ""; authErr = "";
             if (dlg.open) dlg.close();
             setSession(sess);
             state = loaded;
+            applyPrefsFromState(state);
             try { localStorage.setItem(hhStorageKey(sess), JSON.stringify(state)); } catch (e) { }
             subscribeCloudHousehold(hhId);
             place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
@@ -5266,22 +5298,35 @@ document.addEventListener("submit", async e => {
             return;
           }
         } catch (err) {
-          if (err?.code === "auth/wrong-password" || err?.code === "auth/invalid-credential") {
-            authErr = "Invalid email or password.";
-            return render();
+          const code = err?.code || "";
+          if (code === "auth/too-many-requests") {
+            return failAuth("Too many failed attempts. Wait a moment or use Continue with Google.");
+          }
+          if (code === "auth/network-request-failed") {
+            return failAuth("Network error contacting Firebase. Check your connection.");
+          }
+          if (code === "auth/operation-not-allowed") {
+            const auth = readAuth();
+            const passHash = await hashSecret(password);
+            if (!auth.users.some(u => u.username === username && u.passHash === passHash)) {
+              return failAuth("Enable Email/Password in Firebase Auth Console, or use Continue with Google.");
+            }
+          }
+          if (code !== "auth/wrong-password" && code !== "auth/invalid-credential" && code !== "auth/user-not-found" && code !== "auth/operation-not-allowed") {
+            return failAuth(err?.message || "Cloud sign-in failed.");
           }
         }
       }
       const auth = readAuth();
       const passHash = await hashSecret(password);
       const user = auth.users.find(u => u.username === username && u.passHash === passHash);
-      if (!user) { authErr = "Invalid username or password."; return render(); }
+      if (!user) return failAuth("Invalid email/username or password.");
       const sess = { type: "user", userId: user.id, hhId: user.hhId };
       const loaded = loadHousehold(sess);
-      if (!loaded) { authErr = "Household data for this account could not be found."; return render(); }
+      if (!loaded) return failAuth("Household data for this account could not be found.");
       const memberMatch = loaded.members.find(m => m.name.toLowerCase() === user.name.toLowerCase());
       if (memberMatch) loaded.me = memberMatch.id;
-      authErr = "";
+      authBusy = ""; authErr = "";
       if (dlg.open) dlg.close();
       setSession(sess);
       state = loaded;
@@ -5291,7 +5336,9 @@ document.addEventListener("submit", async e => {
       toast(`Welcome back, ${user.name}`);
       if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
       return;
-    } finally { authBusy = ""; }
+    } finally {
+      if (authBusy) { authBusy = ""; if (dlg.open && !session) openDialog(authMarkup()); }
+    }
   }
   if (f.id === "signupForm") {
     const fullName = (d.get("fullName") || "").trim();
@@ -5299,20 +5346,21 @@ document.addEventListener("submit", async e => {
     const password = String(d.get("password") || "");
     const hhName = (d.get("householdName") || "").trim() || `${fullName}'s Home`;
     const joinCode = (d.get("joinCode") || "").trim().toUpperCase();
-    if (!fullName || !username || password.length < 4) { authErr = "Enter name, username, and a 4+ character password."; return render(); }
+    if (!fullName || !username || password.length < 4) return failAuth("Enter name, username, and a 4+ character password.");
     authBusy = "signup"; authErr = "";
     if (dlg.open) openDialog(authMarkup());
     try {
-      if (firebaseConfigured() && username.includes("@")) {
+      const cloudEmail = toCloudEmail(username);
+      if (firebaseConfigured()) {
         try {
           const fb = await ensureFirebase();
           if (fb?.createUserWithEmailAndPassword) {
-            const cred = await fb.createUserWithEmailAndPassword(fb.auth, username, password);
+            const cred = await fb.createUserWithEmailAndPassword(fb.auth, cloudEmail, password);
             const u = cred.user;
             let hhId, finalHhName = hhName, code, ownerUid = u.uid, loaded;
             if (joinCode) {
               const joined = await joinCloudByCode(joinCode, fullName, u.uid);
-              if (!joined) { authErr = "Cloud household code not found."; return render(); }
+              if (!joined) return failAuth("Cloud household code not found.");
               hhId = joined.hhId; finalHhName = joined.hhName; code = joined.code; ownerUid = joined.ownerUid || u.uid; loaded = joined.state;
             } else {
               hhId = "hh_" + u.uid.slice(0, 12);
@@ -5320,10 +5368,10 @@ document.addEventListener("submit", async e => {
               loaded = emptyHousehold(fullName);
               await fb.setDoc(fb.doc(fb.db, "households", hhId), { name: finalHhName, code, ownerUid, state: loaded, updatedAt: Date.now(), updatedBy: fullName });
               await fb.setDoc(fb.doc(fb.db, "codes", code), { hhId, name: finalHhName });
-              await fb.setDoc(fb.doc(fb.db, "users", u.uid), { hhId, name: fullName, email: username, updatedAt: Date.now() }, { merge: true });
+              await fb.setDoc(fb.doc(fb.db, "users", u.uid), { hhId, name: fullName, email: cloudEmail, updatedAt: Date.now() }, { merge: true });
             }
-            const sess = { type: "cloud", userId: u.uid, hhId, hhName: finalHhName, code, ownerUid, email: username, memberName: fullName };
-            authErr = "";
+            const sess = { type: "cloud", userId: u.uid, hhId, hhName: finalHhName, code, ownerUid, email: cloudEmail, memberName: fullName };
+            authBusy = ""; authErr = "";
             if (dlg.open) dlg.close();
             setSession(sess);
             state = loaded;
@@ -5337,23 +5385,29 @@ document.addEventListener("submit", async e => {
             return;
           }
         } catch (err) {
-          if (err?.code === "auth/email-already-in-use") {
-            authErr = "An account with this email already exists in Firebase. Sign in instead.";
-            return render();
+          const code = err?.code || "";
+          if (code === "auth/weak-password") {
+            return failAuth("Use at least 6 characters in your password for cloud sync.");
           }
-          if (err?.code && err.code !== "auth/operation-not-allowed") {
-            authErr = err.message || "Could not create cloud account.";
-            return render();
+          if (code === "auth/email-already-in-use") {
+            return failAuth("An account with this email or username already exists. Sign in instead.");
           }
+          if (code === "auth/invalid-email") {
+            return failAuth("Enter a valid email address or simple username (letters/numbers).");
+          }
+          if (code === "auth/operation-not-allowed") {
+            return failAuth("Enable Email/Password in Firebase Auth Console, or use Continue with Google.");
+          }
+          return failAuth(err?.message || "Could not create cloud account.");
         }
       }
       const auth = readAuth();
-      if (auth.users.some(u => u.username === username)) { authErr = "An account with that email or username already exists."; return render(); }
+      if (auth.users.some(u => u.username === username)) return failAuth("An account with that email or username already exists.");
       let hhId = "";
       let hhState = null;
       if (joinCode) {
         const entry = Object.entries(auth.households).find(([, h]) => h.code === joinCode);
-        if (!entry) { authErr = "Household code not found on this browser."; return render(); }
+        if (!entry) return failAuth("Household code not found on this browser.");
         hhId = entry[0];
         hhState = loadHousehold({ type: "user", hhId }) || emptyHousehold(fullName);
         if (!hhState.members.some(m => m.name.toLowerCase() === fullName.toLowerCase())) {
@@ -5372,10 +5426,10 @@ document.addEventListener("submit", async e => {
       auth.users.push({ id: userId, name: fullName, username, passHash, hhId });
       writeAuth(auth);
       const sess = { type: "user", userId, hhId };
+      authBusy = ""; authErr = "";
       setSession(sess);
       state = hhState;
       save();
-      authErr = "";
       if (dlg.open) dlg.close();
       place = 0; personFilter = "all"; run = null; bought.clear(); swing = true;
       if (!pendingShare) history.replaceState(null, "", "#home");
@@ -5383,7 +5437,9 @@ document.addEventListener("submit", async e => {
       toast(`Account created for ${fullName}`);
       if (pendingShare) { const h = pendingShare; pendingShare = ""; checkIncomingShare(h); }
       return;
-    } finally { authBusy = ""; }
+    } finally {
+      if (authBusy) { authBusy = ""; if (dlg.open && !session) openDialog(authMarkup()); }
+    }
   }
   if (!session || !state || !canEdit()) return;
   if (f.dataset.shopAddForm) {
