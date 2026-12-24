@@ -792,6 +792,40 @@ body:not(.landing) .top {
   gap: .28rem
 }
 
+.home-dna-stage {
+  position: relative
+}
+
+.home-dna-canvas {
+  position: absolute;
+  top: -1.5rem;
+  left: 50%;
+  width: 100vw;
+  height: calc(100% + 4.5rem);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity .65s ease;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 4%, #000 94%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 4%, #000 94%, transparent 100%)
+}
+
+.home-dna-canvas.is-ready {
+  opacity: 1
+}
+
+.home-dna-foreground {
+  position: relative;
+  z-index: 1
+}
+
+.home-dna-foreground .panel,
+.home-dna-foreground .ph-card {
+  background: rgba(255, 255, 255, .86);
+  backdrop-filter: blur(8px)
+}
+
 .ph-hello {
   margin: 0;
   font-size: clamp(1rem, 1.8vw, 1.2rem);
