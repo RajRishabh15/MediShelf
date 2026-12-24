@@ -3256,12 +3256,55 @@ li.done span {
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
-  gap: 1.25rem;
+  gap: 1.15rem;
   align-items: start
 }
 
+.settings-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .85rem 1.25rem;
+  padding: .95rem 1.2rem;
+  margin-bottom: 1.15rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-sm)
+}
+
+.settings-banner-info {
+  display: flex;
+  flex-direction: column;
+  gap: .2rem;
+  min-width: 0
+}
+
+.settings-banner-info strong {
+  font-size: var(--fs-md)
+}
+
+.settings-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem
+}
+
+.settings-code-pill strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: .12em;
+  color: var(--ink)
+}
+
+.settings-panel-head {
+  padding-bottom: .75rem;
+  border-bottom: 1px solid var(--line)
+}
+
 .settings-kicker {
-  font-size: .74rem;
+  font-size: var(--fs-xs);
   font-weight: 800;
   letter-spacing: .08em;
   text-transform: uppercase;
@@ -3269,13 +3312,69 @@ li.done span {
   margin: 0 0 .2rem
 }
 
+.settings-block {
+  margin-top: 1.05rem
+}
+
+.settings-sublabel {
+  display: block;
+  margin-bottom: .45rem;
+  font-size: var(--fs-sm);
+  color: var(--ink)
+}
+
+.settings-active-tag {
+  font-size: var(--fs-xs);
+  color: var(--mute);
+  background: var(--stone);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  padding: .18rem .65rem
+}
+
+.settings-group {
+  background: var(--wall);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: .85rem .95rem
+}
+
+.settings-list-group {
+  padding: .15rem .95rem
+}
+
+.settings-list-group .setting-row {
+  padding: .78rem 0;
+  border-top: 1px solid var(--line)
+}
+
+.settings-list-group .setting-row:first-child {
+  border-top: 0
+}
+
+.settings-add-member {
+  margin-top: .75rem;
+  padding-top: .75rem;
+  border-top: 1px dashed var(--line);
+  gap: .5rem
+}
+
+.place-list-group {
+  padding: .15rem .75rem;
+  overflow: visible
+}
+
 .place-setting-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 12.25rem 2.5rem;
+  grid-template-columns: minmax(0, 1fr) 12rem 2.35rem;
   align-items: center;
-  gap: .6rem;
-  padding: .68rem .4rem;
+  gap: .55rem;
+  padding: .68rem .15rem;
   border-top: 1px solid var(--line)
+}
+
+.place-setting-row:first-child {
+  border-top: 0
 }
 
 .place-setting-left {
@@ -3285,15 +3384,52 @@ li.done span {
   min-width: 0
 }
 
+.place-setting-left strong {
+  display: block;
+  line-height: 1.25
+}
+
 .place-setting-row .ms-dd {
   width: 100%
 }
 
 .place-del-btn {
-  width: 2.5rem;
-  min-width: 2.5rem;
-  height: 2.5rem;
+  width: 2.35rem;
+  min-width: 2.35rem;
+  height: 2.35rem;
   padding: 0;
+  color: var(--mute)
+}
+
+.settings-danger-box {
+  margin-top: 1.05rem;
+  padding: .8rem .95rem;
+  background: rgba(184, 29, 40, .04);
+  border: 1px solid rgba(184, 29, 40, .18);
+  border-radius: var(--r-md)
+}
+
+.settings-danger-title {
+  font-size: var(--fs-sm);
+  color: var(--red)
+}
+
+.settings-file-label {
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
+  padding: .75rem .9rem;
+  background: var(--wall);
+  border: 1px dashed var(--line);
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--ink)
+}
+
+.settings-file-label input[type=file] {
+  font: inherit;
+  font-size: var(--fs-xs);
   color: var(--mute)
 }
 
@@ -5247,14 +5383,48 @@ body.landing main {
     min-height: 2.5rem
   }
 
-  .setting-row,
-  .setting-pair {
+  .settings-banner {
+    padding: .9rem 1rem
+  }
+
+  .settings-banner-actions {
+    width: 100%
+  }
+
+  .settings-group {
+    padding: .75rem .8rem
+  }
+
+  .settings-list-group {
+    padding: .1rem .8rem
+  }
+
+  .settings-add-member input[name="name"] {
+    flex: 1 1 100% !important
+  }
+
+  .settings-add-member .ms-dd {
+    flex: 1 1 auto
+  }
+
+  .setting-row {
     flex-direction: column;
     align-items: flex-start
   }
 
+  .setting-pair {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: .65rem
+  }
+
+  .setting-pair-wrap {
+    flex-wrap: wrap
+  }
+
   .place-setting-row {
-    grid-template-columns: minmax(0, 1fr) 2.5rem;
+    grid-template-columns: minmax(0, 1fr) 2.35rem;
     gap: .45rem .55rem
   }
 

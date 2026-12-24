@@ -520,7 +520,15 @@ const HI = {
   "Could not save. Browser storage is full or blocked.": "सेव नहीं हो सका। ब्राउज़र स्टोरेज भरा या बंद हो सकता है।",
   "Saved on this browser only — use Continue with Google below for multi-device cloud sync.": "सिर्फ इसी ब्राउज़र पर सेव होगा — सभी फ़ोन/कंप्यूटर में सिंक के लिए नीचे Google से जुड़ें।",
   "Copy list image": "लिस्ट की फोटो कॉपी करें", "Shopping list image copied": "लिस्ट की फोटो कॉपी हो गई",
-  "Download PNG": "फोटो डाउनलोड करें"
+  "Download PNG": "फोटो डाउनलोड करें",
+  "People & places": "सदस्य और जगहें", "Comfort & backup": "आराम और बैकअप", "Preferences": "पसंद",
+  "Display & sound": "स्क्रीन और आवाज़", "Alerts": "अलर्ट", "Danger zone": "सावधानी क्षेत्र",
+  "Viewing as": "सक्रिय प्रोफ़ाइल:", "Save file": "फ़ाइल सेव करें",
+  "Backup file downloaded": "बैकअप फ़ाइल डाउनलोड हो गई",
+  "Save a file, copy backup text, or share a cabinet link.": "बैकअप फ़ाइल सेव करें, कॉपी करें या घर का लिंक शेयर करें।",
+  "Choose backup file (.json)": "बैकअप फ़ाइल चुनें (.json)",
+  "Or paste backup text below:": "या नीचे बैकअप टेक्स्ट पेस्ट करें:",
+  "members": "सदस्य", "member": "सदस्य", "place": "जगह"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -1606,92 +1614,155 @@ const views = {
     const curMe = me();
     const editCount = state.members.filter(m => m.role === "edit").length;
     const canToggleCurRole = canEdit() && (curMe.role === "view" || editCount > 1);
-    return `<div class="home-head" style="margin-bottom:1rem" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 3 })}>
+    const placeList = places();
+    const countLabel = (n, sg, pl) => `${n} ${t(n === 1 ? sg : pl)}`;
+    const hhMeta = `${countLabel(state.members.length, "member", "members")} &bull; ${countLabel(placeList.length, "place", "places")} &bull; ${countLabel(state.meds.length, "item", "items")}`;
+    const bannerHtml = session?.type === "demo"
+      ? `<div class="settings-banner" ${ac({ trigger: "mount", distance: 26, duration: 0.55 })}>
+          <div class="settings-banner-info">
+            <div class="row" style="gap:.5rem">
+              <strong>${t("Local Demo User")}</strong>
+              <span class="pill ok">${t("Try demo")}</span>
+            </div>
+            <small class="muted">${hhMeta}</small>
+          </div>
+          <div class="settings-banner-actions">
+            <button type="button" class="btn quiet sm settings-code-pill" data-act="copyCode" data-code="${DEMO_CODE}" title="${t("Copy code")}">
+              <span class="muted">${t("Family code")}:</span> <strong>${DEMO_CODE}</strong>
+            </button>
+            <button type="button" class="btn quiet sm" data-act="resetDemo">${t("Reset demo data")}</button>
+          </div>
+        </div>`
+      : hh?.code
+        ? `<div class="settings-banner" ${ac({ trigger: "mount", distance: 26, duration: 0.55 })}>
+            <div class="settings-banner-info">
+              <div class="row" style="gap:.5rem">
+                <strong>${esc(hh.name)}</strong>
+                ${hh.cloud ? `<span class="cloud-pill" style="${cloudStatus === "error" ? "background:var(--red-soft);color:var(--red)" : ""}"><i class="cloud-dot" style="${cloudStatus === "error" ? "background:var(--red)" : ""}"></i>${cloudStatus === "syncing" ? "Syncing..." : cloudStatus === "error" ? "Sync issue" : t("Cloud sync")}</span>` : ""}
+              </div>
+              <small class="muted">${hhMeta}</small>
+              ${hh.cloud && cloudErrMsg ? `<p class="auth-err" style="margin:.3rem 0 0;font-size:.82rem">${esc(cloudErrMsg)}</p>` : ""}
+            </div>
+            <div class="settings-banner-actions">
+              <button type="button" class="btn quiet sm settings-code-pill" data-act="copyCode" data-code="${esc(hh.code)}" title="${t("Copy code")}">
+                <span class="muted">${t("Family code")}:</span> <strong>${esc(hh.code)}</strong>
+              </button>
+              ${hh.cloud ? `<button type="button" class="btn quiet sm" data-act="syncNow">Sync now</button>` : ""}
+              ${canEdit() ? `<button type="button" class="btn quiet sm" data-act="regenCode">${t("New code")}</button>` : ""}
+            </div>
+          </div>`
+        : "";
+    return `<div class="home-head" style="margin-bottom:.85rem" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 3 })}>
         <div>
           <h1 data-rb="blur-text">${t("Settings")}</h1>
           <p class="subhead" style="margin:0">${t("Manage household members, storage places, display accessibility, and backups in one place.")}</p>
         </div>
       </div>
+      ${bannerHtml}
       <div class="settings-grid" ${ac({ trigger: "mount", distance: 36, duration: 0.65, stagger: 0.08, delay: 0.05 })}>
         <div class="panel rb-spotlight" style="margin-top:0">
-          <p class="settings-kicker">${t("Household")}</p>
-          <h2>${t("Household")} &amp; ${t("Storage places")}</h2>
-          ${session?.type === "demo"
-        ? `<div class="code-line"><span>${t("Signed in as")} <strong>${t("Local Demo User")}</strong> &bull; ${t("Family code")}: <strong>${DEMO_CODE}</strong></span><span class="row" style="gap:.4rem"><button type="button" class="btn quiet sm" data-act="copyCode" data-code="${DEMO_CODE}">${t("Copy code")}</button><button type="button" class="btn quiet sm" data-act="resetDemo">${t("Reset demo data")}</button></span></div>`
-        : hh?.code ? `<div class="code-line"><span>${esc(hh.name)} &bull; ${t("Family code")}: <strong>${esc(hh.code)}</strong> ${hh.cloud ? `<span class="cloud-pill" style="${cloudStatus === "error" ? "background:var(--red-soft);color:var(--red)" : ""}"><i class="cloud-dot" style="${cloudStatus === "error" ? "background:var(--red)" : ""}"></i>${cloudStatus === "syncing" ? "Syncing..." : cloudStatus === "error" ? "Sync issue" : t("Cloud sync")}</span>` : ""}</span><span class="row" style="gap:.4rem">${hh.cloud ? `<button type="button" class="btn quiet sm" data-act="syncNow">Sync now</button>` : ""}<button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button>${canEdit() ? `<button type="button" class="btn quiet sm" data-act="regenCode">${t("New code")}</button>` : ""}</span></div>${hh.cloud && cloudErrMsg ? `<p class="auth-err" style="margin:.25rem 0 0;font-size:.82rem">${esc(cloudErrMsg)}</p>` : ""}` : ""}
-          <div class="setting-row">
-            <div style="width:100%">
+          <div class="settings-panel-head">
+            <div>
+              <p class="settings-kicker">${t("Household")}</p>
+              <h2>${t("People & places")}</h2>
+            </div>
+          </div>
+          <div class="settings-block">
+            <div class="row between" style="margin-bottom:.5rem">
               <strong>${t("Who is using MediShelf?")}</strong>
-              <div class="row" style="margin-top:.55rem;gap:.5rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === curMe.id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><span><strong>${esc(m.name)}</strong> <small class="muted" style="display:inline">&bull; ${t(m.role === "edit" ? "Can update" : "View only")}</small></span></button>`).join("")}</div>
+              <span class="settings-active-tag">${t("Viewing as")} <strong>${esc(curMe.name)}</strong></span>
+            </div>
+            <div class="settings-group">
+              <div class="row" style="gap:.45rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === curMe.id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><span><strong>${esc(m.name)}</strong> <small class="muted" style="display:inline">&bull; ${t(m.role === "edit" ? "Can update" : "View only")}</small></span></button>`).join("")}</div>
               ${(canToggleCurRole || (canEdit() && state.members.length > 1)) ? `<div class="member-pill-actions">
                 ${canToggleCurRole ? `<button type="button" class="btn quiet sm" data-toggle-role="${curMe.id}">${curMe.role === "edit" ? t("Make view only") : t("Allow updates")} (${esc(curMe.name)})</button>` : ""}
                 ${canEdit() && state.members.length > 1 ? `<button type="button" class="btn danger sm" data-del-member="${curMe.id}">${t("Remove member")} ${esc(curMe.name)}</button>` : ""}
               </div>` : ""}
-              <form id="addMember" class="row" style="margin-top:.75rem"><input name="name" placeholder="${t("Name")}" aria-label="${t("Name")}" required maxlength="30" style="flex:1 1 8rem" ${lock()}>${customSelect({ name: "role", value: "edit", options: [["edit", t("Can update")], ["view", t("View only")]], disabled: !canEdit() })}<button class="btn sm" ${lock()}>${t("Add person")}</button></form>
+              <form id="addMember" class="row settings-add-member"><input name="name" placeholder="${t("Name")}" aria-label="${t("Name")}" required maxlength="30" style="flex:1 1 8rem" ${lock()}>${customSelect({ name: "role", value: "edit", options: [["edit", t("Can update")], ["view", t("View only")]], disabled: !canEdit() })}<button class="btn sm" ${lock()}>${t("Add person")}</button></form>
             </div>
           </div>
-          <div class="setting-row">
-            <div style="width:100%">
-              <div class="row between" style="margin-bottom:.45rem">
-                <strong>${t("Storage places")}</strong>
-                <button type="button" class="btn sm" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
-              </div>
-              <div>${places().map(loc => {
+          <div class="settings-block">
+            <div class="row between" style="margin-bottom:.5rem">
+              <strong>${t("Storage places")}</strong>
+              <button type="button" class="btn sm" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
+            </div>
+            <div class="settings-group place-list-group">${placeList.map(loc => {
           const cnt = state.meds.filter(m => m.location === loc).length;
           const delReason = !canEdit()
             ? t("View-only members cannot delete places")
-            : places().length <= 1
+            : placeList.length <= 1
               ? t("Keep at least one storage place")
               : (cnt > 0 || !state.locations.includes(loc))
                 ? t("Cannot delete non-empty location")
                 : "";
-          return `<div class="place-setting-row"><span class="place-setting-left"><span class="place-setting-ico">${placeArt(loc)}</span><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted" style="display:inline">(${cnt})</small></span></span>${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}<button type="button" class="btn quiet sm place-del-btn" data-act="delPlace" data-place-name="${esc(loc)}" ${delReason ? `disabled title="${esc(delReason)}"` : `title="${esc(t("Delete"))}"`} aria-label="${esc(`${t("Delete")} ${placeLabel(loc)}${delReason ? ` (${delReason})` : ""}`)}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></div>`;
+          return `<div class="place-setting-row"><span class="place-setting-left"><span class="place-setting-ico">${placeArt(loc)}</span><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted" style="display:inline">${cnt ? countLabel(cnt, "item", "items") : t("Empty")}</small></span></span>${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}<button type="button" class="btn quiet sm place-del-btn" data-act="delPlace" data-place-name="${esc(loc)}" ${delReason ? `disabled title="${esc(delReason)}"` : `title="${esc(t("Delete"))}"`} aria-label="${esc(`${t("Delete")} ${placeLabel(loc)}${delReason ? ` (${delReason})` : ""}`)}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></div>`;
         }).join("")}</div>
-            </div>
           </div>
         </div>
 
         <div class="panel rb-spotlight" style="margin-top:0">
-          <p class="settings-kicker">${t("Quick guide")}</p>
-          <h2>${t("Preferences & backup")}</h2>
-          <div class="setting-row setting-pair">
-            <div><strong>${t("Text size")}</strong><small>${t("Scale labels and buttons across the app.")}</small></div>
-            <div class="seg seg-sm" role="group" aria-label="Text size">
-              <button type="button" data-size="1" aria-pressed="${size === "1"}">A</button><button type="button" data-size="1.15" aria-pressed="${size === "1.15"}">A+</button><button type="button" data-size="1.3" aria-pressed="${size === "1.3"}">A++</button>
+          <div class="settings-panel-head">
+            <div>
+              <p class="settings-kicker">${t("Preferences")}</p>
+              <h2>${t("Comfort & backup")}</h2>
             </div>
           </div>
-          <div class="setting-row setting-pair">
-            <div><strong>${t("Expiry alert window")}</strong><small>${t("Warn before expiry")}</small></div>
-            <div class="seg seg-sm" role="group" aria-label="${t("Expiry alert window")}">
-              <button type="button" data-warn-days="30" aria-pressed="${warnDays === 30}">${t("30 days")}</button><button type="button" data-warn-days="60" aria-pressed="${warnDays === 60}">${t("60 days")}</button><button type="button" data-warn-days="90" aria-pressed="${warnDays === 90}">${t("90 days")}</button>
+          <div class="settings-block">
+            <strong class="settings-sublabel">${t("Display & sound")}</strong>
+            <div class="settings-group settings-list-group">
+              <div class="setting-row setting-pair">
+                <div><strong>${t("Language")}</strong><small>${t("Switch UI, reference summaries, and Read Aloud voice.")}</small></div>
+                <div class="seg seg-sm" role="group" aria-label="${t("Language")}">
+                  <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">English</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
+                </div>
+              </div>
+              <div class="setting-row setting-pair">
+                <div><strong>${t("Text size")}</strong><small>${t("Scale labels and buttons across the app.")}</small></div>
+                <div class="seg seg-sm" role="group" aria-label="Text size">
+                  <button type="button" data-size="1" aria-pressed="${size === "1"}">A</button><button type="button" data-size="1.15" aria-pressed="${size === "1.15"}">A+</button><button type="button" data-size="1.3" aria-pressed="${size === "1.3"}">A++</button>
+                </div>
+              </div>
+              <div class="setting-row setting-pair">
+                <div><strong>${t("Easy mode")}</strong><small>${t("Larger cards with simplified pack details for seniors.")}</small></div>
+                <div class="seg seg-sm" id="easy" role="group" aria-label="${t("Easy mode")}">
+                  <button type="button" data-easy="off" aria-pressed="${easy !== "on"}">${t("Off")}</button><button type="button" data-easy="on" aria-pressed="${easy === "on"}">${t("On")}</button>
+                </div>
+              </div>
+              <div class="setting-row setting-pair">
+                <div><strong>${t("Sound")}</strong><small>${t("Play gentle chimes when popping tablets or checking shelves.")}</small></div>
+                <div class="seg seg-sm" id="sound" role="group" aria-label="${t("Sound")}">
+                  <button type="button" data-sound="off" aria-pressed="${sound !== "on"}">${t("Off")}</button><button type="button" data-sound="on" aria-pressed="${sound === "on"}">${t("On")}</button>
+                </div>
+              </div>
             </div>
           </div>
-          <div class="setting-row setting-pair">
-            <div><strong>${t("Easy mode")}</strong><small>${t("Larger cards with simplified pack details for seniors.")}</small></div>
-            <div class="seg seg-sm" id="easy" role="group" aria-label="${t("Easy mode")}">
-              <button type="button" data-easy="off" aria-pressed="${easy !== "on"}">${t("Off")}</button><button type="button" data-easy="on" aria-pressed="${easy === "on"}">${t("On")}</button>
+          <div class="settings-block">
+            <strong class="settings-sublabel">${t("Alerts")}</strong>
+            <div class="settings-group settings-list-group">
+              <div class="setting-row setting-pair setting-pair-wrap">
+                <div><strong>${t("Expiry alert window")}</strong><small>${t("Warn before expiry")}</small></div>
+                <div class="seg seg-sm" role="group" aria-label="${t("Expiry alert window")}">
+                  <button type="button" data-warn-days="30" aria-pressed="${warnDays === 30}">${t("30 days")}</button><button type="button" data-warn-days="60" aria-pressed="${warnDays === 60}">${t("60 days")}</button><button type="button" data-warn-days="90" aria-pressed="${warnDays === 90}">${t("90 days")}</button>
+                </div>
+              </div>
             </div>
           </div>
-          <div class="setting-row setting-pair">
-            <div><strong>${t("Language")}</strong><small>${t("Switch UI, reference summaries, and Read Aloud voice.")}</small></div>
-            <div class="seg seg-sm" role="group" aria-label="${t("Language")}">
-              <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">English</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
-            </div>
-          </div>
-          <div class="setting-row setting-pair">
-            <div><strong>${t("Sound")}</strong><small>${t("Play gentle chimes when popping tablets or checking shelves.")}</small></div>
-            <div class="seg seg-sm" id="sound" role="group" aria-label="${t("Sound")}">
-              <button type="button" data-sound="off" aria-pressed="${sound !== "on"}">${t("Off")}</button><button type="button" data-sound="on" aria-pressed="${sound === "on"}">${t("On")}</button>
-            </div>
-          </div>
-          <div class="setting-row">
-            <div style="width:100%">
-              <strong>${t("Backup & household data")}</strong>
-              <small>${t("Move your cabinet to another device or save a JSON copy.")}</small>
-              <div class="row" style="margin-top:.65rem">
+          <div class="settings-block">
+            <strong class="settings-sublabel">${t("Backup & household data")}</strong>
+            <div class="settings-group">
+              <small class="muted" style="display:block">${t("Save a file, copy backup text, or share a cabinet link.")}</small>
+              <div class="row" style="margin-top:.6rem;gap:.45rem">
+                <button type="button" class="btn quiet sm" data-act="downloadBackup">${t("Save file")}</button>
                 <button type="button" class="btn quiet sm" data-act="shareCabinet">${t("Copy link")}</button>
                 <button type="button" class="btn quiet sm" data-act="backup">${t("Copy backup")}</button>
                 <button type="button" class="btn quiet sm" data-act="restore" ${lock()}>${t("Restore backup")}</button>
+              </div>
+            </div>
+          </div>
+          <div class="settings-danger-box">
+            <div class="row between" style="gap:.6rem">
+              <strong class="settings-danger-title">${t("Danger zone")}</strong>
+              <div class="row" style="gap:.45rem">
                 <button type="button" class="btn danger sm" data-act="clear" ${lock()}>${t("Remove all medicines")}</button>
                 ${session?.type !== "demo" ? `<button type="button" class="btn danger sm" data-act="deleteAccount">${t("Delete account")}</button>` : ""}
               </div>
@@ -3882,7 +3953,23 @@ const actions = {
     copy(url, "Household link copied (photos omitted to keep link short)");
   },
   backup: () => copy(JSON.stringify(state), "Backup copied"),
-  restore() { openDialog(`<h2>${t("Restore backup")}</h2><p>Paste a MediShelf backup. It replaces what is here now.</p><textarea id="paste" rows="8" style="width:100%" aria-label="Backup text"></textarea><div class="row between"><button class="btn quiet" data-act="close">${t("Cancel")}</button><button class="btn" data-act="doRestore">Restore</button></div>`); },
+  downloadBackup() {
+    try {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `medishelf-backup-${localToday()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      toast(t("Backup file downloaded"));
+    } catch (e) {
+      copy(JSON.stringify(state), "Backup copied");
+    }
+  },
+  restore() { openDialog(`<div class="row between" style="margin-bottom:.5rem"><h2 style="margin:0">${t("Restore backup")}</h2><button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button></div><label class="settings-file-label">${t("Choose backup file (.json)")}<input type="file" id="restoreFile" accept=".json,application/json"></label><p class="muted" style="font-size:var(--fs-xs);margin:.6rem 0 .3rem">${t("Or paste backup text below:")}</p><textarea id="paste" rows="7" style="width:100%" aria-label="Backup text"></textarea><div class="row between" style="margin-top:.75rem"><button type="button" class="btn quiet" data-act="close">${t("Cancel")}</button><button type="button" class="btn" data-act="doRestore">${t("Restore backup")}</button></div>`); },
   doRestore() {
     try {
       const d = JSON.parse($("#paste").value);
@@ -4300,6 +4387,10 @@ document.addEventListener("keydown", e => {
 });
 document.addEventListener("change", e => {
   if (!session || !state) return;
+  if (e.target.id === "restoreFile") {
+    const file = e.target.files?.[0];
+    if (file) file.text().then(txt => { const ta = $("#paste", dlg); if (ta) ta.value = txt; }).catch(() => {});
+  }
   if (e.target.id === "who") { state.me = +e.target.value; run = null; save(); render(); }
   if (e.target.dataset.kind) {
     if (!canEdit()) return;
