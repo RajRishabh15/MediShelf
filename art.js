@@ -7,19 +7,31 @@ function packArt(m) {
   const expShort = m.expiry && /^\d{4}-\d{2}$/.test(m.expiry) ? `${m.expiry.slice(5)}/${m.expiry.slice(2, 4)}` : "";
 
   if (m.form === "Tablet" || m.form === "Capsule") {
-    const n = Math.min(cap, 10), full = Math.ceil(level * n), isCap = m.form === "Capsule";
-    const cols = 5, rxBar = m.rx ? '<rect x="10" y="14" width="5" height="62" rx="1.5" fill="#c81e2b"/>' : "";
+    const isCap = m.form === "Capsule";
+    const n = cap <= 30 ? cap : 15;
+    const cols = n <= 15 ? 5 : 6, rows = Math.ceil(n / cols);
+    const rx = cols === 5 ? 18 : 15, x0 = cols === 5 ? 25 : 22;
+    const ry = rows <= 2 ? 24 : rows === 3 ? 18 : rows === 4 ? 14 : 11.2;
+    const y0 = rows <= 2 ? 32 : rows === 3 ? 28 : 25;
+    const pillR = rows <= 2 ? 6.2 : rows === 3 ? 5.2 : rows === 4 ? 4.5 : 3.9;
+    const cw = rows <= 2 ? 12 : rows === 3 ? 10.5 : 9, ch = rows <= 2 ? 8 : rows === 3 ? 7 : 5.8;
+    const targetFull = cap <= 30 ? Math.max(0, Math.min(n, m.qty)) : n;
+    const emptySet = new Set((Array.isArray(m.holes) ? m.holes : []).filter(i => Number.isInteger(i) && i >= 0 && i < n));
+    for (let i = n - 1; i >= 0 && n - emptySet.size > targetFull; i--) emptySet.add(i);
+    for (const i of [...emptySet]) { if (n - emptySet.size >= targetFull) break; emptySet.delete(i); }
+
+    const rxBar = m.rx ? '<rect x="10" y="14" width="5" height="62" rx="1.5" fill="#c81e2b"/>' : "";
     const pockets = Array.from({ length: n }, (_, i) => {
       const col = i % cols, row = Math.floor(i / cols);
-      const cx = 25 + col * 18, cy = 32 + row * 24, intact = i < full;
+      const cx = x0 + col * rx, cy = y0 + row * ry, intact = !emptySet.has(i);
       if (isCap) {
         return intact
-          ? `<g><rect x="${cx - 6}" y="${cy - 4}" width="12" height="8" rx="4" fill="#d97706"/><rect x="${cx}" y="${cy - 4}" width="6" height="8" rx="3" fill="#fef3c7" stroke="#b45309" stroke-width=".6"/></g>`
-          : `<rect x="${cx - 6}" y="${cy - 4}" width="12" height="8" rx="4" fill="#9ca3af" opacity=".55"/>`;
+          ? `<g><rect x="${cx - cw / 2}" y="${cy - ch / 2}" width="${cw}" height="${ch}" rx="${ch / 2}" fill="#d97706"/><rect x="${cx}" y="${cy - ch / 2}" width="${cw / 2}" height="${ch}" rx="${ch / 2}" fill="#fef3c7" stroke="#b45309" stroke-width=".6"/></g>`
+          : `<rect x="${cx - cw / 2}" y="${cy - ch / 2}" width="${cw}" height="${ch}" rx="${ch / 2}" fill="#9ca3af" opacity=".55"/>`;
       }
       return intact
-        ? `<circle cx="${cx}" cy="${cy}" r="6.2" fill="#ffffff" stroke="#b8c4c0" stroke-width="1"/><circle cx="${cx - 1.5}" cy="${cy - 1.5}" r="2" fill="#f3f4f6"/>`
-        : `<circle cx="${cx}" cy="${cy}" r="5.5" fill="#94a3b8" opacity=".45" stroke="#64748b" stroke-width=".7" stroke-dasharray="2 1.5"/>`;
+        ? `<circle cx="${cx}" cy="${cy}" r="${pillR}" fill="#ffffff" stroke="#b8c4c0" stroke-width="1"/><circle cx="${cx - pillR * .24}" cy="${cy - pillR * .24}" r="${(pillR * .32).toFixed(1)}" fill="#f3f4f6"/>`
+        : `<circle cx="${cx}" cy="${cy}" r="${(pillR * .88).toFixed(1)}" fill="#94a3b8" opacity=".45" stroke="#64748b" stroke-width=".7" stroke-dasharray="2 1.5"/>`;
     }).join("");
     return `<span class="art"><svg class="pack-svg" viewBox="0 0 120 90" aria-hidden="true">
       <defs><linearGradient id="foil" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f1f5f4"/><stop offset="55%" stop-color="#e2e8e6"/><stop offset="100%" stop-color="#cfd8d5"/></linearGradient></defs>
@@ -27,7 +39,7 @@ function packArt(m) {
       ${rxBar}
       <line x1="16" y1="18" x2="104" y2="18" stroke="#cbd5d1" stroke-width=".8" stroke-dasharray="2 2"/>
       ${pockets}
-      ${expShort ? `<text x="106" y="74" text-anchor="end" font-size="6.5" font-weight="700" font-family="monospace" fill="#475569">EXP ${expShort}</text>` : ""}
+      ${cap > 30 ? `<rect x="78" y="64" width="30" height="12" rx="6" fill="#165448"/><text x="93" y="72.5" text-anchor="middle" font-size="6.8" font-weight="800" font-family="monospace" fill="#ffffff">&times;${m.qty}</text>` : (expShort ? `<text x="106" y="74" text-anchor="end" font-size="6.5" font-weight="700" font-family="monospace" fill="#475569">EXP ${expShort}</text>` : "")}
     </svg></span>`;
   }
 

@@ -4869,9 +4869,13 @@ document.addEventListener("click", e => {
     landScrollLock = Date.now() + 700;
     setActiveLandLink(landA.getAttribute("href") || "#top");
   }
-  const b = e.target.closest("button");
+  const b = e.target.closest("button, a[data-open], a[data-open-check], a[data-act]");
   if (!e.target.closest(".lang-dd,.ms-dd")) closeAllDropdowns();
-  if (!b || ignoreClick) return;
+  if (!b) return;
+  if (ignoreClick) {
+    if (b.tagName === "A") e.preventDefault();
+    return;
+  }
   const d = b.dataset;
   if ("langToggle" in d || "ddToggle" in d) {
     const dd = b.closest(".lang-dd,.ms-dd"), pop = $(".lang-pop,.ms-dd-pop", dd);
