@@ -518,7 +518,9 @@ const HI = {
   "Barcode / QR (optional)": "बारकोड / QR (ज़रूरी नहीं)",
   "Add a common pack in one tap, or use + on the jar card.": "एक टैप में आम दवा जोड़ें, या जार कार्ड पर + दबाएँ।",
   "Could not save. Browser storage is full or blocked.": "सेव नहीं हो सका। ब्राउज़र स्टोरेज भरा या बंद हो सकता है।",
-  "Saved on this browser only — use Continue with Google below for multi-device cloud sync.": "सिर्फ इसी ब्राउज़र पर सेव होगा — सभी फ़ोन/कंप्यूटर में सिंक के लिए नीचे Google से जुड़ें।"
+  "Saved on this browser only — use Continue with Google below for multi-device cloud sync.": "सिर्फ इसी ब्राउज़र पर सेव होगा — सभी फ़ोन/कंप्यूटर में सिंक के लिए नीचे Google से जुड़ें।",
+  "Copy list image": "लिस्ट की फोटो कॉपी करें", "Shopping list image copied": "लिस्ट की फोटो कॉपी हो गई",
+  "Download PNG": "फोटो डाउनलोड करें"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -788,7 +790,7 @@ function renderShoppingPanel(inSidebar = false) {
       <button class="btn quiet sm" ${lock()}>${t("Add")}</button>
     </form>
     ${listHtml}
-    ${entries.length ? `<div class="row" style="margin-top:.85rem"><button type="button" class="btn quiet sm" data-act="copylist">${t("Copy list")}</button><button type="button" class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : ""}
+    ${entries.length ? `<div class="row" style="margin-top:.85rem;gap:.45rem"><button type="button" class="btn quiet sm" data-act="copylist">${t("Copy list")}</button><button type="button" class="btn quiet sm" data-act="copyListImg">${t("Copy list image")}</button><button type="button" class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button></div>` : ""}
   </aside>`;
 }
 
@@ -3302,10 +3304,117 @@ async function copy(text, done) {
 }
 
 async function shareText(text) {
+  try {
+    const built = await buildShoppingImageBlob();
+    if (built?.blob && typeof File === "function") {
+      const file = new File([built.blob], "medishelf-shopping-list.png", { type: "image/png" });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ title: `MediShelf ${t("Shopping list")}`, text, files: [file] });
+        return;
+      }
+    }
+  } catch (e) { if (e?.name === "AbortError") return; }
   if (navigator.share) {
-    try { await navigator.share({ title: "MediShelf", text }); return; } catch (e) { /* fallback to WhatsApp */ }
+    try { await navigator.share({ title: "MediShelf", text }); return; } catch (e) { if (e?.name === "AbortError") return; }
   }
   window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener");
+}
+function drawRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+async function buildShoppingImageBlob() {
+  const entries = shoppingEntries();
+  const pending = entries.filter(x => !x.done);
+  const items = pending.length ? pending : entries;
+  if (!items.length || typeof document === "undefined") return null;
+  const W = 720, pad = 34, headH = 122, rowH = 74, gap = 12, footH = 62;
+  const H = headH + pad + items.length * (rowH + gap) - gap + footH + 18;
+  const dpr = 2;
+  const c = document.createElement("canvas");
+  c.width = W * dpr; c.height = H * dpr;
+  const ctx = c.getContext?.("2d");
+  if (!ctx) return null;
+  ctx.scale(dpr, dpr);
+  const hh = currentHousehold();
+  const dateStr = new Date().toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
+
+  ctx.fillStyle = "#f3f5f3";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#ffffff";
+  drawRoundRect(ctx, 18, 18, W - 36, H - 36, 20);
+  ctx.fill();
+  ctx.strokeStyle = "#dce3de"; ctx.lineWidth = 1.5; ctx.stroke();
+
+  ctx.fillStyle = "#113c35";
+  drawRoundRect(ctx, 18, 18, W - 36, headH, 20);
+  ctx.fill();
+  ctx.fillRect(18, headH - 2, W - 36, 20);
+
+  ctx.fillStyle = "#34d399";
+  ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+  ctx.fillText("MEDISHELF  •  HOUSEHOLD MEDICINE CABINET", pad + 12, 54);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "800 28px Georgia, serif";
+  ctx.fillText(`${t("Shopping list")} (${items.length})`, pad + 12, 92);
+  ctx.fillStyle = "rgba(255,255,255,.78)";
+  ctx.font = "600 14px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "right";
+  ctx.fillText(`${hh?.name || "MediShelf"} • ${dateStr}`, W - pad - 12, 92);
+  ctx.textAlign = "left";
+
+  let y = headH + pad;
+  for (const x of items) {
+    ctx.fillStyle = "#f7f9f7";
+    drawRoundRect(ctx, pad + 6, y, W - (pad + 6) * 2, rowH, 14);
+    ctx.fill();
+    ctx.strokeStyle = "#dce3de"; ctx.lineWidth = 1.2; ctx.stroke();
+
+    ctx.strokeStyle = "#165448"; ctx.lineWidth = 2;
+    drawRoundRect(ctx, pad + 24, y + 25, 22, 22, 6);
+    ctx.stroke();
+
+    ctx.fillStyle = "#113c35";
+    ctx.font = "700 18px system-ui, -apple-system, sans-serif";
+    const title = x.label.length > 42 ? x.label.slice(0, 41) + "…" : x.label;
+    ctx.fillText(title, pad + 60, y + 33);
+
+    const sub = [x.sub, x.rx ? t("Prescription") : ""].filter(Boolean).join(" • ");
+    ctx.fillStyle = "#51655e";
+    ctx.font = "500 14px system-ui, -apple-system, sans-serif";
+    ctx.fillText(sub.slice(0, 56), pad + 60, y + 56);
+    y += rowH + gap;
+  }
+
+  ctx.fillStyle = "#51655e";
+  ctx.font = "500 13px system-ui, -apple-system, sans-serif";
+  ctx.fillText("Ask a pharmacist if unsure about any medicine pack.", pad + 12, H - 34);
+
+  const blob = await new Promise(ok => c.toBlob?.(ok, "image/png"));
+  if (!blob) return null;
+  return { blob, dataUrl: c.toDataURL("image/png") };
+}
+async function copyShoppingImage() {
+  const built = await buildShoppingImageBlob();
+  if (!built) return toast("Could not build shopping list image.");
+  if (navigator.clipboard?.write && typeof ClipboardItem === "function") {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": built.blob })]);
+      return toast(t("Shopping list image copied"));
+    } catch (e) { /* show fallback preview/download modal below */ }
+  }
+  openDialog(`<div class="row between" style="margin-bottom:.65rem"><h2 style="margin:0">${t("Shopping list")}</h2><button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button></div>
+    <p class="muted" style="margin:0 0 .75rem">Download or share your shopping list image:</p>
+    <img src="${built.dataUrl}" alt="MediShelf Shopping List" style="width:100%;border-radius:14px;border:1px solid var(--line);display:block">
+    <div class="row between" style="margin-top:.85rem">
+      <a class="btn sm" href="${built.dataUrl}" download="medishelf-shopping-list.png">${t("Download PNG")}</a>
+      <button type="button" class="btn quiet sm" data-act="sharelist">${t("Share / WhatsApp")}</button>
+    </div>`);
 }
 
 function confirmBox(title, text, yes, onYes) {
@@ -3734,6 +3843,7 @@ const actions = {
     commit(`removed empty place ${loc}`, () => { state.locations = state.locations.filter(l => l !== loc); delete state.placeKinds[loc]; }, `${loc} removed`);
   },
   copylist: () => copy(buildShoppingText(), "Shopping list copied"),
+  copyListImg: () => copyShoppingImage(),
   copyCode: (id, b) => copy(b?.dataset.code || "", "Family code copied"),
   async regenCode() {
     if (!canEdit()) return;
