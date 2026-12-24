@@ -520,7 +520,21 @@ const HI = {
   "Could not save. Browser storage is full or blocked.": "सेव नहीं हो सका। ब्राउज़र स्टोरेज भरा या बंद हो सकता है।",
   "Saved on this browser only — use Continue with Google below for multi-device cloud sync.": "सिर्फ इसी ब्राउज़र पर सेव होगा — सभी फ़ोन/कंप्यूटर में सिंक के लिए नीचे Google से जुड़ें।",
   "Copy list image": "लिस्ट की फोटो कॉपी करें", "Shopping list image copied": "लिस्ट की फोटो कॉपी हो गई",
-  "Download PNG": "फोटो डाउनलोड करें"
+  "Download PNG": "फोटो डाउनलोड करें",
+  "People & places": "सदस्य और जगहें", "Comfort & backup": "आराम और बैकअप", "Preferences": "पसंद",
+  "Display & sound": "स्क्रीन और आवाज़", "Alerts": "अलर्ट", "Danger zone": "सावधानी क्षेत्र",
+  "Viewing as": "सक्रिय प्रोफ़ाइल:", "Save file": "फ़ाइल सेव करें",
+  "Backup file downloaded": "बैकअप फ़ाइल डाउनलोड हो गई",
+  "Save a file, copy backup text, or share a cabinet link.": "बैकअप फ़ाइल सेव करें, कॉपी करें या घर का लिंक शेयर करें।",
+  "Choose backup file (.json)": "बैकअप फ़ाइल चुनें (.json)",
+  "Or paste backup text below:": "या नीचे बैकअप टेक्स्ट पेस्ट करें:",
+  "members": "सदस्य", "member": "सदस्य", "place": "जगह",
+  "Saved barcodes": "सेव किए गए बारकोड", "Scan a box": "बॉक्स स्कैन करें",
+  "Scanned boxes you save appear here for 1-tap lookup next time.": "स्कैन करके सेव की गई दवाएँ यहाँ दिखेंगी ताकि अगली बार तुरंत मिल जाएँ।",
+  "Fridge & cupboard sheet": "अलमारी की प्रिंट शीट",
+  "Keep a clean paper copy of your medicines and rooms on the fridge.": "अपने घर की दवाओं की साफ़ लिस्ट प्रिंट करके फ्रिज या अलमारी पर लगाएँ।",
+  "Print sheet": "शीट प्रिंट करें",
+  "No medicines in cabinet yet.": "अलमारी में अभी कोई दवा नहीं है।"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -1606,92 +1620,178 @@ const views = {
     const curMe = me();
     const editCount = state.members.filter(m => m.role === "edit").length;
     const canToggleCurRole = canEdit() && (curMe.role === "view" || editCount > 1);
-    return `<div class="home-head" style="margin-bottom:1rem" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 3 })}>
+    const placeList = places();
+    const countLabel = (n, sg, pl) => `${n} ${t(n === 1 ? sg : pl)}`;
+    const hhMeta = `${countLabel(state.members.length, "member", "members")} &bull; ${countLabel(placeList.length, "place", "places")} &bull; ${countLabel(state.meds.length, "item", "items")}`;
+    const bannerHtml = session?.type === "demo"
+      ? `<div class="settings-banner" ${ac({ trigger: "mount", distance: 26, duration: 0.55 })}>
+          <div class="settings-banner-info">
+            <div class="row" style="gap:.5rem">
+              <strong>${t("Local Demo User")}</strong>
+              <span class="pill ok">${t("Try demo")}</span>
+            </div>
+            <small class="muted">${hhMeta}</small>
+          </div>
+          <div class="settings-banner-actions">
+            <button type="button" class="btn quiet sm settings-code-pill" data-act="copyCode" data-code="${DEMO_CODE}" title="${t("Copy code")}">
+              <span class="muted">${t("Family code")}:</span> <strong>${DEMO_CODE}</strong>
+            </button>
+            <button type="button" class="btn quiet sm" data-act="resetDemo">${t("Reset demo data")}</button>
+          </div>
+        </div>`
+      : hh?.code
+        ? `<div class="settings-banner" ${ac({ trigger: "mount", distance: 26, duration: 0.55 })}>
+            <div class="settings-banner-info">
+              <div class="row" style="gap:.5rem">
+                <strong>${esc(hh.name)}</strong>
+                ${hh.cloud ? `<span class="cloud-pill" style="${cloudStatus === "error" ? "background:var(--red-soft);color:var(--red)" : ""}"><i class="cloud-dot" style="${cloudStatus === "error" ? "background:var(--red)" : ""}"></i>${cloudStatus === "syncing" ? "Syncing..." : cloudStatus === "error" ? "Sync issue" : t("Cloud sync")}</span>` : ""}
+              </div>
+              <small class="muted">${hhMeta}</small>
+              ${hh.cloud && cloudErrMsg ? `<p class="auth-err" style="margin:.3rem 0 0;font-size:.82rem">${esc(cloudErrMsg)}</p>` : ""}
+            </div>
+            <div class="settings-banner-actions">
+              <button type="button" class="btn quiet sm settings-code-pill" data-act="copyCode" data-code="${esc(hh.code)}" title="${t("Copy code")}">
+                <span class="muted">${t("Family code")}:</span> <strong>${esc(hh.code)}</strong>
+              </button>
+              ${hh.cloud ? `<button type="button" class="btn quiet sm" data-act="syncNow">Sync now</button>` : ""}
+              ${canEdit() ? `<button type="button" class="btn quiet sm" data-act="regenCode">${t("New code")}</button>` : ""}
+            </div>
+          </div>`
+        : "";
+    return `<div class="home-head" style="margin-bottom:.85rem" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 3 })}>
         <div>
           <h1 data-rb="blur-text">${t("Settings")}</h1>
           <p class="subhead" style="margin:0">${t("Manage household members, storage places, display accessibility, and backups in one place.")}</p>
         </div>
       </div>
+      ${bannerHtml}
       <div class="settings-grid" ${ac({ trigger: "mount", distance: 36, duration: 0.65, stagger: 0.08, delay: 0.05 })}>
         <div class="panel rb-spotlight" style="margin-top:0">
-          <p class="settings-kicker">${t("Household")}</p>
-          <h2>${t("Household")} &amp; ${t("Storage places")}</h2>
-          ${session?.type === "demo"
-        ? `<div class="code-line"><span>${t("Signed in as")} <strong>${t("Local Demo User")}</strong> &bull; ${t("Family code")}: <strong>${DEMO_CODE}</strong></span><span class="row" style="gap:.4rem"><button type="button" class="btn quiet sm" data-act="copyCode" data-code="${DEMO_CODE}">${t("Copy code")}</button><button type="button" class="btn quiet sm" data-act="resetDemo">${t("Reset demo data")}</button></span></div>`
-        : hh?.code ? `<div class="code-line"><span>${esc(hh.name)} &bull; ${t("Family code")}: <strong>${esc(hh.code)}</strong> ${hh.cloud ? `<span class="cloud-pill" style="${cloudStatus === "error" ? "background:var(--red-soft);color:var(--red)" : ""}"><i class="cloud-dot" style="${cloudStatus === "error" ? "background:var(--red)" : ""}"></i>${cloudStatus === "syncing" ? "Syncing..." : cloudStatus === "error" ? "Sync issue" : t("Cloud sync")}</span>` : ""}</span><span class="row" style="gap:.4rem">${hh.cloud ? `<button type="button" class="btn quiet sm" data-act="syncNow">Sync now</button>` : ""}<button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button>${canEdit() ? `<button type="button" class="btn quiet sm" data-act="regenCode">${t("New code")}</button>` : ""}</span></div>${hh.cloud && cloudErrMsg ? `<p class="auth-err" style="margin:.25rem 0 0;font-size:.82rem">${esc(cloudErrMsg)}</p>` : ""}` : ""}
-          <div class="setting-row">
-            <div style="width:100%">
+          <div class="settings-panel-head">
+            <div>
+              <p class="settings-kicker">${t("Household")}</p>
+              <h2>${t("People & places")}</h2>
+            </div>
+          </div>
+          <div class="settings-block">
+            <div class="row between" style="margin-bottom:.5rem">
               <strong>${t("Who is using MediShelf?")}</strong>
-              <div class="row" style="margin-top:.55rem;gap:.5rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === curMe.id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><span><strong>${esc(m.name)}</strong> <small class="muted" style="display:inline">&bull; ${t(m.role === "edit" ? "Can update" : "View only")}</small></span></button>`).join("")}</div>
+              <span class="settings-active-tag">${t("Viewing as")} <strong>${esc(curMe.name)}</strong></span>
+            </div>
+            <div class="settings-group">
+              <div class="row" style="gap:.45rem">${state.members.map((m, i) => `<button class="person" data-member="${m.id}" aria-pressed="${m.id === curMe.id}"><span class="avatar" style="background:${colour(i)}">${esc(m.name[0]?.toUpperCase())}</span><span><strong>${esc(m.name)}</strong> <small class="muted" style="display:inline">&bull; ${t(m.role === "edit" ? "Can update" : "View only")}</small></span></button>`).join("")}</div>
               ${(canToggleCurRole || (canEdit() && state.members.length > 1)) ? `<div class="member-pill-actions">
                 ${canToggleCurRole ? `<button type="button" class="btn quiet sm" data-toggle-role="${curMe.id}">${curMe.role === "edit" ? t("Make view only") : t("Allow updates")} (${esc(curMe.name)})</button>` : ""}
                 ${canEdit() && state.members.length > 1 ? `<button type="button" class="btn danger sm" data-del-member="${curMe.id}">${t("Remove member")} ${esc(curMe.name)}</button>` : ""}
               </div>` : ""}
-              <form id="addMember" class="row" style="margin-top:.75rem"><input name="name" placeholder="${t("Name")}" aria-label="${t("Name")}" required maxlength="30" style="flex:1 1 8rem" ${lock()}>${customSelect({ name: "role", value: "edit", options: [["edit", t("Can update")], ["view", t("View only")]], disabled: !canEdit() })}<button class="btn sm" ${lock()}>${t("Add person")}</button></form>
+              <form id="addMember" class="row settings-add-member"><input name="name" placeholder="${t("Name")}" aria-label="${t("Name")}" required maxlength="30" style="flex:1 1 8rem" ${lock()}>${customSelect({ name: "role", value: "edit", options: [["edit", t("Can update")], ["view", t("View only")]], disabled: !canEdit() })}<button class="btn sm" ${lock()}>${t("Add person")}</button></form>
             </div>
           </div>
-          <div class="setting-row">
-            <div style="width:100%">
+          <div class="settings-block">
+            <div class="row between" style="margin-bottom:.5rem">
+              <strong>${t("Storage places")}</strong>
+              <button type="button" class="btn sm" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
+            </div>
+            <div class="settings-group place-list-group">${placeList.map(loc => {
+      const cnt = state.meds.filter(m => m.location === loc).length;
+      const delReason = !canEdit()
+        ? t("View-only members cannot delete places")
+        : placeList.length <= 1
+          ? t("Keep at least one storage place")
+          : (cnt > 0 || !state.locations.includes(loc))
+            ? t("Cannot delete non-empty location")
+            : "";
+      return `<div class="place-setting-row"><span class="place-setting-left"><span class="place-setting-ico">${placeArt(loc)}</span><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted" style="display:inline">${cnt ? countLabel(cnt, "item", "items") : t("Empty")}</small></span></span>${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}<button type="button" class="btn quiet sm place-del-btn" data-act="delPlace" data-place-name="${esc(loc)}" ${delReason ? `disabled title="${esc(delReason)}"` : `title="${esc(t("Delete"))}"`} aria-label="${esc(`${t("Delete")} ${placeLabel(loc)}${delReason ? ` (${delReason})` : ""}`)}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></div>`;
+    }).join("")}</div>
+          </div>
+          ${(() => {
+        const savedCodes = Object.entries(state.barcodeMap || {});
+        return `<div class="settings-block">
               <div class="row between" style="margin-bottom:.45rem">
-                <strong>${t("Storage places")}</strong>
-                <button type="button" class="btn sm" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
+                <strong class="settings-sublabel" style="margin:0">${t("Saved barcodes")}</strong>
+                <button type="button" class="btn quiet sm" data-act="addScan" ${lock()}>${t("Scan a box")}</button>
               </div>
-              <div>${places().map(loc => {
-          const cnt = state.meds.filter(m => m.location === loc).length;
-          const delReason = !canEdit()
-            ? t("View-only members cannot delete places")
-            : places().length <= 1
-              ? t("Keep at least one storage place")
-              : (cnt > 0 || !state.locations.includes(loc))
-                ? t("Cannot delete non-empty location")
-                : "";
-          return `<div class="place-setting-row"><span class="place-setting-left"><span class="place-setting-ico">${placeArt(loc)}</span><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted" style="display:inline">(${cnt})</small></span></span>${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}<button type="button" class="btn quiet sm place-del-btn" data-act="delPlace" data-place-name="${esc(loc)}" ${delReason ? `disabled title="${esc(delReason)}"` : `title="${esc(t("Delete"))}"`} aria-label="${esc(`${t("Delete")} ${placeLabel(loc)}${delReason ? ` (${delReason})` : ""}`)}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></div>`;
-        }).join("")}</div>
+              <div class="settings-group">
+                ${savedCodes.length
+            ? `<div class="settings-barcode-list">${savedCodes.slice(0, 4).map(([code, entry]) => `<div class="settings-barcode-chip"><span><strong>${esc(entry?.name || "Medicine")}</strong> <small class="muted">${esc(code)}</small></span>${canEdit() ? `<button type="button" class="btn quiet sm place-del-btn" data-act="delBarcode" data-barcode="${esc(code)}" title="${t("Remove")}" aria-label="${t("Remove")} ${esc(code)}">&times;</button>` : ""}</div>`).join("")}</div>`
+            : `<small class="muted" style="display:block">${t("Scanned boxes you save appear here for 1-tap lookup next time.")}</small>`}
+              </div>
+            </div>`;
+      })()}
+          <div class="settings-block settings-panel-foot">
+            <div class="settings-group settings-print-card">
+              <div>
+                <strong>${t("Fridge & cupboard sheet")}</strong>
+                <small class="muted" style="display:block">${t("Keep a clean paper copy of your medicines and rooms on the fridge.")}</small>
+              </div>
+              <button type="button" class="btn quiet sm" data-act="printSheet">${t("Print sheet")}</button>
             </div>
           </div>
         </div>
 
         <div class="panel rb-spotlight" style="margin-top:0">
-          <p class="settings-kicker">${t("Quick guide")}</p>
-          <h2>${t("Preferences & backup")}</h2>
-          <div class="setting-row setting-pair">
-            <div><strong>${t("Text size")}</strong><small>${t("Scale labels and buttons across the app.")}</small></div>
-            <div class="seg seg-sm" role="group" aria-label="Text size">
-              <button type="button" data-size="1" aria-pressed="${size === "1"}">A</button><button type="button" data-size="1.15" aria-pressed="${size === "1.15"}">A+</button><button type="button" data-size="1.3" aria-pressed="${size === "1.3"}">A++</button>
+          <div class="settings-panel-head">
+            <div>
+              <p class="settings-kicker">${t("Preferences")}</p>
+              <h2>${t("Comfort & backup")}</h2>
             </div>
           </div>
-          <div class="setting-row setting-pair">
-            <div><strong>${t("Expiry alert window")}</strong><small>${t("Warn before expiry")}</small></div>
-            <div class="seg seg-sm" role="group" aria-label="${t("Expiry alert window")}">
-              <button type="button" data-warn-days="30" aria-pressed="${warnDays === 30}">${t("30 days")}</button><button type="button" data-warn-days="60" aria-pressed="${warnDays === 60}">${t("60 days")}</button><button type="button" data-warn-days="90" aria-pressed="${warnDays === 90}">${t("90 days")}</button>
+          <div class="settings-block">
+            <strong class="settings-sublabel">${t("Display & sound")}</strong>
+            <div class="settings-group settings-list-group">
+              <div class="setting-row setting-pair">
+                <div><strong>${t("Language")}</strong><small>${t("Switch UI, reference summaries, and Read Aloud voice.")}</small></div>
+                <div class="seg seg-sm" role="group" aria-label="${t("Language")}">
+                  <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">English</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
+                </div>
+              </div>
+              <div class="setting-row setting-pair">
+                <div><strong>${t("Text size")}</strong><small>${t("Scale labels and buttons across the app.")}</small></div>
+                <div class="seg seg-sm" role="group" aria-label="Text size">
+                  <button type="button" data-size="1" aria-pressed="${size === "1"}">A</button><button type="button" data-size="1.15" aria-pressed="${size === "1.15"}">A+</button><button type="button" data-size="1.3" aria-pressed="${size === "1.3"}">A++</button>
+                </div>
+              </div>
+              <div class="setting-row setting-pair">
+                <div><strong>${t("Easy mode")}</strong><small>${t("Larger cards with simplified pack details for seniors.")}</small></div>
+                <div class="seg seg-sm" id="easy" role="group" aria-label="${t("Easy mode")}">
+                  <button type="button" data-easy="off" aria-pressed="${easy !== "on"}">${t("Off")}</button><button type="button" data-easy="on" aria-pressed="${easy === "on"}">${t("On")}</button>
+                </div>
+              </div>
+              <div class="setting-row setting-pair">
+                <div><strong>${t("Sound")}</strong><small>${t("Play gentle chimes when popping tablets or checking shelves.")}</small></div>
+                <div class="seg seg-sm" id="sound" role="group" aria-label="${t("Sound")}">
+                  <button type="button" data-sound="off" aria-pressed="${sound !== "on"}">${t("Off")}</button><button type="button" data-sound="on" aria-pressed="${sound === "on"}">${t("On")}</button>
+                </div>
+              </div>
             </div>
           </div>
-          <div class="setting-row setting-pair">
-            <div><strong>${t("Easy mode")}</strong><small>${t("Larger cards with simplified pack details for seniors.")}</small></div>
-            <div class="seg seg-sm" id="easy" role="group" aria-label="${t("Easy mode")}">
-              <button type="button" data-easy="off" aria-pressed="${easy !== "on"}">${t("Off")}</button><button type="button" data-easy="on" aria-pressed="${easy === "on"}">${t("On")}</button>
+          <div class="settings-block">
+            <strong class="settings-sublabel">${t("Alerts")}</strong>
+            <div class="settings-group settings-list-group">
+              <div class="setting-row setting-pair setting-pair-wrap">
+                <div><strong>${t("Expiry alert window")}</strong><small>${t("Warn before expiry")}</small></div>
+                <div class="seg seg-sm" role="group" aria-label="${t("Expiry alert window")}">
+                  <button type="button" data-warn-days="30" aria-pressed="${warnDays === 30}">${t("30 days")}</button><button type="button" data-warn-days="60" aria-pressed="${warnDays === 60}">${t("60 days")}</button><button type="button" data-warn-days="90" aria-pressed="${warnDays === 90}">${t("90 days")}</button>
+                </div>
+              </div>
             </div>
           </div>
-          <div class="setting-row setting-pair">
-            <div><strong>${t("Language")}</strong><small>${t("Switch UI, reference summaries, and Read Aloud voice.")}</small></div>
-            <div class="seg seg-sm" role="group" aria-label="${t("Language")}">
-              <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">English</button><button type="button" data-set-lang="hi" aria-pressed="${lang === "hi"}">हिन्दी</button>
-            </div>
-          </div>
-          <div class="setting-row setting-pair">
-            <div><strong>${t("Sound")}</strong><small>${t("Play gentle chimes when popping tablets or checking shelves.")}</small></div>
-            <div class="seg seg-sm" id="sound" role="group" aria-label="${t("Sound")}">
-              <button type="button" data-sound="off" aria-pressed="${sound !== "on"}">${t("Off")}</button><button type="button" data-sound="on" aria-pressed="${sound === "on"}">${t("On")}</button>
-            </div>
-          </div>
-          <div class="setting-row">
-            <div style="width:100%">
-              <strong>${t("Backup & household data")}</strong>
-              <small>${t("Move your cabinet to another device or save a JSON copy.")}</small>
-              <div class="row" style="margin-top:.65rem">
+          <div class="settings-block">
+            <strong class="settings-sublabel">${t("Backup & household data")}</strong>
+            <div class="settings-group">
+              <small class="muted" style="display:block">${t("Save a file, copy backup text, or share a cabinet link.")}</small>
+              <div class="settings-backup-grid">
+                <button type="button" class="btn quiet sm" data-act="downloadBackup">${t("Save file")}</button>
                 <button type="button" class="btn quiet sm" data-act="shareCabinet">${t("Copy link")}</button>
                 <button type="button" class="btn quiet sm" data-act="backup">${t("Copy backup")}</button>
                 <button type="button" class="btn quiet sm" data-act="restore" ${lock()}>${t("Restore backup")}</button>
+              </div>
+            </div>
+          </div>
+          <div class="settings-danger-box settings-panel-foot">
+            <div class="row between" style="gap:.6rem">
+              <strong class="settings-danger-title">${t("Danger zone")}</strong>
+              <div class="row" style="gap:.45rem">
                 <button type="button" class="btn danger sm" data-act="clear" ${lock()}>${t("Remove all medicines")}</button>
                 ${session?.type !== "demo" ? `<button type="button" class="btn danger sm" data-act="deleteAccount">${t("Delete account")}</button>` : ""}
               </div>
@@ -1772,6 +1872,7 @@ function landingView() {
   return `<div class="land-page">
     <section class="land-hero" id="top">
       <div class="hero-3d-wrap" aria-hidden="true">
+        <canvas class="hero-dna-canvas" id="heroDnaCanvas"></canvas>
         <div class="hero-3d-card c1" data-hero-depth="18">${packArt({ form: "Capsule", qty: 10, pack: 10 })}</div>
         <div class="hero-3d-card c2" data-hero-depth="-22">${placeArt("Kitchen cabinet")}</div>
       </div>
@@ -1795,6 +1896,7 @@ function landingView() {
     </section>
 
     <section class="land-sec soft-band" id="overview">
+      <canvas class="molecular-bg-canvas" id="overviewMolCanvas" aria-hidden="true"></canvas>
       <div class="wrap land-intro-grid">
         <div ${ac({ distance: 34, tilt: 8, duration: 0.68, blur: 3, threshold: 0.12 })}>
           <p class="land-kicker">${hi ? "MediShelf क्यों" : "WHY MEDISHELF"}</p>
@@ -1878,6 +1980,7 @@ function landingView() {
     </section>
 
     <section class="land-sec" id="testimonials">
+      <canvas class="molecular-bg-canvas" id="testimonialsMolCanvas" aria-hidden="true"></canvas>
       <div class="wrap">
         <div class="land-sec-head center" ${ac({ distance: 30, duration: 0.6, blur: 3, threshold: 0.12 })}>
           <p class="land-kicker">${hi ? "रोज़मर्रा के उदाहरण" : "EVERYDAY MOMENTS"}</p>
@@ -2296,7 +2399,574 @@ function swipeStageEl(el, dir = 1, dist = 28) {
 }
 window.addEventListener("resize", () => syncAllPillGliders(false));
 
+function initLandingDna(scope = document) {
+  const canvas = $("#heroDnaCanvas", scope);
+  if (!canvas || canvas.dataset.dnaInit) return;
+  const ctx = canvas.getContext?.("2d");
+  if (!ctx) return;
+  canvas.dataset.dnaInit = "1";
+  const hero = canvas.closest(".land-hero");
+  const reduced = !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+  let w = 0, h = 0, dpr = 1, raf = 0, visible = true;
+  let mx = 0, my = 0, tx = 0, ty = 0;
+  let lastTs = 0, phase = 0.65;
+
+  const resize = () => {
+    const r = (hero || canvas).getBoundingClientRect?.();
+    w = Math.max(320, Math.round(r?.width || globalThis.innerWidth || 1200));
+    h = Math.max(420, Math.round(r?.height || 680));
+    dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  resize();
+
+  const onMove = e => {
+    const r = (hero || canvas).getBoundingClientRect?.();
+    if (!r?.width || !r?.height) return;
+    tx = ((e.clientX - r.left) / r.width - 0.5) * 2;
+    ty = ((e.clientY - r.top) / r.height - 0.5) * 2;
+  };
+  hero?.addEventListener?.("pointermove", onMove, { passive: true });
+  hero?.addEventListener?.("pointerleave", () => { tx = 0; ty = 0; }, { passive: true });
+
+  const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+  if (ro && hero) ro.observe(hero);
+  const io = typeof IntersectionObserver !== "undefined" ? new IntersectionObserver(entries => {
+    visible = !!entries[0]?.isIntersecting;
+    if (visible && !raf && !reduced) raf = requestAnimationFrame(tick);
+  }, { threshold: 0.02 }) : null;
+  if (io && hero) io.observe(hero);
+
+  const cubic = (p0, p1, p2, p3, t) => {
+    const u = 1 - t;
+    const tt = t * t, uu = u * u;
+    const uuu = uu * u, ttt = tt * t;
+    const x = uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x;
+    const y = uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y;
+    const dx = 3 * uu * (p1.x - p0.x) + 6 * u * t * (p2.x - p1.x) + 3 * tt * (p3.x - p2.x);
+    const dy = 3 * uu * (p1.y - p0.y) + 6 * u * t * (p2.y - p1.y) + 3 * tt * (p3.y - p2.y);
+    const len = Math.hypot(dx, dy) || 1;
+    return { x, y, nx: -dy / len, ny: dx / len };
+  };
+
+  const drawFrame = currentPhase => {
+    ctx.clearRect(0, 0, w, h);
+    const mobile = w < 768;
+    const shiftX = mx * (mobile ? 6 : 16);
+    const shiftY = my * (mobile ? 4 : 10);
+
+    // Sweeping diagonal trajectory: desktop (top-right -> bottom-center-right), mobile (under Sign in -> bottom-left)
+    const p0 = mobile ? { x: w * 0.89 + shiftX * 0.4, y: -h * 0.02 } : { x: w * 0.855 + shiftX * 0.5, y: -h * 0.05 };
+    const p1 = mobile ? { x: w * 0.70 + shiftX * 0.8, y: h * 0.28 + shiftY } : { x: w * 0.775 + shiftX * 0.8, y: h * 0.30 + shiftY };
+    const p2 = mobile ? { x: w * 0.42 + shiftX, y: h * 0.62 + shiftY } : { x: w * 0.615 + shiftX, y: h * 0.63 + shiftY };
+    const p3 = mobile ? { x: w * 0.20 + shiftX * 0.6, y: h * 1.05 } : { x: w * 0.495 + shiftX * 0.6, y: h * 1.07 };
+
+    const SAMPLES = 128;
+    const RUNGS = 24;
+    const turns = mobile ? 2.85 : 3.35;
+    const baseAmp = mobile ? Math.min(36, Math.max(24, w * 0.088)) : Math.min(54, Math.max(30, w * 0.04));
+    const scrollTwist = (globalThis.scrollY || 0) * 0.0045;
+    const totalPhase = currentPhase + scrollTwist + mx * 0.25;
+    const baseAlpha = mobile ? 0.72 : 0.88;
+
+    const ptsA = [], ptsB = [];
+    for (let i = 0; i <= SAMPLES; i++) {
+      const t = i / SAMPLES;
+      const spine = cubic(p0, p1, p2, p3, t);
+      const theta = t * turns * Math.PI * 2 + totalPhase;
+      const amp = baseAmp * (0.82 + 0.18 * Math.sin(t * Math.PI));
+      const off = Math.sin(theta) * amp;
+      const zA = Math.cos(theta);
+      const zB = -zA;
+      // Softly feather opacity behind central headline/CTA zone to preserve crisp text contrast
+      const distCenter = Math.abs(spine.x - w * 0.5);
+      const inHeroBand = spine.y > h * 0.14 && spine.y < h * 0.66;
+      const veil = (inHeroBand && distCenter < (mobile ? w * 0.28 : 250)) ? 0.52 : 1;
+
+      ptsA.push({ x: spine.x + spine.nx * off, y: spine.y + spine.ny * off, z: zA, veil });
+      ptsB.push({ x: spine.x - spine.nx * off, y: spine.y - spine.ny * off, z: zB, veil });
+    }
+
+    const drawables = [];
+    // 1. Backbone segments
+    for (let i = 0; i < SAMPLES; i++) {
+      const a0 = ptsA[i], a1 = ptsA[i + 1];
+      drawables.push({ kind: "seg", p0: a0, p1: a1, z: (a0.z + a1.z) * 0.5, strand: 0, veil: (a0.veil + a1.veil) * 0.5 });
+      const b0 = ptsB[i], b1 = ptsB[i + 1];
+      drawables.push({ kind: "seg", p0: b0, p1: b1, z: (b0.z + b1.z) * 0.5, strand: 1, veil: (b0.veil + b1.veil) * 0.5 });
+    }
+    // 2. Nucleotide base-pair rungs & terminal beads
+    for (let r = 1; r < RUNGS; r++) {
+      const idx = Math.round((r / RUNGS) * SAMPLES);
+      const a = ptsA[idx], b = ptsB[idx];
+      if (!a || !b) continue;
+      drawables.push({ kind: "rung", a, b, z: (a.z + b.z) * 0.5 - 0.02, warm: r % 3 === 0, veil: (a.veil + b.veil) * 0.5 });
+      drawables.push({ kind: "node", p: a, z: a.z + 0.04, warm: false, veil: a.veil });
+      drawables.push({ kind: "node", p: b, z: b.z + 0.04, warm: r % 3 === 0, veil: b.veil });
+    }
+
+    // Painter's sort (back to front)
+    drawables.sort((u, v) => u.z - v.z);
+
+    // Subtle lower-left secondary DNA echo balancing the right-hand foreground strand
+    const lx = mx * (mobile ? 4 : 12), ly = my * (mobile ? 3 : 8);
+    const ep0 = mobile ? { x: w * 0.04, y: h * 1.04 } : { x: w * 0.07 + lx * 0.4, y: h * 1.06 };
+    const ep1 = mobile ? { x: w * 0.14, y: h * 0.78 + ly } : { x: w * 0.14 + lx * 0.6, y: h * 0.76 + ly };
+    const ep2 = mobile ? { x: w * 0.22, y: h * 0.56 + ly } : { x: w * 0.20 + lx * 0.8, y: h * 0.52 + ly };
+    const ep3 = mobile ? { x: w * 0.28, y: h * 0.34 } : { x: w * 0.25 + lx, y: h * 0.30 };
+    const echoAmp = mobile ? 28 : 58;
+    const echoAlpha = mobile ? 0.22 : 0.32;
+    ctx.save();
+    ctx.lineCap = "round";
+    const eA = [], eB = [];
+    for (let i = 0; i <= 72; i++) {
+      const et = i / 72;
+      const sp = cubic(ep0, ep1, ep2, ep3, et);
+      const th = et * Math.PI * 4.4 - currentPhase * 0.68 + scrollTwist * 0.7;
+      const off = Math.sin(th) * echoAmp * (0.7 + 0.3 * Math.sin(et * Math.PI));
+      const fade = Math.sin(et * Math.PI);
+      eA.push({ x: sp.x + sp.nx * off, y: sp.y + sp.ny * off, a: fade });
+      eB.push({ x: sp.x - sp.nx * off, y: sp.y - sp.ny * off, a: fade });
+    }
+    for (let r = 2; r < 70; r += 5) {
+      ctx.strokeStyle = `rgba(22, 84, 72, ${(echoAlpha * 0.45 * eA[r].a).toFixed(3)})`;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(eA[r].x, eA[r].y);
+      ctx.lineTo(eB[r].x, eB[r].y);
+      ctx.stroke();
+    }
+    [eA, eB].forEach((arr, si) => {
+      for (let i = 0; i < arr.length - 1; i++) {
+        ctx.strokeStyle = si === 0
+          ? `rgba(22, 84, 72, ${(echoAlpha * arr[i].a).toFixed(3)})`
+          : `rgba(11, 107, 79, ${(echoAlpha * arr[i].a).toFixed(3)})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(arr[i].x, arr[i].y);
+        ctx.lineTo(arr[i + 1].x, arr[i + 1].y);
+        ctx.stroke();
+      }
+    });
+    ctx.restore();
+
+    // Painter's sort (back to front)
+    drawables.sort((u, v) => u.z - v.z);
+
+    ctx.lineCap = "round";
+    for (const item of drawables) {
+      const depth = (item.z + 1) * 0.5; // 0 (far) .. 1 (near)
+      const alphaScale = baseAlpha * item.veil;
+      if (item.kind === "rung") {
+        const mxp = (item.a.x + item.b.x) * 0.5;
+        const myp = (item.a.y + item.b.y) * 0.5;
+        const rungAlpha = (0.14 + depth * 0.28) * alphaScale;
+        ctx.lineWidth = 1.15 + depth * 1.15;
+        ctx.strokeStyle = `rgba(22, 84, 72, ${rungAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(item.a.x, item.a.y);
+        ctx.lineTo(mxp, myp);
+        ctx.stroke();
+
+        ctx.strokeStyle = item.warm
+          ? `rgba(184, 121, 74, ${(rungAlpha * 0.92).toFixed(3)})`
+          : `rgba(11, 107, 79, ${rungAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(mxp, myp);
+        ctx.lineTo(item.b.x, item.b.y);
+        ctx.stroke();
+
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.45 + depth * 0.4) * alphaScale})`;
+        ctx.beginPath();
+        ctx.arc(mxp, myp, 1.4 + depth * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (item.kind === "seg") {
+        const segAlpha = (0.16 + depth * 0.46) * alphaScale;
+        ctx.lineWidth = 1.65 + depth * 2.15;
+        ctx.strokeStyle = item.strand === 0
+          ? `rgba(22, 84, 72, ${segAlpha.toFixed(3)})`
+          : `rgba(11, 107, 79, ${segAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(item.p0.x, item.p0.y);
+        ctx.lineTo(item.p1.x, item.p1.y);
+        ctx.stroke();
+      } else if (item.kind === "node") {
+        const rad = 2.6 + depth * 2.6;
+        const nodeAlpha = (0.24 + depth * 0.58) * alphaScale;
+        ctx.fillStyle = item.warm
+          ? `rgba(184, 121, 74, ${nodeAlpha.toFixed(3)})`
+          : `rgba(22, 84, 72, ${nodeAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(item.p.x, item.p.y, rad, 0, Math.PI * 2);
+        ctx.fill();
+        if (depth > 0.42) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${((depth - 0.35) * 0.72 * alphaScale).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(item.p.x - rad * 0.28, item.p.y - rad * 0.28, rad * 0.36, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  };
+
+  const onVis = () => {
+    if (document.visibilityState === "visible" && visible && !raf && !reduced && canvas.isConnected) {
+      lastTs = 0;
+      raf = requestAnimationFrame(tick);
+    }
+  };
+  document.addEventListener?.("visibilitychange", onVis);
+
+  const cleanup = () => {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    ro?.disconnect?.();
+    io?.disconnect?.();
+    hero?.removeEventListener?.("pointermove", onMove);
+    document.removeEventListener?.("visibilitychange", onVis);
+  };
+
+  const tick = ts => {
+    if (!canvas.isConnected) return cleanup();
+    if (!visible || document.visibilityState === "hidden") {
+      raf = 0;
+      lastTs = 0;
+      return;
+    }
+    const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
+    lastTs = ts;
+    phase += dt * 0.92;
+    mx += (tx - mx) * 0.075;
+    my += (ty - my) * 0.075;
+    drawFrame(phase);
+    raf = requestAnimationFrame(tick);
+  };
+
+  drawFrame(phase);
+  canvas.classList.add("is-ready");
+  if (!reduced) raf = requestAnimationFrame(tick);
+}
+
+function mountMolecularCanvas(canvasSel, hostSel, scope, cfg) {
+  const canvas = $(canvasSel, scope);
+  if (!canvas || canvas.dataset.molInit) return;
+  const ctx = canvas.getContext?.("2d");
+  if (!ctx) return;
+  canvas.dataset.molInit = "1";
+  const sec = canvas.closest(hostSel);
+  const reduced = !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+  let w = 0, h = 0, dpr = 1, raf = 0, visible = true;
+  let mx = 0, my = 0, tx = 0, ty = 0, lastTs = 0, phase = cfg.phase || 0.45;
+
+  const resize = () => {
+    const r = (sec || canvas).getBoundingClientRect?.();
+    w = Math.max(320, Math.round(r?.width || globalThis.innerWidth || 1200));
+    h = Math.max(320, Math.round(r?.height || 480));
+    dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  resize();
+
+  const onMove = e => {
+    const r = (sec || canvas).getBoundingClientRect?.();
+    if (!r?.width || !r?.height) return;
+    tx = ((e.clientX - r.left) / r.width - 0.5) * 2;
+    ty = ((e.clientY - r.top) / r.height - 0.5) * 2;
+  };
+  sec?.addEventListener?.("pointermove", onMove, { passive: true });
+  sec?.addEventListener?.("pointerleave", () => { tx = 0; ty = 0; }, { passive: true });
+
+  const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+  if (ro && sec) ro.observe(sec);
+  const io = typeof IntersectionObserver !== "undefined" ? new IntersectionObserver(entries => {
+    visible = !!entries[0]?.isIntersecting;
+    if (visible && !raf && !reduced) raf = requestAnimationFrame(tick);
+  }, { threshold: 0.02 }) : null;
+  if (io && sec) io.observe(sec);
+
+  const drawPillPath = (len, th) => {
+    const r = th * 0.5, hw = len * 0.5 - r;
+    ctx.beginPath();
+    ctx.moveTo(-hw, -r);
+    ctx.lineTo(hw, -r);
+    ctx.arc(hw, 0, r, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.lineTo(-hw, r);
+    ctx.arc(-hw, 0, r, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.closePath();
+  };
+
+  const drawFrame = tVal => {
+    ctx.clearRect(0, 0, w, h);
+    const mobile = w < 768;
+    const lx = mx * (mobile ? 5 : 14);
+    const ly = my * (mobile ? 4 : 10);
+    const scale = mobile ? 0.68 : 1;
+    const [c1, c2, c3] = cfg.colors;
+
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    const project3D = (vx, vy, vz, cosR, sinR, cosP, sinP, cosY, sinY, cx, cy) => {
+      const x1 = vx * cosR - vy * sinR;
+      const y1 = vx * sinR + vy * cosR;
+      const y2 = y1 * cosP - vz * sinP;
+      const z2 = y1 * sinP + vz * cosP;
+      const x3 = x1 * cosY + z2 * sinY;
+      const z3 = -x1 * sinY + z2 * cosY;
+      const persp = 320 / (320 - z3);
+      return { x: cx + x3 * persp, y: cy + y2 * persp, z: z3, persp };
+    };
+
+    const drawables = [];
+
+    cfg.rings.forEach((rg, idx) => {
+      const rx = mobile && cfg.mobileEdge ? (rg.xr < 0.5 ? 0.08 : 0.92) : rg.xr;
+      const cx = w * rx + lx * (0.65 + idx * 0.14) + Math.sin(tVal * 0.65 + idx * 1.2) * 7;
+      const cy = h * rg.yr + ly * (0.65 + idx * 0.14) + Math.cos(tVal * 0.55 + idx * 1.4) * 8;
+      const rad = rg.rad * scale;
+      const veil = cfg.veil ? cfg.veil(cx, cy, w, h, mobile) : 1;
+      const baseA = (mobile ? 0.36 : 0.72) * (rg.alt ? 0.9 : 1) * veil;
+
+      const roll = tVal * rg.spd + idx * 0.85;
+      const pitch = 0.42 + Math.sin(tVal * 0.46 + idx * 1.3) * 0.48 + my * 0.22;
+      const yaw = Math.cos(tVal * 0.38 + idx * 1.1) * 0.52 + mx * 0.28;
+      const cosR = Math.cos(roll), sinR = Math.sin(roll);
+      const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+      const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+
+      const verts = [];
+      for (let s = 0; s < 6; s++) {
+        const a = (s / 6) * Math.PI * 2;
+        verts.push(project3D(Math.cos(a) * rad, Math.sin(a) * rad, 0, cosR, sinR, cosP, sinP, cosY, sinY, cx, cy));
+      }
+      const centerP = project3D(0, 0, 0, cosR, sinR, cosP, sinP, cosY, sinY, cx, cy);
+
+      // 6 outer covalent bonds + alternating aromatic double bonds
+      for (let s = 0; s < 6; s++) {
+        const p0 = verts[s], p1 = verts[(s + 1) % 6];
+        const avgZ = (p0.z + p1.z) * 0.5;
+        drawables.push({ kind: "bond", p0, p1, z: avgZ, normZ: avgZ / (rad * 1.35), baseA, dbl: s % 2 === 0, centerP, alt: rg.alt });
+      }
+      // 2 small functional-group side branches
+      [0, 3].forEach((vi, bi) => {
+        const a = (vi / 6) * Math.PI * 2 + (bi === 1 ? 0.22 : -0.18);
+        const tip = project3D(Math.cos(a) * rad * 1.46, Math.sin(a) * rad * 1.46, (bi === 0 ? 1 : -1) * rad * 0.22, cosR, sinR, cosP, sinP, cosY, sinY, cx, cy);
+        const base = verts[vi];
+        const avgZ = (base.z + tip.z) * 0.5;
+        drawables.push({ kind: "bond", p0: base, p1: tip, z: avgZ, normZ: avgZ / (rad * 1.45), baseA, dbl: false, alt: true });
+        drawables.push({ kind: "atom", p: tip, z: tip.z + 2, normZ: tip.z / (rad * 1.45), baseA, warm: bi === 0, small: true });
+      });
+      // 6 ring carbon atom spheres
+      verts.forEach((vp, s) => {
+        drawables.push({ kind: "atom", p: vp, z: vp.z + 2, normZ: vp.z / (rad * 1.35), baseA, warm: s === 1 && !rg.alt, small: false });
+      });
+    });
+
+    // Global painter's sort back-to-front
+    drawables.sort((u, v) => u.z - v.z);
+
+    for (const item of drawables) {
+      const depth = Math.max(0, Math.min(1, (item.normZ + 1) * 0.5));
+      if (item.kind === "bond") {
+        const al = (0.20 + depth * 0.48) * item.baseA;
+        const lw = (1.5 + depth * 2.1) * scale;
+        ctx.strokeStyle = item.alt ? `rgba(${c2}, ${al.toFixed(3)})` : `rgba(${c1}, ${al.toFixed(3)})`;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.moveTo(item.p0.x, item.p0.y);
+        ctx.lineTo(item.p1.x, item.p1.y);
+        ctx.stroke();
+
+        // Cylindrical specular ridge on bond stick
+        if (depth > 0.35) {
+          ctx.strokeStyle = `rgba(255, 255, 255, ${((depth - 0.3) * 0.55 * item.baseA).toFixed(3)})`;
+          ctx.lineWidth = lw * 0.34;
+          ctx.beginPath();
+          ctx.moveTo(item.p0.x, item.p0.y);
+          ctx.lineTo(item.p1.x, item.p1.y);
+          ctx.stroke();
+        }
+        // Inner aromatic double-bond line
+        if (item.dbl && item.centerP) {
+          const ix0 = item.p0.x + (item.centerP.x - item.p0.x) * 0.22;
+          const iy0 = item.p0.y + (item.centerP.y - item.p0.y) * 0.22;
+          const ix1 = item.p1.x + (item.centerP.x - item.p1.x) * 0.22;
+          const iy1 = item.p1.y + (item.centerP.y - item.p1.y) * 0.22;
+          ctx.strokeStyle = `rgba(${c3}, ${(al * 0.72).toFixed(3)})`;
+          ctx.lineWidth = Math.max(1, lw * 0.58);
+          ctx.beginPath();
+          ctx.moveTo(ix0 + (ix1 - ix0) * 0.14, iy0 + (iy1 - iy0) * 0.14);
+          ctx.lineTo(ix1 - (ix1 - ix0) * 0.14, iy1 - (iy1 - iy0) * 0.14);
+          ctx.stroke();
+        }
+      } else if (item.kind === "atom") {
+        const r = ((item.small ? 2.5 : 3.2) + depth * (item.small ? 2.4 : 3.3)) * scale;
+        const al = (0.28 + depth * 0.62) * item.baseA;
+        const col = item.warm ? "184, 121, 74" : c1;
+        ctx.fillStyle = `rgba(${col}, ${al.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(item.p.x, item.p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        if (depth > 0.32) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${((depth - 0.25) * 0.85 * item.baseA).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(item.p.x - r * 0.3, item.p.y - r * 0.3, r * 0.38, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // 3D glossy volumetric capsules
+    cfg.capsules.forEach((cp, idx) => {
+      if (mobile && idx === 0 && cfg.hideFirstOnMobile) return;
+      const cx = w * cp.xr + lx * 0.85 + Math.cos(tVal * 0.72 + idx) * 6;
+      const cy = h * cp.yr + ly * 0.85 + Math.sin(tVal * 0.8 + idx * 1.3) * 7;
+      const len = cp.len * scale, th = cp.th * scale;
+      const veil = cfg.veil ? cfg.veil(cx, cy, w, h, mobile) : 1;
+      const ca = (mobile ? 0.34 : 0.62) * veil;
+      const tiltY = 0.86 + 0.14 * Math.cos(tVal * 0.8 + idx);
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(cp.rot + Math.sin(tVal * cp.spd + idx) * 0.16);
+      ctx.scale(1, tiltY);
+
+      // Soft ambient drop shadow
+      ctx.save();
+      ctx.translate(1.5, 3);
+      drawPillPath(len, th);
+      ctx.fillStyle = `rgba(${c1}, ${(ca * 0.16).toFixed(3)})`;
+      ctx.fill();
+      ctx.restore();
+
+      // Volumetric cylindrical capsule shading
+      const grad = ctx.createLinearGradient(0, -th * 0.5, 0, th * 0.5);
+      grad.addColorStop(0, `rgba(255, 255, 255, ${(ca * 0.88).toFixed(3)})`);
+      grad.addColorStop(0.35, `rgba(232, 224, 244, ${(ca * 0.82).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${c2}, ${(ca * 0.42).toFixed(3)})`);
+      drawPillPath(len, th);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Shaded purple half
+      ctx.save();
+      drawPillPath(len, th);
+      ctx.clip();
+      const gHalf = ctx.createLinearGradient(0, -th * 0.5, 0, th * 0.5);
+      gHalf.addColorStop(0, `rgba(${c3}, ${(ca * 0.48).toFixed(3)})`);
+      gHalf.addColorStop(0.45, `rgba(${c1}, ${(ca * 0.68).toFixed(3)})`);
+      gHalf.addColorStop(1, `rgba(74, 48, 112, ${(ca * 0.82).toFixed(3)})`);
+      ctx.fillStyle = gHalf;
+      ctx.fillRect(0, -th * 0.5, len * 0.52, th);
+      ctx.restore();
+
+      drawPillPath(len, th);
+      ctx.strokeStyle = `rgba(${c1}, ${(ca * 0.68).toFixed(3)})`;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      // Glossy highlight arc along upper capsule rim
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(ca * 0.85).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.2, th * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.30, -th * 0.24);
+      ctx.lineTo(len * 0.28, -th * 0.24);
+      ctx.stroke();
+      ctx.restore();
+    });
+  };
+
+  const onVis = () => {
+    if (document.visibilityState === "visible" && visible && !raf && !reduced && canvas.isConnected) {
+      lastTs = 0;
+      raf = requestAnimationFrame(tick);
+    }
+  };
+  document.addEventListener?.("visibilitychange", onVis);
+
+  const cleanup = () => {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    ro?.disconnect?.();
+    io?.disconnect?.();
+    sec?.removeEventListener?.("pointermove", onMove);
+    document.removeEventListener?.("visibilitychange", onVis);
+  };
+
+  const tick = ts => {
+    if (!canvas.isConnected) return cleanup();
+    if (!visible || document.visibilityState === "hidden") {
+      raf = 0;
+      lastTs = 0;
+      return;
+    }
+    const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
+    lastTs = ts;
+    phase += dt * 0.85;
+    mx += (tx - mx) * 0.075;
+    my += (ty - my) * 0.075;
+    drawFrame(phase);
+    raf = requestAnimationFrame(tick);
+  };
+
+  drawFrame(phase);
+  canvas.classList.add("is-ready");
+  if (!reduced) raf = requestAnimationFrame(tick);
+}
+
+function initOverviewMolecular(scope = document) {
+  mountMolecularCanvas("#overviewMolCanvas", "#overview", scope, {
+    phase: 0.35,
+    colors: ["106, 76, 147", "124, 92, 176", "139, 108, 184"],
+    mobileEdge: false,
+    hideFirstOnMobile: false,
+    veil: (x, y, w, h, mobile) => mobile
+      ? (y < h * 0.48 && x > w * 0.10 && x < w * 0.90 ? 0.38 : 0.78)
+      : (x > w * 0.08 && x < w * 0.48 && y > h * 0.22 && y < h * 0.76 ? 0.34 : 0.95),
+    rings: [
+      { xr: 0.06, yr: 0.22, rad: 34, spd: 0.24, alt: false },
+      { xr: 0.33, yr: 0.14, rad: 25, spd: -0.30, alt: true },
+      { xr: 0.085, yr: 0.80, rad: 38, spd: -0.22, alt: false },
+      { xr: 0.36, yr: 0.88, rad: 23, spd: 0.28, alt: true }
+    ],
+    capsules: [
+      { xr: 0.04, yr: 0.52, len: 28, th: 12, rot: -0.52, spd: 0.48 },
+      { xr: 0.22, yr: 0.90, len: 22, th: 10, rot: 0.42, spd: -0.52 },
+      { xr: 0.44, yr: 0.24, len: 20, th: 9, rot: -0.35, spd: 0.40 }
+    ]
+  });
+}
+
+function initTestimonialsMolecular(scope = document) {
+  mountMolecularCanvas("#testimonialsMolCanvas", "#testimonials", scope, {
+    phase: 0.5,
+    colors: ["106, 76, 147", "124, 92, 176", "139, 108, 184"],
+    mobileEdge: true,
+    hideFirstOnMobile: true,
+    rings: [
+      { xr: 0.095, yr: 0.28, rad: 44, spd: 0.22, alt: false },
+      { xr: 0.135, yr: 0.64, rad: 28, spd: -0.28, alt: true },
+      { xr: 0.875, yr: 0.26, rad: 48, spd: -0.20, alt: false },
+      { xr: 0.845, yr: 0.68, rad: 23, spd: 0.26, alt: true }
+    ],
+    capsules: [
+      { xr: 0.20, yr: 0.46, len: 34, th: 14, rot: -0.52, spd: 0.45 },
+      { xr: 0.06, yr: 0.78, len: 24, th: 10, rot: 0.42, spd: -0.55 },
+      { xr: 0.78, yr: 0.50, len: 30, th: 13, rot: 0.48, spd: 0.40 }
+    ]
+  });
+}
+
 function initReactBits(scope = document) {
+  initLandingDna(scope);
+  initOverviewMolecular(scope);
+  initTestimonialsMolecular(scope);
   const g = globalThis.gsap;
   if (!g || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
   if (!gsapPluginsReady && globalThis.ScrollTrigger) {
@@ -3842,6 +4512,20 @@ const actions = {
     if (!canEdit() || !loc || places().length <= 1 || state.meds.some(m => m.location === loc)) return;
     commit(`removed empty place ${loc}`, () => { state.locations = state.locations.filter(l => l !== loc); delete state.placeKinds[loc]; }, `${loc} removed`);
   },
+  delBarcode(id, b) {
+    const bc = b?.dataset?.barcode;
+    if (!canEdit() || !bc || !state.barcodeMap?.[bc]) return;
+    commit(`removed saved barcode ${bc}`, () => { delete state.barcodeMap[bc]; }, "Saved barcode removed");
+  },
+  printSheet() {
+    const hh = currentHousehold();
+    const groups = places().map(loc => {
+      const meds = state.meds.filter(m => m.location === loc);
+      return meds.length ? `<div class="print-room"><h3>${esc(placeLabel(loc))} (${meds.length})</h3><ul class="lines">${meds.map(m => `<li><span><strong>${esc(m.name)}</strong>${m.strength ? ` ${esc(m.strength)}` : ""} &bull; ${m.qty} ${esc(unitLabel(m.unit))}</span><small class="muted">${t("Exp")}: ${fmtExp(m)}</small></li>`).join("")}</ul></div>` : "";
+    }).filter(Boolean).join("");
+    openDialog(`<div class="row between" style="margin-bottom:.65rem"><h2 style="margin:0">${t("Fridge & cupboard sheet")}</h2><div class="row" style="gap:.4rem"><button type="button" class="btn sm" data-act="printNow">${t("Print")}</button><button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button></div></div><p class="muted" style="margin-top:0">${esc(hh?.name || "MediShelf")} &bull; ${fmtDay(Date.now())}</p>${groups || `<p class="muted">${t("No medicines in cabinet yet.")}</p>`}`);
+  },
+  printNow: () => { try { window.print(); } catch (e) { } },
   copylist: () => copy(buildShoppingText(), "Shopping list copied"),
   copyListImg: () => copyShoppingImage(),
   copyCode: (id, b) => copy(b?.dataset.code || "", "Family code copied"),
@@ -3882,7 +4566,23 @@ const actions = {
     copy(url, "Household link copied (photos omitted to keep link short)");
   },
   backup: () => copy(JSON.stringify(state), "Backup copied"),
-  restore() { openDialog(`<h2>${t("Restore backup")}</h2><p>Paste a MediShelf backup. It replaces what is here now.</p><textarea id="paste" rows="8" style="width:100%" aria-label="Backup text"></textarea><div class="row between"><button class="btn quiet" data-act="close">${t("Cancel")}</button><button class="btn" data-act="doRestore">Restore</button></div>`); },
+  downloadBackup() {
+    try {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `medishelf-backup-${localToday()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      toast(t("Backup file downloaded"));
+    } catch (e) {
+      copy(JSON.stringify(state), "Backup copied");
+    }
+  },
+  restore() { openDialog(`<div class="row between" style="margin-bottom:.5rem"><h2 style="margin:0">${t("Restore backup")}</h2><button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button></div><label class="settings-file-label">${t("Choose backup file (.json)")}<input type="file" id="restoreFile" accept=".json,application/json"></label><p class="muted" style="font-size:var(--fs-xs);margin:.6rem 0 .3rem">${t("Or paste backup text below:")}</p><textarea id="paste" rows="7" style="width:100%" aria-label="Backup text"></textarea><div class="row between" style="margin-top:.75rem"><button type="button" class="btn quiet" data-act="close">${t("Cancel")}</button><button type="button" class="btn" data-act="doRestore">${t("Restore backup")}</button></div>`); },
   doRestore() {
     try {
       const d = JSON.parse($("#paste").value);
@@ -4300,6 +5000,10 @@ document.addEventListener("keydown", e => {
 });
 document.addEventListener("change", e => {
   if (!session || !state) return;
+  if (e.target.id === "restoreFile") {
+    const file = e.target.files?.[0];
+    if (file) file.text().then(txt => { const ta = $("#paste", dlg); if (ta) ta.value = txt; }).catch(() => { });
+  }
   if (e.target.id === "who") { state.me = +e.target.value; run = null; save(); render(); }
   if (e.target.dataset.kind) {
     if (!canEdit()) return;
