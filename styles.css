@@ -1479,7 +1479,7 @@ ul.lines.compact-log .log-date {
 .page-top {
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: var(--r-lg);
   padding: 1.35rem 1.45rem;
   margin-bottom: 1.1rem;
   box-shadow: var(--shadow-sm)
@@ -5226,7 +5226,15 @@ body.landing main {
   .page-top,
   .info-spotlight-hero {
     padding: 1rem 1.05rem;
-    border-radius: 16px
+    border-radius: var(--r-lg)
+  }
+
+  .ph-filter-row:has(.ph-search-box.is-open) {
+    flex-wrap: wrap
+  }
+
+  .ph-filter-row:has(.ph-search-box.is-open) .ph-search-box.is-open {
+    width: 100%
   }
 
   .info-hero-head h2 {

@@ -517,7 +517,8 @@ const HI = {
   "Quick status filters": "त्वरित फ़िल्टर", "Join": "जुड़ें",
   "Barcode / QR (optional)": "बारकोड / QR (ज़रूरी नहीं)",
   "Add a common pack in one tap, or use + on the jar card.": "एक टैप में आम दवा जोड़ें, या जार कार्ड पर + दबाएँ।",
-  "Could not save. Browser storage is full or blocked.": "सेव नहीं हो सका। ब्राउज़र स्टोरेज भरा या बंद हो सकता है।"
+  "Could not save. Browser storage is full or blocked.": "सेव नहीं हो सका। ब्राउज़र स्टोरेज भरा या बंद हो सकता है।",
+  "Saved on this browser only — use Continue with Google below for multi-device cloud sync.": "सिर्फ इसी ब्राउज़र पर सेव होगा — सभी फ़ोन/कंप्यूटर में सिंक के लिए नीचे Google से जुड़ें।"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -1325,8 +1326,11 @@ function renderHomeFilteredSection() {
       </div>
     </div>`;
   }
+  const countMeta = list.length > shown.length
+    ? (lang === "hi" ? `(${shown.length} / ${list.length})` : `(${shown.length} of ${list.length})`)
+    : `(${list.length})`;
   return `<div class="ph-packs-head">
-      <h2>${label} <small class="muted">(${list.length})</small></h2>
+      <h2>${label} <small class="muted">${countMeta}</small></h2>
       <a href="#cabinet" class="btn quiet sm">${t("Open cabinet")} &rarr;</a>
     </div>
     ${shown.length
@@ -1416,10 +1420,10 @@ const views = {
             ${hh?.code ? `<div class="code-line"><span>${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
             ${logHtml}
           </section>
-          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 28, duration: 0.58, delay: 0.14 })}>
+          ${state.meds.length ? `<section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 28, duration: 0.58, delay: 0.14 })}>
             <h2>${t("Opened bottle clocks")}</h2>
             ${clocksHtml}
-          </section>
+          </section>` : ""}
           <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 28, duration: 0.58, delay: 0.18 })}>
             <div class="home-panel-head">
               <h2>${t("Storage places & shelf check")}</h2>
@@ -1600,7 +1604,6 @@ const views = {
     const curMe = me();
     const editCount = state.members.filter(m => m.role === "edit").length;
     const canToggleCurRole = canEdit() && (curMe.role === "view" || editCount > 1);
-    const care = state.careContact || { doctor: "", phone: "" };
     return `<div class="home-head" style="margin-bottom:1rem" ${ac({ trigger: "mount", distance: 24, duration: 0.5, blur: 3 })}>
         <div>
           <h1 data-rb="blur-text">${t("Settings")}</h1>
@@ -1681,24 +1684,12 @@ const views = {
           </div>
           <div class="setting-row">
             <div style="width:100%">
-              <strong>${t("Emergency & doctor contact")}</strong>
-              <small>${lang === "hi" ? "होम पेज पर जल्दी दिखने के लिए सेव करें।" : "Shown on your Home card for quick family access."}</small>
-              <form id="careContactForm" class="doctor-form">
-                <label class="doctor-field"><span>${t("Doctor or clinic name")}</span><input name="doctor" placeholder="${t("e.g. Dr. Mehta Clinic")}" value="${esc(care.doctor || "")}" maxlength="48" ${lock()}></label>
-                <label class="doctor-field"><span>${t("Phone / helpline")}</span><input name="phone" placeholder="${t("e.g. 98765 43210")}" value="${esc(care.phone || "")}" maxlength="24" ${lock()}></label>
-                <button class="btn sm" ${lock()}>${t("Save contact")}</button>
-              </form>
-            </div>
-          </div>
-          <div class="setting-row">
-            <div style="width:100%">
               <strong>${t("Backup & household data")}</strong>
               <small>${t("Move your cabinet to another device or save a JSON copy.")}</small>
               <div class="row" style="margin-top:.65rem">
                 <button type="button" class="btn quiet sm" data-act="shareCabinet">${t("Copy link")}</button>
                 <button type="button" class="btn quiet sm" data-act="backup">${t("Copy backup")}</button>
                 <button type="button" class="btn quiet sm" data-act="restore" ${lock()}>${t("Restore backup")}</button>
-                <button type="button" class="btn quiet sm" data-act="signOut">${t("Sign out")}</button>
                 <button type="button" class="btn danger sm" data-act="clear" ${lock()}>${t("Remove all medicines")}</button>
                 ${session?.type !== "demo" ? `<button type="button" class="btn danger sm" data-act="deleteAccount">${t("Delete account")}</button>` : ""}
               </div>
@@ -1738,6 +1729,7 @@ function authMarkup() {
       <label class="full">${t("Password")}<input name="password" type="password" required minlength="4" maxlength="60" autocomplete="current-password"></label>
       <p class="auth-err" role="alert">${esc(authErr)}</p>
       <button class="btn full" ${authBusy ? "disabled" : ""}>${authBusy === "login" ? `<span class="btn-spin" aria-hidden="true"></span> ${t("Signing in...")}` : t("Sign in")}</button>
+      <small class="muted full" style="text-align:center">${t("Saved on this browser only — use Continue with Google below for multi-device cloud sync.")}</small>
     </form>` : authMode === "code" ? `<form id="codeLoginForm" class="auth-form">
       <label class="full">${t("Family code")}<input name="code" required maxlength="10" placeholder="${t("6-char code")}" style="text-transform:uppercase;letter-spacing:.12em;font-weight:700"></label>
       <label class="full">${t("Your name (optional)")}<input name="memberName" maxlength="40" placeholder="${t("e.g. Dadaji or Meera")}"></label>
@@ -1751,6 +1743,7 @@ function authMarkup() {
       <label class="full">${t("Join household code (optional)")}<input name="joinCode" maxlength="10" placeholder="${t("6-char code")}"></label>
       <p class="auth-err" role="alert">${esc(authErr)}</p>
       <button class="btn full" ${authBusy ? "disabled" : ""}>${authBusy === "signup" ? `<span class="btn-spin" aria-hidden="true"></span> ${t("Creating...")}` : t("Create account")}</button>
+      <small class="muted full" style="text-align:center">${t("Saved on this browser only — use Continue with Google below for multi-device cloud sync.")}</small>
     </form>`}
     <div class="auth-divider">${t("or")}</div>
     <button type="button" class="btn btn-google" data-act="googleSignIn" style="margin-bottom:.75rem" ${authBusy ? "disabled" : ""}>
