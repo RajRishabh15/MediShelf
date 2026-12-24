@@ -852,7 +852,7 @@ body:not(.landing) .top {
   display: grid;
   grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
   gap: 1.45rem;
-  align-items: stretch
+  align-items: start
 }
 
 .ph-spot-col,
@@ -863,9 +863,20 @@ body:not(.landing) .top {
   min-width: 0
 }
 
-.ph-spot-col>.panel:last-child,
-.ph-right-col>.panel:last-child {
-  flex: 1
+.home-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem;
+  padding-bottom: .45rem;
+  margin-bottom: .25rem;
+  border-bottom: 1px solid var(--stone)
+}
+
+.home-panel-head h2 {
+  border: 0;
+  padding: 0;
+  margin: 0
 }
 
 .ph-packs-sec {
@@ -2159,6 +2170,12 @@ ul.lines.compact-log .log-date {
   border-color: rgba(255, 138, 101, .55)
 }
 
+.spot-badge.empty {
+  background: rgba(255, 255, 255, .14);
+  color: rgba(255, 255, 255, .86);
+  border-color: rgba(255, 255, 255, .28)
+}
+
 .spot-meter {
   height: .34rem;
   background: rgba(255, 255, 255, .24);
@@ -2349,6 +2366,17 @@ ul.lines.compact-log .log-date {
   grid-template-columns: repeat(auto-fill, minmax(min(16.5rem, 100%), 1fr));
   gap: 1rem;
   perspective: 1100px
+}
+
+.check-places-dlg {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem
+}
+
+@media (max-width:34rem) {
+  .check-places-dlg {
+    grid-template-columns: minmax(0, 1fr)
+  }
 }
 
 .check-card {
@@ -5449,7 +5477,7 @@ body.landing main {
   flex-wrap: wrap;
   gap: .55rem;
   align-items: flex-end;
-  background: var(--cream);
+  background: var(--inside);
   border: 1.5px solid var(--line);
   border-radius: 14px;
   padding: .75rem .9rem;
@@ -5559,7 +5587,7 @@ body.landing main {
   visibility: hidden;
   pointer-events: none;
   transition: opacity .22s ease, transform .22s cubic-bezier(.22, 1, .36, 1);
-  z-index: 40
+  z-index: 55
 }
 
 #toast.show {

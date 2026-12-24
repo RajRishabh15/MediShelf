@@ -510,7 +510,14 @@ const HI = {
   "Prescriptions": "पर्ची वाली", "All packs": "सभी दवाएँ", "Matching packs": "चुनी हुई दवाएँ",
   "Search medicines or salts...": "दवा या साल्ट का नाम लिखें...", "No packs match this filter": "इस श्रेणी में अभी कोई दवा नहीं है",
   "Scan": "स्कैन", "Add medicine to stock": "स्टॉक में नई दवा जोड़ें", "Household stock": "घर का स्टॉक",
-  "Tap to add your first medicine": "शुरू करने के लिए पहली दवा जोड़ें"
+  "Tap to add your first medicine": "शुरू करने के लिए पहली दवा जोड़ें",
+  "Storage places & shelf check": "दवा की जगहें और शेल्फ जाँच",
+  "Check shelves": "शेल्फ जाँचें", "Another shelf": "दूसरी जगह", "Done": "हो गया",
+  "Empty cabinet": "कैबिनेट खाली है", "Empty": "खाली", "Search": "खोजें",
+  "Quick status filters": "त्वरित फ़िल्टर", "Join": "जुड़ें",
+  "Barcode / QR (optional)": "बारकोड / QR (ज़रूरी नहीं)",
+  "Add a common pack in one tap, or use + on the jar card.": "एक टैप में आम दवा जोड़ें, या जार कार्ड पर + दबाएँ।",
+  "Could not save. Browser storage is full or blocked.": "सेव नहीं हो सका। ब्राउज़र स्टोरेज भरा या बंद हो सकता है।"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -802,15 +809,17 @@ function featuredStockCard(compact = false) {
   const iss = issues();
   const lowOnlyCount = state.meds.filter(m => isLow(m) || m.qty <= 0).length;
   const hasExpired = state.meds.some(isExpired);
-  const badgeTone = !total ? "ok" : (hasExpired || lowOnlyCount) ? "bad" : iss.length ? "warn" : "ok";
-  const badgeLabel = !total ? t("Healthy") : iss.length ? `${iss.length} ${t("flagged")}` : t("Healthy");
+  const badgeTone = !total ? "empty" : (hasExpired || lowOnlyCount) ? "bad" : iss.length ? "warn" : "ok";
+  const badgeLabel = !total ? t("Empty") : iss.length ? `${iss.length} ${t("flagged")}` : t("Healthy");
   const okCount = Math.max(0, total - iss.length);
-  const pct = total ? Math.max(8, Math.round((okCount / total) * 100)) : 100;
-  const pillLabel = lowOnlyCount
-    ? (lang === "hi" ? `${lowOnlyCount} ${t("Low stock")}` : `${lowOnlyCount} ${t(lowOnlyCount === 1 ? "Low stock" : "Low stocks")}`)
-    : iss.length
-      ? (lang === "hi" ? `${iss.length} ${t("flagged")}` : `${iss.length} ${t("flagged")}`)
-      : t("All stocked");
+  const pct = total ? Math.max(8, Math.round((okCount / total) * 100)) : 0;
+  const pillLabel = !total
+    ? t("Empty cabinet")
+    : lowOnlyCount
+      ? (lang === "hi" ? `${lowOnlyCount} ${t("Low stock")}` : `${lowOnlyCount} ${t(lowOnlyCount === 1 ? "Low stock" : "Low stocks")}`)
+      : iss.length
+        ? (lang === "hi" ? `${iss.length} ${t("flagged")}` : `${iss.length} ${t("flagged")}`)
+        : t("All stocked");
   const summaryLine = total
     ? (lang === "hi"
       ? `${total} ${t(total === 1 ? "item" : "items")} &bull; ${allPlaces.length} ${t("places")}`
@@ -1358,6 +1367,15 @@ const views = {
       }).join("")}</div>`
       : `<div class="empty-note"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>${t("No drops or syrups marked opened yet.")}</span></div>`;
 
+    const placesHtml = `<div class="open-clock-list rb-anim-list">${places().map((loc, i) => {
+      const cnt = state.meds.filter(m => m.location === loc).length;
+      const c = state.checks?.[loc];
+      return `<a href="#home" class="open-clock-row rb-anim-item" data-rb="tilt-card" data-tilt-max="4" data-open-check="${i}">
+          <div class="row between"><span><strong>${esc(placeLabel(loc))}</strong></span><span class="tag info">${cnt} ${t(cnt === 1 ? "item" : "items")}</span></div>
+          <small class="muted">${t(kindLabels[placeKind(loc)])} &bull; ${c ? `${t("Checked")} ${fmtDay(c.at)}` : t("Not checked yet")}</small>
+        </a>`;
+    }).join("")}</div>`;
+
     const dupList = duplicates();
     const dupWarn = dupList.length
       ? `<div class="banner warn" style="margin:0"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. ${t("Taking both together can mean a double dose.")}</div>`
@@ -1402,6 +1420,13 @@ const views = {
             <h2>${t("Opened bottle clocks")}</h2>
             ${clocksHtml}
           </section>
+          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 28, duration: 0.58, delay: 0.18 })}>
+            <div class="home-panel-head">
+              <h2>${t("Storage places & shelf check")}</h2>
+              <button type="button" class="btn quiet sm" data-act="openCheckDlg" ${state.meds.length && canEdit() ? "" : "disabled"}>${t("Check shelves")}</button>
+            </div>
+            ${placesHtml}
+          </section>
         </div>
       </div>`;
   },
@@ -1409,6 +1434,15 @@ const views = {
   cabinet() {
     statusFilter = "all";
     const total = state.meds.length, ppl = peopleList();
+    const placesHtml = `<div class="open-clock-list rb-anim-list">${places().map((loc, i) => {
+      const cnt = state.meds.filter(m => m.location === loc).length;
+      const c = state.checks?.[loc];
+      return `<a href="#home" class="open-clock-row rb-anim-item" data-rb="tilt-card" data-tilt-max="4" data-open-check="${i}">
+          <div class="row between"><span><strong>${esc(placeLabel(loc))}</strong></span><span class="tag info">${cnt} ${t(cnt === 1 ? "item" : "items")}</span></div>
+          <small class="muted">${t(kindLabels[placeKind(loc)])} &bull; ${c ? `${t("Checked")} ${fmtDay(c.at)}` : t("Not checked yet")}</small>
+        </a>`;
+    }).join("")}</div>`;
+
     const dupList = duplicates();
     const dupHtml = dupList.length
       ? `<div class="banner warn" style="margin:0"><strong>${t("Same salt in more than one pack")}:</strong> ${dupList.map(([r, a]) => `${esc(refText(r).name)} (${a.map(m => esc(m.name)).join(" + ")})`).join("; ")}. ${t("Taking both together can mean a double dose.")}</div>`
@@ -1560,26 +1594,6 @@ const views = {
     <div id="infoGrid">${views.infoCards()}</div>`;
   },
 
-  check() {
-    if (run && run.i < run.ids.length) {
-      const m = byId(run.ids[run.i]);
-      if (!m) { run.i++; return views.check(); }
-      return `<div class="page-top" ${ac({ trigger: "mount", distance: 22, duration: 0.45 })}><h1>${t("Shelf check")}: ${esc(placeLabel(run.loc))}</h1><div class="bar-track"><i style="width:${run.i / run.ids.length * 100}%"></i></div>
-        <p class="muted" style="margin:0">${lang === "hi" ? `पैक ${run.i + 1} / ${run.ids.length} — मिली तो दाएँ, नहीं मिली तो बाएँ स्वाइप करें।` : `Pack ${run.i + 1} of ${run.ids.length}. Swipe right if it is there, left if it is not.`}</p></div>
-        <div class="deck" ${ac({ trigger: "mount", distance: 28, scale: 0.96, duration: 0.5 })}><div class="swipe" id="card"><span class="verdict yes">${t("It is here")}</span><span class="verdict no">${t("Not found")}</span>
-          ${packArt(m)}<h2>${esc(m.name)} ${esc(m.strength)}</h2><p>${lang === "hi" ? `पैक पर एक्सपायरी तारीख <strong>${fmtExp(m)}</strong> होनी चाहिए` : `Expiry on the pack should read <strong>${fmtExp(m)}</strong>`}</p>${tags(m)}
-          <div class="stepper"><button class="btn quiet" data-step="-1" aria-label="One fewer">−</button><output id="count">${run.count}</output><button class="btn quiet" data-step="1" aria-label="One more">+</button></div>
-          <p class="muted">${esc(unitLabel(m.unit))} ${t("counted")}</p></div></div>
-        <div class="row" style="justify-content:center;margin-top:2rem"><button class="btn danger" data-act="missing">${t("Not found")}</button><button class="btn" data-act="here">${t("It is here")}</button><button class="btn quiet" data-act="skip">${t("Skip")}</button><button class="btn quiet" data-act="back" ${run.i ? "" : "disabled"}>${t("Back one")}</button></div>`;
-    }
-    const done = run ? `<div class="panel" style="text-align:center" ${ac({ trigger: "mount", distance: 28, scale: 0.96, duration: 0.55 })}><span class="stamp">${t("Checked")}</span><h2 style="margin-top:1rem">${esc(placeLabel(run.loc))}</h2><p style="margin-inline:auto">${lang === "hi" ? `${run.ok} मिलीं, ${run.missing.length} नहीं मिलीं, ${run.skipped} छोड़ी गईं।` : `${run.ok} confirmed, ${run.missing.length} not found, ${run.skipped} skipped.`}</p>${run.missing.length ? `<p style="margin-inline:auto">${lang === "hi" ? "इन्हें खोजें:" : "Look for:"} <strong>${run.missing.map(m => esc(m.name)).join(", ")}</strong></p><div class="row" style="justify-content:center;margin-top:.6rem">${run.missing.map(m => `<button class="btn quiet sm" data-open="${m.id}">${t("Open")} ${esc(m.name)}</button>`).join("")}</div>` : ""}</div>` : "";
-    return `<div class="page-top" ${ac({ trigger: "mount", distance: 26, duration: 0.55, blur: 3 })}><h1 data-rb="blur-text">${t("Shelf check")}</h1><p class="subhead" style="margin:0">${t("Stand at one storage place and go through its packs, one card at a time.")}</p></div>${done}
-      <div class="check-places" ${ac({ trigger: "mount", distance: 34, duration: 0.62, stagger: 0.06, delay: 0.06 })}>${places().map((loc, i) => {
-      const n = state.meds.filter(m => m.location === loc).length, c = state.checks[loc];
-      return `<button class="care-card check-card rb-spotlight" data-rb="tilt-card" data-tilt-max="7" data-check="${i}" ${n && canEdit() ? "" : "disabled"}><div class="care-card-top"><span class="care-ico">${placeArt(loc)}</span><span class="check-go" aria-hidden="true">&rarr;</span></div><h3>${esc(placeLabel(loc))}</h3><p>${lang === "hi" ? `${n} जाँचनी हैं` : `${n} to check`} &bull; ${c ? `${t("Checked")} ${fmtDay(c.at)}` : t("Not checked yet")}</p></button>`;
-    }).join("")}</div>`;
-  },
-
   settings() {
     const colour = i => ["#0b6b4f", "#8b522c", "#2f5d9e", "#6a4c93", "#a5333b"][i % 5];
     const hh = currentHousehold();
@@ -1694,7 +1708,7 @@ const views = {
       </div>`;
   }
 };
-const TABS = [["home", "Home"], ["cabinet", "Cabinet"], ["info", "Info"], ["check", "Check"], ["settings", "Settings"]];
+const TABS = [["home", "Home"], ["cabinet", "Cabinet"], ["info", "Info"], ["settings", "Settings"]];
 function tabArt(k) {
   const svgs = {
     home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9 20v-6h6v6"/>',
@@ -1705,7 +1719,7 @@ function tabArt(k) {
   };
   return `<svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${svgs[k] || ""}</svg>`;
 }
-const current = () => { const h = location.hash.split("=")[0].slice(1); if (h === "alerts") return "cabinet"; return views[h] ? h : h === "family" ? "settings" : "home"; };
+const current = () => { const h = location.hash.split("=")[0].slice(1); if (h === "alerts") return "cabinet"; if (h === "family") return "settings"; return views[h] ? h : "home"; };
 
 function authMarkup() {
   const titleKey = authMode === "signup" ? "Create account" : authMode === "code" ? "Family code" : "Sign in";
@@ -3277,12 +3291,67 @@ async function performDeleteAccount(deletesHousehold) {
   }
 }
 
-/* ---------- shelf check ---------- */
+/* ---------- shelf check (box window UI) ---------- */
+function checkModalHtml() {
+  if (run && run.i < run.ids.length) {
+    let m = byId(run.ids[run.i]);
+    while (run.i < run.ids.length && !m) { run.i++; m = byId(run.ids[run.i]); }
+    if (m) {
+      return `<div class="row between" style="margin-bottom:.65rem;gap:.5rem">
+          <h2 style="margin:0">${t("Shelf check")}: ${esc(placeLabel(run.loc))}</h2>
+          <div class="row" style="gap:.4rem">
+            <button type="button" class="btn quiet sm" data-act="checkShelves">${t("Another shelf")}</button>
+            <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
+          </div>
+        </div>
+        <div class="bar-track"><i style="width:${run.i / run.ids.length * 100}%"></i></div>
+        <p class="muted" style="margin:.45rem 0 0">${lang === "hi" ? `पैक ${run.i + 1} / ${run.ids.length} — मिली तो दाएँ, नहीं मिली तो बाएँ स्वाइप करें।` : `Pack ${run.i + 1} of ${run.ids.length}. Swipe right if it is there, left if it is not.`}</p>
+        <div class="deck"><div class="swipe" id="card"><span class="verdict yes">${t("It is here")}</span><span class="verdict no">${t("Not found")}</span>
+          ${packArt(m)}<h2>${esc(m.name)} ${esc(m.strength)}</h2><p>${lang === "hi" ? `पैक पर एक्सपायरी तारीख <strong>${fmtExp(m)}</strong> होनी चाहिए` : `Expiry on the pack should read <strong>${fmtExp(m)}</strong>`}</p>${tags(m)}
+          <div class="stepper"><button type="button" class="btn quiet sm" data-step="-1" aria-label="One fewer">&minus;</button><output id="count">${run.count}</output><button type="button" class="btn quiet sm" data-step="1" aria-label="One more">+</button></div>
+          <p class="muted">${esc(unitLabel(m.unit))} ${t("counted")}</p></div></div>
+        <div class="row" style="justify-content:center;margin-top:1.35rem;gap:.45rem">
+          <button type="button" class="btn danger sm" data-act="missing">${t("Not found")}</button>
+          <button type="button" class="btn sm" data-act="here">${t("It is here")}</button>
+          <button type="button" class="btn quiet sm" data-act="skip">${t("Skip")}</button>
+          <button type="button" class="btn quiet sm" data-act="back" ${run.i ? "" : "disabled"}>${t("Back one")}</button>
+        </div>`;
+    }
+  }
+  if (run) {
+    return `<div class="row between" style="margin-bottom:.75rem">
+        <h2 style="margin:0">${t("Shelf check")}</h2>
+        <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
+      </div>
+      <div style="text-align:center;padding:.5rem 0">
+        <span class="stamp">${t("Checked")}</span>
+        <h2 style="margin-top:1rem">${esc(placeLabel(run.loc))}</h2>
+        <p style="margin-inline:auto">${lang === "hi" ? `${run.ok} मिलीं, ${run.missing.length} नहीं मिलीं, ${run.skipped} छोड़ी गईं।` : `${run.ok} confirmed, ${run.missing.length} not found, ${run.skipped} skipped.`}</p>
+        ${run.missing.length ? `<p style="margin-inline:auto">${lang === "hi" ? "इन्हें खोजें:" : "Look for:"} <strong>${run.missing.map(m => esc(m.name)).join(", ")}</strong></p><div class="row" style="justify-content:center;margin-top:.6rem">${run.missing.map(m => `<button type="button" class="btn quiet sm" data-open="${m.id}">${t("Open")} ${esc(m.name)}</button>`).join("")}</div>` : ""}
+        <div class="row" style="justify-content:center;margin-top:1.15rem">
+          <button type="button" class="btn quiet sm" data-act="checkShelves">${t("Another shelf")}</button>
+          <button type="button" class="btn sm" data-act="close">${t("Done")}</button>
+        </div>
+      </div>`;
+  }
+  return `<div class="row between" style="margin-bottom:.45rem">
+      <h2 style="margin:0">${t("Shelf check")}</h2>
+      <button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button>
+    </div>
+    <p class="muted" style="margin:0 0 .9rem">${t("Stand at one storage place and go through its packs, one card at a time.")}</p>
+    <div class="check-places check-places-dlg">${places().map((loc, i) => {
+    const n = state.meds.filter(m => m.location === loc).length, c = state.checks?.[loc];
+    return `<button type="button" class="care-card check-card" data-check="${i}" ${n && canEdit() ? "" : "disabled"}><div class="care-card-top"><span class="care-ico">${placeArt(loc)}</span><span class="check-go" aria-hidden="true">&rarr;</span></div><h3>${esc(placeLabel(loc))}</h3><p>${lang === "hi" ? `${n} जाँचनी हैं` : `${n} to check`} &bull; ${c ? `${t("Checked")} ${fmtDay(c.at)}` : t("Not checked yet")}</p></button>`;
+  }).join("")}</div>`;
+}
+function showCheckModal() {
+  openDialog(checkModalHtml());
+}
 function startCheck(loc) {
   const ids = state.meds.filter(m => m.location === loc).map(m => m.id);
   if (!ids.length) return toast("Nothing stored in " + loc);
   run = { loc, ids, i: 0, ok: 0, skipped: 0, missing: [], history: [], count: byId(ids[0]).qty };
-  render();
+  showCheckModal();
 }
 function answerCard(kind) {
   if (!run || run.i >= run.ids.length || run.busy) return;
@@ -3290,9 +3359,11 @@ function answerCard(kind) {
   run.history.push({ state: JSON.stringify(state), ok: run.ok, skipped: run.skipped, missing: run.missing.map(x => ({ ...x })), count: run.count });
   run.busy = true;
   const card = $("#card"), dir = kind === "here" ? 1 : kind === "missing" ? -1 : 0;
-  card.style.transition = "transform .25s, opacity .25s";
-  card.style.transform = dir ? `translateX(${dir * 130}%) rotate(${dir * 18}deg)` : "translateY(-40px)";
-  card.style.opacity = 0;
+  if (card) {
+    card.style.transition = "transform .25s, opacity .25s";
+    card.style.transform = dir ? `translateX(${dir * 130}%) rotate(${dir * 18}deg)` : "translateY(-40px)";
+    card.style.opacity = 0;
+  }
   if (kind === "here") { if (run.count !== m.qty) logIt(`counted ${m.name}: ${run.count} ${m.unit} (was ${m.qty})`); m.qty = run.count; run.ok++; beep(520, 880); }
   if (kind === "missing") { run.missing.push({ id: m.id, name: m.name }); logIt(`could not find ${m.name} in ${run.loc}`); beep(260, 140, .18); }
   if (kind === "skip") run.skipped++;
@@ -3303,7 +3374,7 @@ function answerCard(kind) {
     const done = run.i >= run.ids.length;
     if (done) state.checks[run.loc] = { at: Date.now(), who: me().name, skipped: run.skipped };
     else run.count = byId(run.ids[run.i])?.qty ?? 0;
-    save(); render();
+    save(); render(); showCheckModal();
     if (done) { confetti();[523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, f, .18), i * 130)); }
   }, 250);
 }
@@ -3511,7 +3582,9 @@ const actions = {
     showForm(null, b.dataset.ref);
   },
   edit: id => showForm(id),
-  close: () => dlg.close(),
+  close: () => { run = null; dlg.close(); },
+  openCheckDlg: () => { run = null; showCheckModal(); },
+  checkShelves: () => { run = null; showCheckModal(); },
   read: (id, b) => readAloud(id, b),
   readRef: (id, b) => readRef(b.dataset.ref, b),
   flip: (id, b) => { window.speechSynthesis?.cancel(); showMed(id, !b.dataset.back, true); },
@@ -3570,8 +3643,8 @@ const actions = {
   sharelist: () => shareText(buildShoppingText()),
   here: () => answerCard("here"), missing: () => answerCard("missing"), skip: () => answerCard("skip"),
   back() {
-    if (run.busy || !run.history.length) return;
-    const h = run.history.pop(); state = JSON.parse(h.state); Object.assign(run, { ok: h.ok, skipped: h.skipped, missing: h.missing, count: h.count }); run.i--; save(); render();
+    if (!run || run.busy || !run.history.length) return;
+    const h = run.history.pop(); state = JSON.parse(h.state); Object.assign(run, { ok: h.ok, skipped: h.skipped, missing: h.missing, count: h.count }); run.i--; save(); render(); showCheckModal();
   },
   shareCabinet() {
     const light = { ...state, meds: state.meds.map(m => ({ ...m, photo: "" })), log: state.log.slice(0, 10) };
@@ -3674,7 +3747,7 @@ document.addEventListener("touchmove", e => { if (drag?.on) e.preventDefault(); 
 document.addEventListener("contextmenu", e => { if (e.target.closest("[data-drag]")) e.preventDefault(); });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") endDrag(false);
-  if (session && state && current() === "check" && run && !dlg.open && canEdit() && !e.target.closest("input,select")) {
+  if (session && state && run && dlg.open && $("#card", dlg) && canEdit() && !e.target.closest("input,select")) {
     if (e.key === "ArrowRight") answerCard("here");
     if (e.key === "ArrowLeft") answerCard("missing");
   }
@@ -3961,6 +4034,12 @@ document.addEventListener("click", e => {
   if (d.move) { const id = openId; move(id, places()[+d.move]); return showMed(id); }
   if (d.step) { run.count = Math.max(0, run.count + +d.step); $("#count").value = run.count; return beep(500 + 100 * +d.step, 500, .05); }
   if (d.member) { state.me = +d.member; save(); return render(); }
+  if (d.openCheck !== undefined) {
+    e.preventDefault();
+    const loc = places()[+d.openCheck];
+    if (!canEdit() || !loc || !state.meds.some(m => m.location === loc)) { run = null; return showCheckModal(); }
+    return startCheck(loc);
+  }
   if (d.check) return startCheck(places()[+d.check]);
   if (d.act) { e.preventDefault(); actions[d.act](+d.id, b); }
 });
