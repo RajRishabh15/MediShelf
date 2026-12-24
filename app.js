@@ -509,7 +509,8 @@ const HI = {
   "Hello,": "नमस्ते,", "Good morning!": "सुप्रभात!", "Good afternoon!": "नमस्कार!", "Good evening!": "शुभ संध्या!",
   "Prescriptions": "पर्ची वाली", "All packs": "सभी दवाएँ", "Matching packs": "चुनी हुई दवाएँ",
   "Search medicines or salts...": "दवा या साल्ट का नाम लिखें...", "No packs match this filter": "इस श्रेणी में अभी कोई दवा नहीं है",
-  "Scan": "स्कैन"
+  "Scan": "स्कैन", "Add medicine to stock": "स्टॉक में नई दवा जोड़ें", "Household stock": "घर का स्टॉक",
+  "Tap to add your first medicine": "शुरू करने के लिए पहली दवा जोड़ें"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -796,39 +797,41 @@ function cardStudioImg(m) {
   return "assets/med-tablets.jpg?v=2";
 }
 function featuredStockCard(compact = false) {
-  const lowMeds = state.meds.filter(m => isLow(m) || isExpired(m) || isSoon(m));
+  const total = state.meds.length;
+  const allPlaces = places();
+  const iss = issues();
   const lowOnlyCount = state.meds.filter(m => isLow(m) || m.qty <= 0).length;
-  const ranked = [...state.meds].sort((a, b) => {
-    const score = x => (isExpired(x) ? 4 : isLow(x) ? 3 : isSoon(x) ? 2 : 0) + (1 - Math.min(1, x.qty / capOf(x)));
-    return score(b) - score(a);
-  });
-  const focus = ranked[0] || null;
-  const badgeTone = !focus ? "ok" : isExpired(focus) || isLow(focus) ? "bad" : isSoon(focus) ? "warn" : "ok";
-  const badgeLabel = !focus ? "Healthy" : isExpired(focus) ? "Expired" : isLow(focus) ? "Critical" : isSoon(focus) ? "Expiring" : "Healthy";
-  const cap = focus ? capOf(focus) : 10;
-  const pct = focus ? Math.max(8, Math.min(100, Math.round((focus.qty / cap) * 100))) : 100;
+  const hasExpired = state.meds.some(isExpired);
+  const badgeTone = !total ? "ok" : (hasExpired || lowOnlyCount) ? "bad" : iss.length ? "warn" : "ok";
+  const badgeLabel = !total ? t("Healthy") : iss.length ? `${iss.length} ${t("flagged")}` : t("Healthy");
+  const okCount = Math.max(0, total - iss.length);
+  const pct = total ? Math.max(8, Math.round((okCount / total) * 100)) : 100;
   const pillLabel = lowOnlyCount
     ? (lang === "hi" ? `${lowOnlyCount} ${t("Low stock")}` : `${lowOnlyCount} ${t(lowOnlyCount === 1 ? "Low stock" : "Low stocks")}`)
-    : lowMeds.length
-      ? (lang === "hi" ? `${lowMeds.length} ${t("flagged")}` : `${lowMeds.length} ${t("flagged")}`)
+    : iss.length
+      ? (lang === "hi" ? `${iss.length} ${t("flagged")}` : `${iss.length} ${t("flagged")}`)
       : t("All stocked");
+  const summaryLine = total
+    ? (lang === "hi"
+      ? `${total} ${t(total === 1 ? "item" : "items")} &bull; ${allPlaces.length} ${t("places")}`
+      : `${total} ${t(total === 1 ? "item" : "items")} across ${allPlaces.length} ${allPlaces.length === 1 ? "place" : "places"}`)
+    : t("Tap to add your first medicine");
+  const glassInner = `<div class="spot-glass-head">
+      <div class="spot-glass-title">
+        <strong>${canEdit() ? t("Add medicine to stock") : t("Household stock")}</strong>
+        <small>${summaryLine}</small>
+      </div>
+      <span class="spot-badge ${badgeTone}">${esc(badgeLabel)}</span>
+    </div>
+    <div class="spot-meter"><i class="${badgeTone}" style="width:${pct}%"></i></div>`;
   return `<section class="stock-spotlight ${compact ? "is-compact" : ""} rb-spotlight" data-rb="tilt-card" data-tilt-max="4" ${ac({ trigger: "mount", distance: 30, duration: 0.58 })}>
     <img src="assets/med-jar-hero.jpg" alt="" class="stock-spot-bg" aria-hidden="true">
     <div class="stock-spot-scrim" aria-hidden="true"></div>
     <div class="stock-spot-top">
       <span class="spot-pill"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 2a10 10 0 1 0 10 10H12V2Z" opacity=".92"/></svg><span>${esc(pillLabel)}</span></span>
-      ${canEdit() ? `<button type="button" class="spot-add-btn" data-act="add" aria-label="${t("Add medicine")}" title="${t("Add medicine")}">+</button>` : ""}
+      ${canEdit() ? `<button type="button" class="btn sm btn-ico spot-add-btn" data-act="add" aria-label="${t("Add medicine")}" title="${t("Add medicine")}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>` : ""}
     </div>
-    ${focus ? `<button type="button" class="spot-glass" data-open="${focus.id}">
-      <div class="spot-glass-head">
-        <div class="spot-glass-title">
-          <strong>${esc(focus.name)}${focus.strength ? ` <span>${esc(focus.strength)}</span>` : ""}</strong>
-          <small>${t("Stock")}: ${focus.qty} ${esc(unitLabel(focus.unit))} &bull; ${t("Alert at")}: ${focus.low}</small>
-        </div>
-        <span class="spot-badge ${badgeTone}">${t(badgeLabel)}</span>
-      </div>
-      <div class="spot-meter"><i class="${badgeTone}" style="width:${pct}%"></i></div>
-    </button>` : `<div class="spot-glass static"><div class="spot-glass-title"><strong>${t("Ready for your first pack")}</strong><small>${t("Tap + above to stock your cabinet")}</small></div></div>`}
+    ${canEdit() ? `<a href="#home" class="spot-glass" data-act="add">${glassInner}</a>` : `<div class="spot-glass static">${glassInner}</div>`}
   </section>`;
 }
 function homePackItem(m) {
@@ -841,7 +844,7 @@ function homePackItem(m) {
   const sub = `${esc(m.strength || formLabel(m.form))} &bull; ${fmtExp(m)}`;
   return `<div class="slot rb-anim-item">
     <div class="item pack-card ${m.rx ? "rx" : ""} ${isExpired(m) ? "expired" : ""}" data-rb="tilt-card" data-tilt-max="7">
-      <button type="button" class="pack-open-btn" data-open="${m.id}">
+      <a href="#home" class="pack-open-link" data-open="${m.id}">
         <span class="pack-thumb is-studio">
           <img class="pack-studio-img" src="${esc(cardStudioImg(m))}" alt="" loading="lazy" draggable="false">
           <span class="pack-thumb-scrim" aria-hidden="true"></span>
@@ -855,9 +858,9 @@ function homePackItem(m) {
           <strong>${esc(m.name)}</strong>
           <span class="pack-meta">${sub}</span>
         </span>
-      </button>
+      </a>
       ${canEdit() ? `<div class="pack-quick-bar">
-        <button type="button" class="btn quiet sm quick-shop-btn" data-shop-toggle="${m.id}" aria-pressed="${inShop}" title="${t(inShop ? "In list" : "+ List")}">${inShop ? `&#10003; ${t("In list")}` : t("+ List")}</button>
+        <button type="button" class="btn ${inShop ? "" : "quiet "}sm quick-shop-btn" data-shop-toggle="${m.id}" aria-pressed="${inShop}" title="${t(inShop ? "In list" : "+ List")}">${inShop ? `&#10003; ${t("In list")}` : t("+ List")}</button>
         ${canTake ? `<button type="button" class="btn quiet sm quick-use-btn" data-quick-use="${m.id}" title="${t("Used 1")}" aria-label="Take 1 of ${esc(m.name)}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg><span>${t("Take")}</span></button>` : ""}
       </div>` : ""}
     </div>
@@ -874,7 +877,7 @@ function item(m) {
     : `${m.qty} ${esc(unitLabel(m.unit))} &bull; ${fmtExp(m)}`;
   return `<div class="slot rb-anim-item">
     <div class="item pack-card ${m.rx ? "rx" : ""} ${isExpired(m) ? "expired" : ""} ${found}" data-drag="${m.id}" data-rb="tilt-card" data-tilt-max="7">
-      <button type="button" class="pack-open-btn" data-open="${m.id}">
+      <a href="#cabinet" class="pack-open-link" data-open="${m.id}">
         <span class="pack-thumb">
           <span class="art">${packArt(m)}</span>
           ${pTag}${m.rx ? `<span class="rx-stamp">Rx</span>` : ""}
@@ -883,7 +886,7 @@ function item(m) {
           <strong>${esc(m.name)}</strong>
           <span class="pack-meta">${sub}</span>
         </span>
-      </button>
+      </a>
       ${canEdit() ? `<div class="pack-quick-bar">
         <button type="button" class="btn quiet sm quick-shop-btn" data-shop-toggle="${m.id}" aria-pressed="${inShop}" title="${t(inShop ? "In list" : "+ List")}">${inShop ? `&#10003; ${t("In list")}` : t("+ List")}</button>
         ${canTake ? `<button type="button" class="btn quiet sm quick-use-btn" data-quick-use="${m.id}" title="${t("Used 1")}" aria-label="Take 1 of ${esc(m.name)}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg><span>${t("Take")}</span></button>` : ""}
@@ -1289,7 +1292,6 @@ function homeFilteredMeds() {
   const score = x => (isExpired(x) ? 4 : isLow(x) ? 3 : isSoon(x) ? 2 : 0) + (1 - Math.min(1, x.qty / capOf(x)));
   return state.meds.filter(m => {
     const okF = homeFilter === "all"
-      || (homeFilter === "rx" && !!m.rx)
       || (homeFilter === "low" && (isLow(m) || m.qty <= 0))
       || (homeFilter === "soon" && (isSoon(m) || isExpired(m)));
     if (!okF) return false;
@@ -1301,10 +1303,9 @@ function homeFilteredMeds() {
 function renderHomeFilteredSection() {
   const list = homeFilteredMeds();
   const shown = list.slice(0, 4);
-  const label = homeFilter === "rx" ? t("Prescriptions")
-    : homeFilter === "low" ? t("Low stock")
-      : homeFilter === "soon" ? t("Expiring soon")
-        : t("Matching packs");
+  const label = homeFilter === "low" ? t("Low stock")
+    : homeFilter === "soon" ? t("Expiring soon")
+      : t("Matching packs");
   if (!state.meds.length && canEdit()) {
     return `<div class="empty-start">
       <div><strong>${t("Start your household cabinet in 30 seconds")}</strong><p class="muted" style="margin:.2rem 0 0">${t("Add a common pack in one tap, or use + on the jar card.")}</p></div>
@@ -1324,7 +1325,11 @@ function renderHomeFilteredSection() {
       : `<div class="panel"><p class="muted" style="margin:0">${t("No packs match this filter")}</p></div>`}`;
 }
 function refreshHomeFiltered() {
-  $$("[data-ph-filter]").forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.phFilter === homeFilter)));
+  $$("[data-ph-filter]").forEach(btn => {
+    const active = btn.dataset.phFilter === homeFilter;
+    btn.className = active ? "btn sm" : "btn quiet sm";
+    btn.setAttribute("aria-pressed", String(active));
+  });
   const box = $("#phHomePacksWrap");
   if (!box) return;
   box.innerHTML = renderHomeFilteredSection();
@@ -1345,11 +1350,11 @@ const views = {
         const pct = Math.min(100, Math.round((op.daysAgo / op.limit) * 100));
         const tone = op.expiredByOpen ? "bad" : op.soonByOpen ? "warn" : "";
         const badge = op.expiredByOpen ? `<span class="tag bad">${t("Opened expired")}</span>` : `<span class="tag ${op.soonByOpen ? "warn" : "ok"}">${lang === "hi" ? `${op.left} दिन बाकी` : `${op.left}d left`}</span>`;
-        return `<button type="button" class="open-clock-row rb-anim-item" data-rb="tilt-card" data-tilt-max="4" data-open="${m.id}">
+        return `<a href="#home" class="open-clock-row rb-anim-item" data-rb="tilt-card" data-tilt-max="4" data-open="${m.id}">
             <div class="row between"><span><strong>${esc(m.name)}</strong> <small class="muted">&bull; ${esc(placeLabel(m.location))}</small></span>${badge}</div>
             <div class="open-clock-track"><i class="${tone}" style="width:${pct}%"></i></div>
             <small class="muted">${lang === "hi" ? `खुलने के ${op.daysAgo} / ${op.limit} दिन` : `${op.daysAgo} of ${op.limit} days since opened`}</small>
-          </button>`;
+          </a>`;
       }).join("")}</div>`
       : `<div class="empty-note"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>${t("No drops or syrups marked opened yet.")}</span></div>`;
 
@@ -1367,16 +1372,15 @@ const views = {
         <h1 class="ph-greet">${timeGreeting()}</h1>
         <div class="ph-filter-row">
           <div class="ph-search-box ${homeSearchOpen || homeQuery ? "is-open" : ""}" id="phSearchBox">
-            <button type="button" class="ph-search-circle" id="phSearchToggle" data-ph-search="1" aria-label="${t("Search")}" aria-expanded="${homeSearchOpen || !!homeQuery}">
+            <button type="button" class="btn sm btn-ico ph-search-circle" id="phSearchToggle" data-ph-search="1" aria-label="${t("Search")}" aria-expanded="${homeSearchOpen || !!homeQuery}">
               <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
             </button>
             <input type="search" id="phHomeSearch" class="ph-search-input" placeholder="${t("Search medicines or salts...")}" aria-label="${t("Search medicines or salts...")}" value="${esc(homeQuery)}" tabindex="${homeSearchOpen || homeQuery ? "0" : "-1"}">
           </div>
           <div class="ph-chip-strip" role="group" aria-label="${t("Quick status filters")}">
-            <button type="button" class="ph-chip" data-ph-filter="all" aria-pressed="${homeFilter === "all"}">${t("All packs")}</button>
-            <button type="button" class="ph-chip" data-ph-filter="rx" aria-pressed="${homeFilter === "rx"}">${t("Prescriptions")}</button>
-            <button type="button" class="ph-chip" data-ph-filter="low" aria-pressed="${homeFilter === "low"}">${t("Low stock")}</button>
-            <button type="button" class="ph-chip" data-ph-filter="soon" aria-pressed="${homeFilter === "soon"}">${t("Expiring soon")}</button>
+            <button type="button" class="${homeFilter === "all" ? "btn sm" : "btn quiet sm"}" data-ph-filter="all" aria-pressed="${homeFilter === "all"}">${t("All packs")}</button>
+            <button type="button" class="${homeFilter === "low" ? "btn sm" : "btn quiet sm"}" data-ph-filter="low" aria-pressed="${homeFilter === "low"}">${t("Low stock")}</button>
+            <button type="button" class="${homeFilter === "soon" ? "btn sm" : "btn quiet sm"}" data-ph-filter="soon" aria-pressed="${homeFilter === "soon"}">${t("Expiring soon")}</button>
           </div>
         </div>
       </section>
@@ -1384,19 +1388,19 @@ const views = {
         <div class="ph-spot-col">
           ${featuredStockCard(false)}
           ${dupWarn}
-          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 28, duration: 0.58, delay: 0.1 })}>
-            <h2>${t("Opened bottle clocks")}</h2>
-            ${clocksHtml}
-          </section>
-        </div>
-        <div class="ph-right-col">
           <section class="ph-packs-sec" id="phHomePacksWrap" ${ac({ trigger: "mount", distance: 26, duration: 0.55, delay: 0.06 })}>
             ${renderHomeFilteredSection()}
           </section>
-          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 28, duration: 0.58, delay: 0.14 })}>
+        </div>
+        <div class="ph-right-col">
+          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 28, duration: 0.58, delay: 0.1 })}>
             <h2>${t("Recent changes")}</h2>
             ${hh?.code ? `<div class="code-line"><span>${t("Family code")}: <strong>${esc(hh.code)}</strong></span><button type="button" class="btn quiet sm" data-act="copyCode" data-code="${esc(hh.code)}">${t("Copy code")}</button></div>` : ""}
             ${logHtml}
+          </section>
+          <section class="panel rb-spotlight" style="margin-top:0" ${ac({ trigger: "mount", distance: 28, duration: 0.58, delay: 0.14 })}>
+            <h2>${t("Opened bottle clocks")}</h2>
+            ${clocksHtml}
           </section>
         </div>
       </div>`;
@@ -3918,7 +3922,7 @@ document.addEventListener("click", e => {
     render();
     return triggerStageMotion(1);
   }
-  if (d.open) { beep(600, 760, .06); return showMed(+d.open); }
+  if (d.open) { e.preventDefault(); beep(600, 760, .06); return showMed(+d.open); }
   if (d.place) {
     const order = [...places().map((_, i) => String(i)), "all", "attn"];
     const prevIdx = order.indexOf(String(place));
@@ -3958,7 +3962,7 @@ document.addEventListener("click", e => {
   if (d.step) { run.count = Math.max(0, run.count + +d.step); $("#count").value = run.count; return beep(500 + 100 * +d.step, 500, .05); }
   if (d.member) { state.me = +d.member; save(); return render(); }
   if (d.check) return startCheck(places()[+d.check]);
-  if (d.act) actions[d.act](+d.id, b);
+  if (d.act) { e.preventDefault(); actions[d.act](+d.id, b); }
 });
 document.addEventListener("input", e => {
   if (!session || !state) return;

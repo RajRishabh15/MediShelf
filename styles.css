@@ -256,7 +256,7 @@ a {
 .head-avatar {
   width: 2.35rem;
   height: 2.35rem;
-  border-radius: 50%;
+  border-radius: var(--r-pill);
   background: #165448;
   color: #fff;
   font-size: var(--fs-sm);
@@ -271,14 +271,6 @@ a {
 
 .head-avatar:hover {
   transform: scale(1.06)
-}
-
-#signOut.signout-ico {
-  width: 2.5rem;
-  min-width: 2.5rem;
-  height: 2.5rem;
-  padding: 0;
-  color: var(--mute)
 }
 
 #signOut.signout-ico svg {
@@ -502,9 +494,15 @@ textarea:focus {
   flex: none
 }
 
-.btn[aria-pressed=true] {
+.btn.quiet[aria-pressed=true] {
   background: var(--green-soft);
   color: var(--green);
+  border-color: var(--green)
+}
+
+.btn.sm.quick-shop-btn {
+  background: var(--green);
+  color: #fff;
   border-color: var(--green)
 }
 
@@ -521,6 +519,15 @@ textarea:focus {
   min-height: 2.5rem;
   padding: .28rem .9rem;
   font-size: var(--fs-sm)
+}
+
+.btn.sm.btn-ico {
+  width: 2.5rem;
+  min-width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  justify-content: center;
+  flex: none
 }
 
 .seg {
@@ -757,59 +764,34 @@ body:not(.landing) .top {
 }
 
 .ph-search-box {
-  width: 2.85rem;
-  height: 2.85rem;
+  width: 2.5rem;
+  height: 2.5rem;
   border-radius: var(--r-pill);
-  border: 1px solid #121715;
-  background: #121715;
+  border: 1px solid var(--green);
+  background: var(--green);
   display: flex;
   align-items: center;
   flex: none;
   overflow: hidden;
-  box-shadow: 0 4px 14px rgba(18, 23, 21, .16);
+  box-shadow: var(--shadow-sm);
   transition: width .38s cubic-bezier(.22, 1, .36, 1), background .24s ease, border-color .24s ease, box-shadow .24s ease
 }
 
 .ph-search-box.is-open {
   width: min(17.5rem, calc(100vw - 2.2rem));
   background: #fff;
-  border-color: #165448;
-  box-shadow: 0 6px 18px rgba(22, 84, 72, .12)
+  border-color: var(--green);
+  box-shadow: var(--shadow-md)
 }
 
 .ph-search-box:focus-within.is-open {
-  box-shadow: 0 0 0 3px rgba(22, 84, 72, .14), 0 6px 18px rgba(22, 84, 72, .12)
-}
-
-.ph-search-circle {
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 50%;
-  border: 0;
-  background: transparent;
-  color: #fff;
-  display: grid;
-  place-items: center;
-  flex: none;
-  cursor: pointer;
-  transition: width .32s cubic-bezier(.22, 1, .36, 1), height .32s cubic-bezier(.22, 1, .36, 1), margin .32s ease, background .24s ease
-}
-
-.ph-search-box:hover:not(.is-open) {
-  background: #165448;
-  border-color: #165448
-}
-
-.ph-search-box.is-open .ph-search-circle {
-  width: 2.22rem;
-  height: 2.22rem;
-  margin-left: .26rem;
-  background: #165448
+  box-shadow: 0 0 0 3px rgba(22, 84, 72, .14), var(--shadow-md)
 }
 
 .ph-search-circle svg {
-  width: 1.12rem;
-  height: 1.12rem
+  width: 1.08rem;
+  height: 1.08rem;
+  flex: none
 }
 
 .ph-chip-strip {
@@ -828,33 +810,9 @@ body:not(.landing) .top {
   display: none
 }
 
-.ph-chip {
+.ph-chip-strip .btn {
   flex: none;
-  height: 2.75rem;
-  padding: 0 1.15rem;
-  border-radius: var(--r-pill);
-  border: 1px solid rgba(17, 60, 53, .08);
-  background: #fff;
-  color: #192420;
-  font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(17, 60, 53, .04);
-  transition: background .16s ease, color .16s ease, border-color .16s ease, transform .14s ease
-}
-
-.ph-chip:hover:not([aria-pressed="true"]) {
-  border-color: var(--green);
-  transform: translateY(-1px)
-}
-
-.ph-chip[aria-pressed="true"] {
-  background: #165448;
-  border-color: #165448;
-  color: #fff;
-  box-shadow: 0 6px 14px rgba(22, 84, 72, .22)
+  white-space: nowrap
 }
 
 .ph-search-box input.ph-search-input {
@@ -943,7 +901,7 @@ body:not(.landing) .top {
   height: 100%
 }
 
-.ph-pack-grid .pack-open-btn {
+.ph-pack-grid .pack-open-link {
   flex: 1
 }
 
@@ -1224,6 +1182,7 @@ body:not(.landing) .top {
   font: inherit;
   color: inherit;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   background: var(--wall);
   border: 1px solid var(--line);
@@ -1906,7 +1865,8 @@ ul.lines.compact-log .log-date {
   background: var(--paper);
   display: flex;
   flex-direction: column;
-  transform-style: preserve-3d;
+  overflow: hidden;
+  transform-style: flat;
   will-change: transform;
   transition: border-color .15s, box-shadow .15s, opacity .2s
 }
@@ -1916,11 +1876,12 @@ ul.lines.compact-log .log-date {
   box-shadow: 0 14px 30px rgba(17, 60, 53, .1)
 }
 
-.pack-open-btn {
+.pack-open-link {
   width: 100%;
   flex: 1;
   font: inherit;
   color: inherit;
+  text-decoration: none;
   cursor: pointer;
   background: transparent;
   border: 0;
@@ -1940,7 +1901,7 @@ ul.lines.compact-log .log-date {
   position: relative;
   background: #f3f6f3;
   border-bottom: 1px solid var(--line);
-  border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0;
+  border-radius: 0;
   transform-style: preserve-3d
 }
 
@@ -2033,10 +1994,10 @@ ul.lines.compact-log .log-date {
 /* Rich Botanical Featured Urgent Stock Spotlight Card */
 .stock-spotlight {
   position: relative;
-  border-radius: 1.75rem;
+  border-radius: var(--r-lg);
   overflow: hidden;
-  aspect-ratio: 4/3.6;
-  min-height: 20.5rem;
+  aspect-ratio: 4/3.15;
+  min-height: 18.5rem;
   padding: 1.15rem;
   display: flex;
   flex-direction: column;
@@ -2049,7 +2010,7 @@ ul.lines.compact-log .log-date {
 
 .stock-spotlight.is-compact {
   aspect-ratio: auto;
-  border-radius: 1.35rem;
+  border-radius: var(--r-lg);
   min-height: 15.2rem;
   padding: .95rem
 }
@@ -2105,28 +2066,10 @@ ul.lines.compact-log .log-date {
   flex: none
 }
 
-.spot-add-btn {
-  width: 2.35rem;
-  height: 2.35rem;
-  border-radius: var(--r-pill);
-  border: 1px solid rgba(255, 255, 255, .36);
-  background: rgba(255, 255, 255, .14);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  color: #fff;
-  font: inherit;
-  font-size: 1.25rem;
-  line-height: 1;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  transition: background .15s, border-color .15s, transform .15s
-}
-
-.spot-add-btn:hover {
-  background: rgba(255, 255, 255, .28);
-  border-color: #fff;
-  transform: scale(1.06)
+.spot-add-btn svg {
+  width: 1.08rem;
+  height: 1.08rem;
+  flex: none
 }
 
 .spot-glass {
@@ -2134,6 +2077,7 @@ ul.lines.compact-log .log-date {
   z-index: 2;
   width: 100%;
   text-align: left;
+  text-decoration: none;
   font: inherit;
   color: #fff;
   cursor: pointer;
@@ -4994,7 +4938,7 @@ body.landing main {
   .ph-dock-side {
     width: 2.85rem;
     height: 2.85rem;
-    border-radius: 50%;
+    border-radius: var(--r-pill);
     border: 1px solid rgba(17, 60, 53, .1);
     background: #fff;
     color: #141917;
@@ -5029,7 +4973,7 @@ body.landing main {
     position: relative;
     width: 2.5rem;
     height: 2.5rem;
-    border-radius: 50%;
+    border-radius: var(--r-pill);
     display: grid;
     place-items: center;
     color: rgba(255, 255, 255, .64);
@@ -5248,7 +5192,7 @@ body.landing main {
 
   .panel {
     padding: 1rem;
-    border-radius: 14px
+    border-radius: var(--r-lg)
   }
 
   .page-top,
