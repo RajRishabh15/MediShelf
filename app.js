@@ -1896,6 +1896,7 @@ function landingView() {
     </section>
 
     <section class="land-sec soft-band" id="overview">
+      <canvas class="molecular-bg-canvas" id="overviewMolCanvas" aria-hidden="true"></canvas>
       <div class="wrap land-intro-grid">
         <div ${ac({ distance: 34, tilt: 8, duration: 0.68, blur: 3, threshold: 0.12 })}>
           <p class="land-kicker">${hi ? "MediShelf क्यों" : "WHY MEDISHELF"}</p>
@@ -1979,6 +1980,7 @@ function landingView() {
     </section>
 
     <section class="land-sec" id="testimonials">
+      <canvas class="molecular-bg-canvas" id="testimonialsMolCanvas" aria-hidden="true"></canvas>
       <div class="wrap">
         <div class="land-sec-head center" ${ac({ distance: 30, duration: 0.6, blur: 3, threshold: 0.12 })}>
           <p class="land-kicker">${hi ? "रोज़मर्रा के उदाहरण" : "EVERYDAY MOMENTS"}</p>
@@ -2648,8 +2650,323 @@ function initLandingDna(scope = document) {
   if (!reduced) raf = requestAnimationFrame(tick);
 }
 
+function mountMolecularCanvas(canvasSel, hostSel, scope, cfg) {
+  const canvas = $(canvasSel, scope);
+  if (!canvas || canvas.dataset.molInit) return;
+  const ctx = canvas.getContext?.("2d");
+  if (!ctx) return;
+  canvas.dataset.molInit = "1";
+  const sec = canvas.closest(hostSel);
+  const reduced = !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+  let w = 0, h = 0, dpr = 1, raf = 0, visible = true;
+  let mx = 0, my = 0, tx = 0, ty = 0, lastTs = 0, phase = cfg.phase || 0.45;
+
+  const resize = () => {
+    const r = (sec || canvas).getBoundingClientRect?.();
+    w = Math.max(320, Math.round(r?.width || globalThis.innerWidth || 1200));
+    h = Math.max(320, Math.round(r?.height || 480));
+    dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  resize();
+
+  const onMove = e => {
+    const r = (sec || canvas).getBoundingClientRect?.();
+    if (!r?.width || !r?.height) return;
+    tx = ((e.clientX - r.left) / r.width - 0.5) * 2;
+    ty = ((e.clientY - r.top) / r.height - 0.5) * 2;
+  };
+  sec?.addEventListener?.("pointermove", onMove, { passive: true });
+  sec?.addEventListener?.("pointerleave", () => { tx = 0; ty = 0; }, { passive: true });
+
+  const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+  if (ro && sec) ro.observe(sec);
+  const io = typeof IntersectionObserver !== "undefined" ? new IntersectionObserver(entries => {
+    visible = !!entries[0]?.isIntersecting;
+    if (visible && !raf && !reduced) raf = requestAnimationFrame(tick);
+  }, { threshold: 0.02 }) : null;
+  if (io && sec) io.observe(sec);
+
+  const drawPillPath = (len, th) => {
+    const r = th * 0.5, hw = len * 0.5 - r;
+    ctx.beginPath();
+    ctx.moveTo(-hw, -r);
+    ctx.lineTo(hw, -r);
+    ctx.arc(hw, 0, r, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.lineTo(-hw, r);
+    ctx.arc(-hw, 0, r, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.closePath();
+  };
+
+  const drawFrame = tVal => {
+    ctx.clearRect(0, 0, w, h);
+    const mobile = w < 768;
+    const lx = mx * (mobile ? 5 : 14);
+    const ly = my * (mobile ? 4 : 10);
+    const scale = mobile ? 0.68 : 1;
+    const [c1, c2, c3] = cfg.colors;
+
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    const project3D = (vx, vy, vz, cosR, sinR, cosP, sinP, cosY, sinY, cx, cy) => {
+      const x1 = vx * cosR - vy * sinR;
+      const y1 = vx * sinR + vy * cosR;
+      const y2 = y1 * cosP - vz * sinP;
+      const z2 = y1 * sinP + vz * cosP;
+      const x3 = x1 * cosY + z2 * sinY;
+      const z3 = -x1 * sinY + z2 * cosY;
+      const persp = 320 / (320 - z3);
+      return { x: cx + x3 * persp, y: cy + y2 * persp, z: z3, persp };
+    };
+
+    const drawables = [];
+
+    cfg.rings.forEach((rg, idx) => {
+      const rx = mobile && cfg.mobileEdge ? (rg.xr < 0.5 ? 0.08 : 0.92) : rg.xr;
+      const cx = w * rx + lx * (0.65 + idx * 0.14) + Math.sin(tVal * 0.65 + idx * 1.2) * 7;
+      const cy = h * rg.yr + ly * (0.65 + idx * 0.14) + Math.cos(tVal * 0.55 + idx * 1.4) * 8;
+      const rad = rg.rad * scale;
+      const veil = cfg.veil ? cfg.veil(cx, cy, w, h, mobile) : 1;
+      const baseA = (mobile ? 0.36 : 0.72) * (rg.alt ? 0.9 : 1) * veil;
+
+      const roll = tVal * rg.spd + idx * 0.85;
+      const pitch = 0.42 + Math.sin(tVal * 0.46 + idx * 1.3) * 0.48 + my * 0.22;
+      const yaw = Math.cos(tVal * 0.38 + idx * 1.1) * 0.52 + mx * 0.28;
+      const cosR = Math.cos(roll), sinR = Math.sin(roll);
+      const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+      const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+
+      const verts = [];
+      for (let s = 0; s < 6; s++) {
+        const a = (s / 6) * Math.PI * 2;
+        verts.push(project3D(Math.cos(a) * rad, Math.sin(a) * rad, 0, cosR, sinR, cosP, sinP, cosY, sinY, cx, cy));
+      }
+      const centerP = project3D(0, 0, 0, cosR, sinR, cosP, sinP, cosY, sinY, cx, cy);
+
+      // 6 outer covalent bonds + alternating aromatic double bonds
+      for (let s = 0; s < 6; s++) {
+        const p0 = verts[s], p1 = verts[(s + 1) % 6];
+        const avgZ = (p0.z + p1.z) * 0.5;
+        drawables.push({ kind: "bond", p0, p1, z: avgZ, normZ: avgZ / (rad * 1.35), baseA, dbl: s % 2 === 0, centerP, alt: rg.alt });
+      }
+      // 2 small functional-group side branches so molecules look authentic like real drugs
+      [0, 3].forEach((vi, bi) => {
+        const a = (vi / 6) * Math.PI * 2 + (bi === 1 ? 0.22 : -0.18);
+        const tip = project3D(Math.cos(a) * rad * 1.46, Math.sin(a) * rad * 1.46, (bi === 0 ? 1 : -1) * rad * 0.22, cosR, sinR, cosP, sinP, cosY, sinY, cx, cy);
+        const base = verts[vi];
+        const avgZ = (base.z + tip.z) * 0.5;
+        drawables.push({ kind: "bond", p0: base, p1: tip, z: avgZ, normZ: avgZ / (rad * 1.45), baseA, dbl: false, alt: true });
+        drawables.push({ kind: "atom", p: tip, z: tip.z + 2, normZ: tip.z / (rad * 1.45), baseA, warm: bi === 0, small: true });
+      });
+      // 6 ring carbon atom spheres
+      verts.forEach((vp, s) => {
+        drawables.push({ kind: "atom", p: vp, z: vp.z + 2, normZ: vp.z / (rad * 1.35), baseA, warm: s === 1 && !rg.alt, small: false });
+      });
+    });
+
+    // Global painter's sort back-to-front just like the hero DNA helix
+    drawables.sort((u, v) => u.z - v.z);
+
+    for (const item of drawables) {
+      const depth = Math.max(0, Math.min(1, (item.normZ + 1) * 0.5));
+      if (item.kind === "bond") {
+        const al = (0.20 + depth * 0.48) * item.baseA;
+        const lw = (1.5 + depth * 2.1) * scale;
+        ctx.strokeStyle = item.alt ? `rgba(${c2}, ${al.toFixed(3)})` : `rgba(${c1}, ${al.toFixed(3)})`;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.moveTo(item.p0.x, item.p0.y);
+        ctx.lineTo(item.p1.x, item.p1.y);
+        ctx.stroke();
+
+        // Cylindrical specular ridge on bond stick
+        if (depth > 0.35) {
+          ctx.strokeStyle = `rgba(255, 255, 255, ${((depth - 0.3) * 0.55 * item.baseA).toFixed(3)})`;
+          ctx.lineWidth = lw * 0.34;
+          ctx.beginPath();
+          ctx.moveTo(item.p0.x, item.p0.y);
+          ctx.lineTo(item.p1.x, item.p1.y);
+          ctx.stroke();
+        }
+        // Inner aromatic double-bond line
+        if (item.dbl && item.centerP) {
+          const ix0 = item.p0.x + (item.centerP.x - item.p0.x) * 0.22;
+          const iy0 = item.p0.y + (item.centerP.y - item.p0.y) * 0.22;
+          const ix1 = item.p1.x + (item.centerP.x - item.p1.x) * 0.22;
+          const iy1 = item.p1.y + (item.centerP.y - item.p1.y) * 0.22;
+          ctx.strokeStyle = `rgba(${c3}, ${(al * 0.72).toFixed(3)})`;
+          ctx.lineWidth = Math.max(1, lw * 0.58);
+          ctx.beginPath();
+          ctx.moveTo(ix0 + (ix1 - ix0) * 0.14, iy0 + (iy1 - iy0) * 0.14);
+          ctx.lineTo(ix1 - (ix1 - ix0) * 0.14, iy1 - (iy1 - iy0) * 0.14);
+          ctx.stroke();
+        }
+      } else if (item.kind === "atom") {
+        const r = ((item.small ? 2.5 : 3.2) + depth * (item.small ? 2.4 : 3.3)) * scale;
+        const al = (0.28 + depth * 0.62) * item.baseA;
+        const col = item.warm ? "184, 121, 74" : c1;
+        ctx.fillStyle = `rgba(${col}, ${al.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(item.p.x, item.p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        if (depth > 0.32) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${((depth - 0.25) * 0.85 * item.baseA).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(item.p.x - r * 0.3, item.p.y - r * 0.3, r * 0.38, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // 3D glossy volumetric capsules
+    cfg.capsules.forEach((cp, idx) => {
+      if (mobile && idx === 0 && cfg.hideFirstOnMobile) return;
+      const cx = w * cp.xr + lx * 0.85 + Math.cos(tVal * 0.72 + idx) * 6;
+      const cy = h * cp.yr + ly * 0.85 + Math.sin(tVal * 0.8 + idx * 1.3) * 7;
+      const len = cp.len * scale, th = cp.th * scale;
+      const veil = cfg.veil ? cfg.veil(cx, cy, w, h, mobile) : 1;
+      const ca = (mobile ? 0.34 : 0.62) * veil;
+      const tiltY = 0.86 + 0.14 * Math.cos(tVal * 0.8 + idx);
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(cp.rot + Math.sin(tVal * cp.spd + idx) * 0.16);
+      ctx.scale(1, tiltY);
+
+      // Soft ambient drop shadow
+      ctx.save();
+      ctx.translate(1.5, 3);
+      drawPillPath(len, th);
+      ctx.fillStyle = `rgba(${c1}, ${(ca * 0.16).toFixed(3)})`;
+      ctx.fill();
+      ctx.restore();
+
+      // Volumetric cylindrical capsule shading
+      const grad = ctx.createLinearGradient(0, -th * 0.5, 0, th * 0.5);
+      grad.addColorStop(0, `rgba(255, 255, 255, ${(ca * 0.88).toFixed(3)})`);
+      grad.addColorStop(0.35, `rgba(232, 224, 244, ${(ca * 0.82).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${c2}, ${(ca * 0.42).toFixed(3)})`);
+      drawPillPath(len, th);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Shaded purple half
+      ctx.save();
+      drawPillPath(len, th);
+      ctx.clip();
+      const gHalf = ctx.createLinearGradient(0, -th * 0.5, 0, th * 0.5);
+      gHalf.addColorStop(0, `rgba(${c3}, ${(ca * 0.48).toFixed(3)})`);
+      gHalf.addColorStop(0.45, `rgba(${c1}, ${(ca * 0.68).toFixed(3)})`);
+      gHalf.addColorStop(1, `rgba(74, 48, 112, ${(ca * 0.82).toFixed(3)})`);
+      ctx.fillStyle = gHalf;
+      ctx.fillRect(0, -th * 0.5, len * 0.52, th);
+      ctx.restore();
+
+      drawPillPath(len, th);
+      ctx.strokeStyle = `rgba(${c1}, ${(ca * 0.68).toFixed(3)})`;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      // Glossy highlight arc along upper capsule rim
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(ca * 0.85).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.2, th * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.30, -th * 0.24);
+      ctx.lineTo(len * 0.28, -th * 0.24);
+      ctx.stroke();
+      ctx.restore();
+    });
+  };
+
+  const onVis = () => {
+    if (document.visibilityState === "visible" && visible && !raf && !reduced && canvas.isConnected) {
+      lastTs = 0;
+      raf = requestAnimationFrame(tick);
+    }
+  };
+  document.addEventListener?.("visibilitychange", onVis);
+
+  const cleanup = () => {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    ro?.disconnect?.();
+    io?.disconnect?.();
+    sec?.removeEventListener?.("pointermove", onMove);
+    document.removeEventListener?.("visibilitychange", onVis);
+  };
+
+  const tick = ts => {
+    if (!canvas.isConnected) return cleanup();
+    if (!visible || document.visibilityState === "hidden") {
+      raf = 0;
+      lastTs = 0;
+      return;
+    }
+    const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
+    lastTs = ts;
+    phase += dt * 0.85;
+    mx += (tx - mx) * 0.075;
+    my += (ty - my) * 0.075;
+    drawFrame(phase);
+    raf = requestAnimationFrame(tick);
+  };
+
+  drawFrame(phase);
+  canvas.classList.add("is-ready");
+  if (!reduced) raf = requestAnimationFrame(tick);
+}
+
+function initOverviewMolecular(scope = document) {
+  mountMolecularCanvas("#overviewMolCanvas", "#overview", scope, {
+    phase: 0.35,
+    colors: ["106, 76, 147", "124, 92, 176", "139, 108, 184"],
+    mobileEdge: false,
+    hideFirstOnMobile: false,
+    veil: (x, y, w, h, mobile) => mobile
+      ? (y < h * 0.48 && x > w * 0.10 && x < w * 0.90 ? 0.38 : 0.78)
+      : (x > w * 0.08 && x < w * 0.48 && y > h * 0.22 && y < h * 0.76 ? 0.34 : 0.95),
+    rings: [
+      { xr: 0.06, yr: 0.22, rad: 34, spd: 0.24, alt: false },
+      { xr: 0.33, yr: 0.14, rad: 25, spd: -0.30, alt: true },
+      { xr: 0.085, yr: 0.80, rad: 38, spd: -0.22, alt: false },
+      { xr: 0.36, yr: 0.88, rad: 23, spd: 0.28, alt: true }
+    ],
+    capsules: [
+      { xr: 0.04, yr: 0.52, len: 28, th: 12, rot: -0.52, spd: 0.48 },
+      { xr: 0.22, yr: 0.90, len: 22, th: 10, rot: 0.42, spd: -0.52 },
+      { xr: 0.44, yr: 0.24, len: 20, th: 9, rot: -0.35, spd: 0.40 }
+    ]
+  });
+}
+
+function initTestimonialsMolecular(scope = document) {
+  mountMolecularCanvas("#testimonialsMolCanvas", "#testimonials", scope, {
+    phase: 0.5,
+    colors: ["106, 76, 147", "124, 92, 176", "139, 108, 184"],
+    mobileEdge: true,
+    hideFirstOnMobile: true,
+    rings: [
+      { xr: 0.095, yr: 0.28, rad: 44, spd: 0.22, alt: false },
+      { xr: 0.135, yr: 0.64, rad: 28, spd: -0.28, alt: true },
+      { xr: 0.875, yr: 0.26, rad: 48, spd: -0.20, alt: false },
+      { xr: 0.845, yr: 0.68, rad: 23, spd: 0.26, alt: true }
+    ],
+    capsules: [
+      { xr: 0.20, yr: 0.46, len: 34, th: 14, rot: -0.52, spd: 0.45 },
+      { xr: 0.06, yr: 0.78, len: 24, th: 10, rot: 0.42, spd: -0.55 },
+      { xr: 0.78, yr: 0.50, len: 30, th: 13, rot: 0.48, spd: 0.40 }
+    ]
+  });
+}
+
 function initReactBits(scope = document) {
   initLandingDna(scope);
+  initOverviewMolecular(scope);
+  initTestimonialsMolecular(scope);
   const g = globalThis.gsap;
   if (!g || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
   if (!gsapPluginsReady && globalThis.ScrollTrigger) {
