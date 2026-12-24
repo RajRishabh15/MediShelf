@@ -528,7 +528,13 @@ const HI = {
   "Save a file, copy backup text, or share a cabinet link.": "बैकअप फ़ाइल सेव करें, कॉपी करें या घर का लिंक शेयर करें।",
   "Choose backup file (.json)": "बैकअप फ़ाइल चुनें (.json)",
   "Or paste backup text below:": "या नीचे बैकअप टेक्स्ट पेस्ट करें:",
-  "members": "सदस्य", "member": "सदस्य", "place": "जगह"
+  "members": "सदस्य", "member": "सदस्य", "place": "जगह",
+  "Saved barcodes": "सेव किए गए बारकोड", "Scan a box": "बॉक्स स्कैन करें",
+  "Scanned boxes you save appear here for 1-tap lookup next time.": "स्कैन करके सेव की गई दवाएँ यहाँ दिखेंगी ताकि अगली बार तुरंत मिल जाएँ।",
+  "Fridge & cupboard sheet": "अलमारी की प्रिंट शीट",
+  "Keep a clean paper copy of your medicines and rooms on the fridge.": "अपने घर की दवाओं की साफ़ लिस्ट प्रिंट करके फ्रिज या अलमारी पर लगाएँ।",
+  "Print sheet": "शीट प्रिंट करें",
+  "No medicines in cabinet yet.": "अलमारी में अभी कोई दवा नहीं है।"
 };
 
 const t = s => (lang === "hi" && HI[s]) || s;
@@ -1698,6 +1704,29 @@ const views = {
           return `<div class="place-setting-row"><span class="place-setting-left"><span class="place-setting-ico">${placeArt(loc)}</span><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted" style="display:inline">${cnt ? countLabel(cnt, "item", "items") : t("Empty")}</small></span></span>${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}<button type="button" class="btn quiet sm place-del-btn" data-act="delPlace" data-place-name="${esc(loc)}" ${delReason ? `disabled title="${esc(delReason)}"` : `title="${esc(t("Delete"))}"`} aria-label="${esc(`${t("Delete")} ${placeLabel(loc)}${delReason ? ` (${delReason})` : ""}`)}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></div>`;
         }).join("")}</div>
           </div>
+          ${(() => {
+            const savedCodes = Object.entries(state.barcodeMap || {});
+            return `<div class="settings-block">
+              <div class="row between" style="margin-bottom:.45rem">
+                <strong class="settings-sublabel" style="margin:0">${t("Saved barcodes")}</strong>
+                <button type="button" class="btn quiet sm" data-act="addScan" ${lock()}>${t("Scan a box")}</button>
+              </div>
+              <div class="settings-group">
+                ${savedCodes.length
+                  ? `<div class="settings-barcode-list">${savedCodes.slice(0, 4).map(([code, entry]) => `<div class="settings-barcode-chip"><span><strong>${esc(entry?.name || "Medicine")}</strong> <small class="muted">${esc(code)}</small></span>${canEdit() ? `<button type="button" class="btn quiet sm place-del-btn" data-act="delBarcode" data-barcode="${esc(code)}" title="${t("Remove")}" aria-label="${t("Remove")} ${esc(code)}">&times;</button>` : ""}</div>`).join("")}</div>`
+                  : `<small class="muted" style="display:block">${t("Scanned boxes you save appear here for 1-tap lookup next time.")}</small>`}
+              </div>
+            </div>`;
+          })()}
+          <div class="settings-block settings-panel-foot">
+            <div class="settings-group settings-print-card">
+              <div>
+                <strong>${t("Fridge & cupboard sheet")}</strong>
+                <small class="muted" style="display:block">${t("Keep a clean paper copy of your medicines and rooms on the fridge.")}</small>
+              </div>
+              <button type="button" class="btn quiet sm" data-act="printSheet">${t("Print sheet")}</button>
+            </div>
+          </div>
         </div>
 
         <div class="panel rb-spotlight" style="margin-top:0">
@@ -1751,7 +1780,7 @@ const views = {
             <strong class="settings-sublabel">${t("Backup & household data")}</strong>
             <div class="settings-group">
               <small class="muted" style="display:block">${t("Save a file, copy backup text, or share a cabinet link.")}</small>
-              <div class="row" style="margin-top:.6rem;gap:.45rem">
+              <div class="settings-backup-grid">
                 <button type="button" class="btn quiet sm" data-act="downloadBackup">${t("Save file")}</button>
                 <button type="button" class="btn quiet sm" data-act="shareCabinet">${t("Copy link")}</button>
                 <button type="button" class="btn quiet sm" data-act="backup">${t("Copy backup")}</button>
@@ -1759,7 +1788,7 @@ const views = {
               </div>
             </div>
           </div>
-          <div class="settings-danger-box">
+          <div class="settings-danger-box settings-panel-foot">
             <div class="row between" style="gap:.6rem">
               <strong class="settings-danger-title">${t("Danger zone")}</strong>
               <div class="row" style="gap:.45rem">
@@ -3913,6 +3942,20 @@ const actions = {
     if (!canEdit() || !loc || places().length <= 1 || state.meds.some(m => m.location === loc)) return;
     commit(`removed empty place ${loc}`, () => { state.locations = state.locations.filter(l => l !== loc); delete state.placeKinds[loc]; }, `${loc} removed`);
   },
+  delBarcode(id, b) {
+    const bc = b?.dataset?.barcode;
+    if (!canEdit() || !bc || !state.barcodeMap?.[bc]) return;
+    commit(`removed saved barcode ${bc}`, () => { delete state.barcodeMap[bc]; }, "Saved barcode removed");
+  },
+  printSheet() {
+    const hh = currentHousehold();
+    const groups = places().map(loc => {
+      const meds = state.meds.filter(m => m.location === loc);
+      return meds.length ? `<div class="print-room"><h3>${esc(placeLabel(loc))} (${meds.length})</h3><ul class="lines">${meds.map(m => `<li><span><strong>${esc(m.name)}</strong>${m.strength ? ` ${esc(m.strength)}` : ""} &bull; ${m.qty} ${esc(unitLabel(m.unit))}</span><small class="muted">${t("Exp")}: ${fmtExp(m)}</small></li>`).join("")}</ul></div>` : "";
+    }).filter(Boolean).join("");
+    openDialog(`<div class="row between" style="margin-bottom:.65rem"><h2 style="margin:0">${t("Fridge & cupboard sheet")}</h2><div class="row" style="gap:.4rem"><button type="button" class="btn sm" data-act="printNow">${t("Print")}</button><button type="button" class="btn quiet sm" data-act="close">${t("Close")}</button></div></div><p class="muted" style="margin-top:0">${esc(hh?.name || "MediShelf")} &bull; ${fmtDay(Date.now())}</p>${groups || `<p class="muted">${t("No medicines in cabinet yet.")}</p>`}`);
+  },
+  printNow: () => { try { window.print(); } catch (e) { } },
   copylist: () => copy(buildShoppingText(), "Shopping list copied"),
   copyListImg: () => copyShoppingImage(),
   copyCode: (id, b) => copy(b?.dataset.code || "", "Family code copied"),
