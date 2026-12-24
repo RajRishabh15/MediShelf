@@ -1872,6 +1872,7 @@ function landingView() {
   return `<div class="land-page">
     <section class="land-hero" id="top">
       <div class="hero-3d-wrap" aria-hidden="true">
+        <canvas class="hero-dna-canvas" id="heroDnaCanvas"></canvas>
         <div class="hero-3d-card c1" data-hero-depth="18">${packArt({ form: "Capsule", qty: 10, pack: 10 })}</div>
         <div class="hero-3d-card c2" data-hero-depth="-22">${placeArt("Kitchen cabinet")}</div>
       </div>
@@ -2396,7 +2397,259 @@ function swipeStageEl(el, dir = 1, dist = 28) {
 }
 window.addEventListener("resize", () => syncAllPillGliders(false));
 
+function initLandingDna(scope = document) {
+  const canvas = $("#heroDnaCanvas", scope);
+  if (!canvas || canvas.dataset.dnaInit) return;
+  const ctx = canvas.getContext?.("2d");
+  if (!ctx) return;
+  canvas.dataset.dnaInit = "1";
+  const hero = canvas.closest(".land-hero");
+  const reduced = !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+  let w = 0, h = 0, dpr = 1, raf = 0, visible = true;
+  let mx = 0, my = 0, tx = 0, ty = 0;
+  let lastTs = 0, phase = 0.65;
+
+  const resize = () => {
+    const r = (hero || canvas).getBoundingClientRect?.();
+    w = Math.max(320, Math.round(r?.width || globalThis.innerWidth || 1200));
+    h = Math.max(420, Math.round(r?.height || 680));
+    dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  resize();
+
+  const onMove = e => {
+    const r = (hero || canvas).getBoundingClientRect?.();
+    if (!r?.width || !r?.height) return;
+    tx = ((e.clientX - r.left) / r.width - 0.5) * 2;
+    ty = ((e.clientY - r.top) / r.height - 0.5) * 2;
+  };
+  hero?.addEventListener?.("pointermove", onMove, { passive: true });
+  hero?.addEventListener?.("pointerleave", () => { tx = 0; ty = 0; }, { passive: true });
+
+  const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+  if (ro && hero) ro.observe(hero);
+  const io = typeof IntersectionObserver !== "undefined" ? new IntersectionObserver(entries => {
+    visible = !!entries[0]?.isIntersecting;
+    if (visible && !raf && !reduced) raf = requestAnimationFrame(tick);
+  }, { threshold: 0.02 }) : null;
+  if (io && hero) io.observe(hero);
+
+  const cubic = (p0, p1, p2, p3, t) => {
+    const u = 1 - t;
+    const tt = t * t, uu = u * u;
+    const uuu = uu * u, ttt = tt * t;
+    const x = uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x;
+    const y = uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y;
+    const dx = 3 * uu * (p1.x - p0.x) + 6 * u * t * (p2.x - p1.x) + 3 * tt * (p3.x - p2.x);
+    const dy = 3 * uu * (p1.y - p0.y) + 6 * u * t * (p2.y - p1.y) + 3 * tt * (p3.y - p2.y);
+    const len = Math.hypot(dx, dy) || 1;
+    return { x, y, nx: -dy / len, ny: dx / len };
+  };
+
+  const drawFrame = currentPhase => {
+    ctx.clearRect(0, 0, w, h);
+    const mobile = w < 768;
+    const shiftX = mx * (mobile ? 6 : 16);
+    const shiftY = my * (mobile ? 4 : 10);
+
+    // Sweeping diagonal trajectory: desktop (top-right -> bottom-center-right), mobile (under Sign in -> bottom-left)
+    const p0 = mobile ? { x: w * 0.89 + shiftX * 0.4, y: -h * 0.02 } : { x: w * 0.855 + shiftX * 0.5, y: -h * 0.05 };
+    const p1 = mobile ? { x: w * 0.70 + shiftX * 0.8, y: h * 0.28 + shiftY } : { x: w * 0.775 + shiftX * 0.8, y: h * 0.30 + shiftY };
+    const p2 = mobile ? { x: w * 0.42 + shiftX, y: h * 0.62 + shiftY } : { x: w * 0.615 + shiftX, y: h * 0.63 + shiftY };
+    const p3 = mobile ? { x: w * 0.20 + shiftX * 0.6, y: h * 1.05 } : { x: w * 0.495 + shiftX * 0.6, y: h * 1.07 };
+
+    const SAMPLES = 128;
+    const RUNGS = 24;
+    const turns = mobile ? 2.85 : 3.35;
+    const baseAmp = mobile ? Math.min(36, Math.max(24, w * 0.088)) : Math.min(54, Math.max(30, w * 0.04));
+    const scrollTwist = (globalThis.scrollY || 0) * 0.0045;
+    const totalPhase = currentPhase + scrollTwist + mx * 0.25;
+    const baseAlpha = mobile ? 0.72 : 0.88;
+
+    const ptsA = [], ptsB = [];
+    for (let i = 0; i <= SAMPLES; i++) {
+      const t = i / SAMPLES;
+      const spine = cubic(p0, p1, p2, p3, t);
+      const theta = t * turns * Math.PI * 2 + totalPhase;
+      const amp = baseAmp * (0.82 + 0.18 * Math.sin(t * Math.PI));
+      const off = Math.sin(theta) * amp;
+      const zA = Math.cos(theta);
+      const zB = -zA;
+      // Softly feather opacity behind central headline/CTA zone to preserve crisp text contrast
+      const distCenter = Math.abs(spine.x - w * 0.5);
+      const inHeroBand = spine.y > h * 0.14 && spine.y < h * 0.66;
+      const veil = (inHeroBand && distCenter < (mobile ? w * 0.28 : 250)) ? 0.52 : 1;
+
+      ptsA.push({ x: spine.x + spine.nx * off, y: spine.y + spine.ny * off, z: zA, veil });
+      ptsB.push({ x: spine.x - spine.nx * off, y: spine.y - spine.ny * off, z: zB, veil });
+    }
+
+    const drawables = [];
+    // 1. Backbone segments
+    for (let i = 0; i < SAMPLES; i++) {
+      const a0 = ptsA[i], a1 = ptsA[i + 1];
+      drawables.push({ kind: "seg", p0: a0, p1: a1, z: (a0.z + a1.z) * 0.5, strand: 0, veil: (a0.veil + a1.veil) * 0.5 });
+      const b0 = ptsB[i], b1 = ptsB[i + 1];
+      drawables.push({ kind: "seg", p0: b0, p1: b1, z: (b0.z + b1.z) * 0.5, strand: 1, veil: (b0.veil + b1.veil) * 0.5 });
+    }
+    // 2. Nucleotide base-pair rungs & terminal beads
+    for (let r = 1; r < RUNGS; r++) {
+      const idx = Math.round((r / RUNGS) * SAMPLES);
+      const a = ptsA[idx], b = ptsB[idx];
+      if (!a || !b) continue;
+      drawables.push({ kind: "rung", a, b, z: (a.z + b.z) * 0.5 - 0.02, warm: r % 3 === 0, veil: (a.veil + b.veil) * 0.5 });
+      drawables.push({ kind: "node", p: a, z: a.z + 0.04, warm: false, veil: a.veil });
+      drawables.push({ kind: "node", p: b, z: b.z + 0.04, warm: r % 3 === 0, veil: b.veil });
+    }
+
+    // Painter's sort (back to front)
+    drawables.sort((u, v) => u.z - v.z);
+
+    // Subtle lower-left secondary DNA echo balancing the right-hand foreground strand
+    const lx = mx * (mobile ? 4 : 12), ly = my * (mobile ? 3 : 8);
+    const ep0 = mobile ? { x: w * 0.04, y: h * 1.04 } : { x: w * 0.07 + lx * 0.4, y: h * 1.06 };
+    const ep1 = mobile ? { x: w * 0.14, y: h * 0.78 + ly } : { x: w * 0.14 + lx * 0.6, y: h * 0.76 + ly };
+    const ep2 = mobile ? { x: w * 0.22, y: h * 0.56 + ly } : { x: w * 0.20 + lx * 0.8, y: h * 0.52 + ly };
+    const ep3 = mobile ? { x: w * 0.28, y: h * 0.34 } : { x: w * 0.25 + lx, y: h * 0.30 };
+    const echoAmp = mobile ? 28 : 58;
+    const echoAlpha = mobile ? 0.22 : 0.32;
+    ctx.save();
+    ctx.lineCap = "round";
+    const eA = [], eB = [];
+    for (let i = 0; i <= 72; i++) {
+      const et = i / 72;
+      const sp = cubic(ep0, ep1, ep2, ep3, et);
+      const th = et * Math.PI * 4.4 - currentPhase * 0.68 + scrollTwist * 0.7;
+      const off = Math.sin(th) * echoAmp * (0.7 + 0.3 * Math.sin(et * Math.PI));
+      const fade = Math.sin(et * Math.PI);
+      eA.push({ x: sp.x + sp.nx * off, y: sp.y + sp.ny * off, a: fade });
+      eB.push({ x: sp.x - sp.nx * off, y: sp.y - sp.ny * off, a: fade });
+    }
+    for (let r = 2; r < 70; r += 5) {
+      ctx.strokeStyle = `rgba(22, 84, 72, ${(echoAlpha * 0.45 * eA[r].a).toFixed(3)})`;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(eA[r].x, eA[r].y);
+      ctx.lineTo(eB[r].x, eB[r].y);
+      ctx.stroke();
+    }
+    [eA, eB].forEach((arr, si) => {
+      for (let i = 0; i < arr.length - 1; i++) {
+        ctx.strokeStyle = si === 0
+          ? `rgba(22, 84, 72, ${(echoAlpha * arr[i].a).toFixed(3)})`
+          : `rgba(11, 107, 79, ${(echoAlpha * arr[i].a).toFixed(3)})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(arr[i].x, arr[i].y);
+        ctx.lineTo(arr[i + 1].x, arr[i + 1].y);
+        ctx.stroke();
+      }
+    });
+    ctx.restore();
+
+    // Painter's sort (back to front)
+    drawables.sort((u, v) => u.z - v.z);
+
+    ctx.lineCap = "round";
+    for (const item of drawables) {
+      const depth = (item.z + 1) * 0.5; // 0 (far) .. 1 (near)
+      const alphaScale = baseAlpha * item.veil;
+      if (item.kind === "rung") {
+        const mxp = (item.a.x + item.b.x) * 0.5;
+        const myp = (item.a.y + item.b.y) * 0.5;
+        const rungAlpha = (0.14 + depth * 0.28) * alphaScale;
+        ctx.lineWidth = 1.15 + depth * 1.15;
+        ctx.strokeStyle = `rgba(22, 84, 72, ${rungAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(item.a.x, item.a.y);
+        ctx.lineTo(mxp, myp);
+        ctx.stroke();
+
+        ctx.strokeStyle = item.warm
+          ? `rgba(184, 121, 74, ${(rungAlpha * 0.92).toFixed(3)})`
+          : `rgba(11, 107, 79, ${rungAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(mxp, myp);
+        ctx.lineTo(item.b.x, item.b.y);
+        ctx.stroke();
+
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.45 + depth * 0.4) * alphaScale})`;
+        ctx.beginPath();
+        ctx.arc(mxp, myp, 1.4 + depth * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (item.kind === "seg") {
+        const segAlpha = (0.16 + depth * 0.46) * alphaScale;
+        ctx.lineWidth = 1.65 + depth * 2.15;
+        ctx.strokeStyle = item.strand === 0
+          ? `rgba(22, 84, 72, ${segAlpha.toFixed(3)})`
+          : `rgba(11, 107, 79, ${segAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(item.p0.x, item.p0.y);
+        ctx.lineTo(item.p1.x, item.p1.y);
+        ctx.stroke();
+      } else if (item.kind === "node") {
+        const rad = 2.6 + depth * 2.6;
+        const nodeAlpha = (0.24 + depth * 0.58) * alphaScale;
+        ctx.fillStyle = item.warm
+          ? `rgba(184, 121, 74, ${nodeAlpha.toFixed(3)})`
+          : `rgba(22, 84, 72, ${nodeAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(item.p.x, item.p.y, rad, 0, Math.PI * 2);
+        ctx.fill();
+        if (depth > 0.42) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${((depth - 0.35) * 0.72 * alphaScale).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(item.p.x - rad * 0.28, item.p.y - rad * 0.28, rad * 0.36, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  };
+
+  const onVis = () => {
+    if (document.visibilityState === "visible" && visible && !raf && !reduced && canvas.isConnected) {
+      lastTs = 0;
+      raf = requestAnimationFrame(tick);
+    }
+  };
+  document.addEventListener?.("visibilitychange", onVis);
+
+  const cleanup = () => {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    ro?.disconnect?.();
+    io?.disconnect?.();
+    hero?.removeEventListener?.("pointermove", onMove);
+    document.removeEventListener?.("visibilitychange", onVis);
+  };
+
+  const tick = ts => {
+    if (!canvas.isConnected) return cleanup();
+    if (!visible || document.visibilityState === "hidden") {
+      raf = 0;
+      lastTs = 0;
+      return;
+    }
+    const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
+    lastTs = ts;
+    phase += dt * 0.92;
+    mx += (tx - mx) * 0.075;
+    my += (ty - my) * 0.075;
+    drawFrame(phase);
+    raf = requestAnimationFrame(tick);
+  };
+
+  drawFrame(phase);
+  canvas.classList.add("is-ready");
+  if (!reduced) raf = requestAnimationFrame(tick);
+}
+
 function initReactBits(scope = document) {
+  initLandingDna(scope);
   const g = globalThis.gsap;
   if (!g || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
   if (!gsapPluginsReady && globalThis.ScrollTrigger) {
