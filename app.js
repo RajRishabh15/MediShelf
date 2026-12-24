@@ -1405,7 +1405,10 @@ const views = {
       ? `<ul class="lines compact-log rb-anim-list">${state.log.slice(0, 4).map(e => `<li class="rb-anim-item"><span>${formatLogEntry(e, true)}</span><span class="log-date">${fmtDay(e.at)}</span></li>`).join("")}</ul>`
       : `<p class="muted" style="margin-top:.5rem">${t("Changes made by anyone in the household appear here.")}</p>`;
 
-    return `<section class="ph-hero" ${ac({ trigger: "mount", distance: 20, duration: 0.5, blur: 3 })}>
+    return `<div class="home-dna-stage">
+      <canvas class="home-dna-canvas" id="homeDnaCanvas" aria-hidden="true"></canvas>
+      <div class="home-dna-foreground">
+        <section class="ph-hero" ${ac({ trigger: "mount", distance: 20, duration: 0.5, blur: 3 })}>
         <p class="ph-hello">${t("Hello,")} ${esc(me().name)}</p>
         <h1 class="ph-greet">${timeGreeting()}</h1>
         <div class="ph-filter-row">
@@ -1448,7 +1451,9 @@ const views = {
             ${placesHtml}
           </section>
         </div>
-      </div>`;
+      </div>
+      </div>
+    </div>`;
   },
 
   cabinet() {
@@ -2399,6 +2404,92 @@ function swipeStageEl(el, dir = 1, dist = 28) {
 }
 window.addEventListener("resize", () => syncAllPillGliders(false));
 
+function drawDnaHelix(ctx, { samples, rungs, turns, baseAmp, totalPhase, baseAlpha, spineAt }) {
+  const ptsA = [], ptsB = [];
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples;
+    const spine = spineAt(t);
+    const theta = t * turns * Math.PI * 2 + totalPhase;
+    const amp = baseAmp * (0.82 + 0.18 * Math.sin(t * Math.PI));
+    const off = Math.sin(theta) * amp;
+    const zA = Math.cos(theta);
+    ptsA.push({ x: spine.x + spine.nx * off, y: spine.y + spine.ny * off, z: zA, veil: spine.veil ?? 1 });
+    ptsB.push({ x: spine.x - spine.nx * off, y: spine.y - spine.ny * off, z: -zA, veil: spine.veil ?? 1 });
+  }
+
+  const drawables = [];
+  for (let i = 0; i < samples; i++) {
+    const a0 = ptsA[i], a1 = ptsA[i + 1];
+    drawables.push({ kind: "seg", p0: a0, p1: a1, z: (a0.z + a1.z) * 0.5, strand: 0, veil: (a0.veil + a1.veil) * 0.5 });
+    const b0 = ptsB[i], b1 = ptsB[i + 1];
+    drawables.push({ kind: "seg", p0: b0, p1: b1, z: (b0.z + b1.z) * 0.5, strand: 1, veil: (b0.veil + b1.veil) * 0.5 });
+  }
+  for (let r = 1; r < rungs; r++) {
+    const idx = Math.round((r / rungs) * samples);
+    const a = ptsA[idx], b = ptsB[idx];
+    if (!a || !b) continue;
+    drawables.push({ kind: "rung", a, b, z: (a.z + b.z) * 0.5 - 0.02, warm: r % 3 === 0, veil: (a.veil + b.veil) * 0.5 });
+    drawables.push({ kind: "node", p: a, z: a.z + 0.04, warm: false, veil: a.veil });
+    drawables.push({ kind: "node", p: b, z: b.z + 0.04, warm: r % 3 === 0, veil: b.veil });
+  }
+
+  drawables.sort((u, v) => u.z - v.z);
+  ctx.lineCap = "round";
+  for (const item of drawables) {
+    const depth = (item.z + 1) * 0.5;
+    const alphaScale = baseAlpha * item.veil;
+    if (item.kind === "rung") {
+      const mxp = (item.a.x + item.b.x) * 0.5;
+      const myp = (item.a.y + item.b.y) * 0.5;
+      const rungAlpha = (0.14 + depth * 0.28) * alphaScale;
+      ctx.lineWidth = 1.15 + depth * 1.15;
+      ctx.strokeStyle = `rgba(22, 84, 72, ${rungAlpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(item.a.x, item.a.y);
+      ctx.lineTo(mxp, myp);
+      ctx.stroke();
+
+      ctx.strokeStyle = item.warm
+        ? `rgba(184, 121, 74, ${(rungAlpha * 0.92).toFixed(3)})`
+        : `rgba(11, 107, 79, ${rungAlpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(mxp, myp);
+      ctx.lineTo(item.b.x, item.b.y);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.45 + depth * 0.4) * alphaScale})`;
+      ctx.beginPath();
+      ctx.arc(mxp, myp, 1.4 + depth * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (item.kind === "seg") {
+      const segAlpha = (0.16 + depth * 0.46) * alphaScale;
+      ctx.lineWidth = 1.65 + depth * 2.15;
+      ctx.strokeStyle = item.strand === 0
+        ? `rgba(22, 84, 72, ${segAlpha.toFixed(3)})`
+        : `rgba(11, 107, 79, ${segAlpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(item.p0.x, item.p0.y);
+      ctx.lineTo(item.p1.x, item.p1.y);
+      ctx.stroke();
+    } else if (item.kind === "node") {
+      const rad = 2.6 + depth * 2.6;
+      const nodeAlpha = (0.24 + depth * 0.58) * alphaScale;
+      ctx.fillStyle = item.warm
+        ? `rgba(184, 121, 74, ${nodeAlpha.toFixed(3)})`
+        : `rgba(22, 84, 72, ${nodeAlpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(item.p.x, item.p.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+      if (depth > 0.42) {
+        ctx.fillStyle = `rgba(255, 255, 255, ${((depth - 0.35) * 0.72 * alphaScale).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(item.p.x - rad * 0.28, item.p.y - rad * 0.28, rad * 0.36, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+}
+
 function initLandingDna(scope = document) {
   const canvas = $("#heroDnaCanvas", scope);
   if (!canvas || canvas.dataset.dnaInit) return;
@@ -2472,45 +2563,6 @@ function initLandingDna(scope = document) {
     const totalPhase = currentPhase + scrollTwist + mx * 0.25;
     const baseAlpha = mobile ? 0.72 : 0.88;
 
-    const ptsA = [], ptsB = [];
-    for (let i = 0; i <= SAMPLES; i++) {
-      const t = i / SAMPLES;
-      const spine = cubic(p0, p1, p2, p3, t);
-      const theta = t * turns * Math.PI * 2 + totalPhase;
-      const amp = baseAmp * (0.82 + 0.18 * Math.sin(t * Math.PI));
-      const off = Math.sin(theta) * amp;
-      const zA = Math.cos(theta);
-      const zB = -zA;
-      // Softly feather opacity behind central headline/CTA zone to preserve crisp text contrast
-      const distCenter = Math.abs(spine.x - w * 0.5);
-      const inHeroBand = spine.y > h * 0.14 && spine.y < h * 0.66;
-      const veil = (inHeroBand && distCenter < (mobile ? w * 0.28 : 250)) ? 0.52 : 1;
-
-      ptsA.push({ x: spine.x + spine.nx * off, y: spine.y + spine.ny * off, z: zA, veil });
-      ptsB.push({ x: spine.x - spine.nx * off, y: spine.y - spine.ny * off, z: zB, veil });
-    }
-
-    const drawables = [];
-    // 1. Backbone segments
-    for (let i = 0; i < SAMPLES; i++) {
-      const a0 = ptsA[i], a1 = ptsA[i + 1];
-      drawables.push({ kind: "seg", p0: a0, p1: a1, z: (a0.z + a1.z) * 0.5, strand: 0, veil: (a0.veil + a1.veil) * 0.5 });
-      const b0 = ptsB[i], b1 = ptsB[i + 1];
-      drawables.push({ kind: "seg", p0: b0, p1: b1, z: (b0.z + b1.z) * 0.5, strand: 1, veil: (b0.veil + b1.veil) * 0.5 });
-    }
-    // 2. Nucleotide base-pair rungs & terminal beads
-    for (let r = 1; r < RUNGS; r++) {
-      const idx = Math.round((r / RUNGS) * SAMPLES);
-      const a = ptsA[idx], b = ptsB[idx];
-      if (!a || !b) continue;
-      drawables.push({ kind: "rung", a, b, z: (a.z + b.z) * 0.5 - 0.02, warm: r % 3 === 0, veil: (a.veil + b.veil) * 0.5 });
-      drawables.push({ kind: "node", p: a, z: a.z + 0.04, warm: false, veil: a.veil });
-      drawables.push({ kind: "node", p: b, z: b.z + 0.04, warm: r % 3 === 0, veil: b.veil });
-    }
-
-    // Painter's sort (back to front)
-    drawables.sort((u, v) => u.z - v.z);
-
     // Subtle lower-left secondary DNA echo balancing the right-hand foreground strand
     const lx = mx * (mobile ? 4 : 12), ly = my * (mobile ? 3 : 8);
     const ep0 = mobile ? { x: w * 0.04, y: h * 1.04 } : { x: w * 0.07 + lx * 0.4, y: h * 1.06 };
@@ -2553,63 +2605,21 @@ function initLandingDna(scope = document) {
     });
     ctx.restore();
 
-    // Painter's sort (back to front)
-    drawables.sort((u, v) => u.z - v.z);
-
-    ctx.lineCap = "round";
-    for (const item of drawables) {
-      const depth = (item.z + 1) * 0.5; // 0 (far) .. 1 (near)
-      const alphaScale = baseAlpha * item.veil;
-      if (item.kind === "rung") {
-        const mxp = (item.a.x + item.b.x) * 0.5;
-        const myp = (item.a.y + item.b.y) * 0.5;
-        const rungAlpha = (0.14 + depth * 0.28) * alphaScale;
-        ctx.lineWidth = 1.15 + depth * 1.15;
-        ctx.strokeStyle = `rgba(22, 84, 72, ${rungAlpha.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.moveTo(item.a.x, item.a.y);
-        ctx.lineTo(mxp, myp);
-        ctx.stroke();
-
-        ctx.strokeStyle = item.warm
-          ? `rgba(184, 121, 74, ${(rungAlpha * 0.92).toFixed(3)})`
-          : `rgba(11, 107, 79, ${rungAlpha.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.moveTo(mxp, myp);
-        ctx.lineTo(item.b.x, item.b.y);
-        ctx.stroke();
-
-        ctx.fillStyle = `rgba(255, 255, 255, ${(0.45 + depth * 0.4) * alphaScale})`;
-        ctx.beginPath();
-        ctx.arc(mxp, myp, 1.4 + depth * 0.8, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (item.kind === "seg") {
-        const segAlpha = (0.16 + depth * 0.46) * alphaScale;
-        ctx.lineWidth = 1.65 + depth * 2.15;
-        ctx.strokeStyle = item.strand === 0
-          ? `rgba(22, 84, 72, ${segAlpha.toFixed(3)})`
-          : `rgba(11, 107, 79, ${segAlpha.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.moveTo(item.p0.x, item.p0.y);
-        ctx.lineTo(item.p1.x, item.p1.y);
-        ctx.stroke();
-      } else if (item.kind === "node") {
-        const rad = 2.6 + depth * 2.6;
-        const nodeAlpha = (0.24 + depth * 0.58) * alphaScale;
-        ctx.fillStyle = item.warm
-          ? `rgba(184, 121, 74, ${nodeAlpha.toFixed(3)})`
-          : `rgba(22, 84, 72, ${nodeAlpha.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(item.p.x, item.p.y, rad, 0, Math.PI * 2);
-        ctx.fill();
-        if (depth > 0.42) {
-          ctx.fillStyle = `rgba(255, 255, 255, ${((depth - 0.35) * 0.72 * alphaScale).toFixed(3)})`;
-          ctx.beginPath();
-          ctx.arc(item.p.x - rad * 0.28, item.p.y - rad * 0.28, rad * 0.36, 0, Math.PI * 2);
-          ctx.fill();
-        }
+    drawDnaHelix(ctx, {
+      samples: SAMPLES,
+      rungs: RUNGS,
+      turns,
+      baseAmp,
+      totalPhase,
+      baseAlpha,
+      spineAt: t => {
+        const sp = cubic(p0, p1, p2, p3, t);
+        const distCenter = Math.abs(sp.x - w * 0.5);
+        const inHeroBand = sp.y > h * 0.14 && sp.y < h * 0.66;
+        sp.veil = (inHeroBand && distCenter < (mobile ? w * 0.28 : 250)) ? 0.52 : 1;
+        return sp;
       }
-    }
+    });
   };
 
   const onVis = () => {
@@ -2963,8 +2973,126 @@ function initTestimonialsMolecular(scope = document) {
   });
 }
 
+function initHomeDna(scope = document) {
+  const canvas = $("#homeDnaCanvas", scope);
+  if (!canvas || canvas.dataset.dnaInit) return;
+  const ctx = canvas.getContext?.("2d");
+  if (!ctx) return;
+  canvas.dataset.dnaInit = "1";
+  const stage = canvas.closest(".home-dna-stage");
+  const reduced = !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+  let w = 0, h = 0, dpr = 1, raf = 0, visible = true;
+  let mx = 0, my = 0, tx = 0, ty = 0, lastTs = 0, phase = 0.5;
+
+  const resize = () => {
+    const r = stage?.getBoundingClientRect?.();
+    w = Math.max(320, Math.round(globalThis.innerWidth || r?.width || 1200));
+    h = Math.max(640, Math.round((r?.height || 960) + 72));
+    dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  resize();
+
+  const onMove = e => {
+    tx = (e.clientX / (globalThis.innerWidth || w) - 0.5) * 2;
+    ty = (e.clientY / (globalThis.innerHeight || 800) - 0.5) * 2;
+  };
+  document.addEventListener?.("pointermove", onMove, { passive: true });
+  window.addEventListener?.("resize", resize, { passive: true });
+
+  const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+  if (ro && stage) ro.observe(stage);
+  const io = typeof IntersectionObserver !== "undefined" ? new IntersectionObserver(entries => {
+    visible = !!entries[0]?.isIntersecting;
+    if (visible && !raf && !reduced) raf = requestAnimationFrame(tick);
+  }, { threshold: 0.01 }) : null;
+  if (io && stage) io.observe(stage);
+
+  const spinePoint = (t, mobile) => {
+    const y = -20 + t * (h + 40);
+    const wave = mobile
+      ? (0.90 - 0.62 * t + 0.14 * Math.sin(t * Math.PI * 2.3 + 0.25))
+      : (0.91 - 0.38 * t + 0.15 * Math.sin(t * Math.PI * 2.2 + 0.45));
+    const x = w * wave + mx * (mobile ? 6 : 16) * Math.sin(t * Math.PI) + my * 4 * Math.cos(t * Math.PI);
+    return { x, y };
+  };
+
+  const drawFrame = currentPhase => {
+    ctx.clearRect(0, 0, w, h);
+    const mobile = w < 768;
+    const samples = Math.min(340, Math.max(150, Math.round(h / 5)));
+    const rungs = Math.min(64, Math.max(26, Math.round(h / 30)));
+    const turns = Math.max(4.4, h / (mobile ? 210 : 190));
+    const baseAmp = mobile ? Math.min(34, Math.max(22, w * 0.08)) : Math.min(50, Math.max(30, w * 0.036));
+    const scrollTwist = (globalThis.scrollY || 0) * 0.0042;
+    const totalPhase = currentPhase + scrollTwist + mx * 0.25;
+    const baseAlpha = mobile ? 0.64 : 0.84;
+
+    drawDnaHelix(ctx, {
+      samples,
+      rungs,
+      turns,
+      baseAmp,
+      totalPhase,
+      baseAlpha,
+      spineAt: t => {
+        const dt = 0.004;
+        const pPrev = spinePoint(Math.max(0, t - dt), mobile);
+        const pNext = spinePoint(Math.min(1, t + dt), mobile);
+        const p = spinePoint(t, mobile);
+        const dx = pNext.x - pPrev.x, dy = pNext.y - pPrev.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const inGreeting = p.y < 210 && p.x < w * 0.52;
+        return { x: p.x, y: p.y, nx: -dy / len, ny: dx / len, veil: inGreeting ? 0.55 : 0.96 };
+      }
+    });
+  };
+
+  const onVis = () => {
+    if (document.visibilityState === "visible" && visible && !raf && !reduced && canvas.isConnected) {
+      lastTs = 0;
+      raf = requestAnimationFrame(tick);
+    }
+  };
+  document.addEventListener?.("visibilitychange", onVis);
+
+  const cleanup = () => {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    ro?.disconnect?.();
+    io?.disconnect?.();
+    document.removeEventListener?.("pointermove", onMove);
+    window.removeEventListener?.("resize", resize);
+    document.removeEventListener?.("visibilitychange", onVis);
+  };
+
+  const tick = ts => {
+    if (!canvas.isConnected) return cleanup();
+    if (!visible || document.visibilityState === "hidden") {
+      raf = 0;
+      lastTs = 0;
+      return;
+    }
+    const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
+    lastTs = ts;
+    phase += dt * 0.88;
+    mx += (tx - mx) * 0.075;
+    my += (ty - my) * 0.075;
+    drawFrame(phase);
+    raf = requestAnimationFrame(tick);
+  };
+
+  drawFrame(phase);
+  canvas.classList.add("is-ready");
+  if (!reduced) raf = requestAnimationFrame(tick);
+}
+
 function initReactBits(scope = document) {
   initLandingDna(scope);
+  initHomeDna(scope);
   initOverviewMolecular(scope);
   initTestimonialsMolecular(scope);
   const g = globalThis.gsap;
