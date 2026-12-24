@@ -1693,31 +1693,31 @@ const views = {
               <button type="button" class="btn sm" data-act="addPlaceDlg" ${lock()}>+ ${t("Add place")}</button>
             </div>
             <div class="settings-group place-list-group">${placeList.map(loc => {
-          const cnt = state.meds.filter(m => m.location === loc).length;
-          const delReason = !canEdit()
-            ? t("View-only members cannot delete places")
-            : placeList.length <= 1
-              ? t("Keep at least one storage place")
-              : (cnt > 0 || !state.locations.includes(loc))
-                ? t("Cannot delete non-empty location")
-                : "";
-          return `<div class="place-setting-row"><span class="place-setting-left"><span class="place-setting-ico">${placeArt(loc)}</span><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted" style="display:inline">${cnt ? countLabel(cnt, "item", "items") : t("Empty")}</small></span></span>${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}<button type="button" class="btn quiet sm place-del-btn" data-act="delPlace" data-place-name="${esc(loc)}" ${delReason ? `disabled title="${esc(delReason)}"` : `title="${esc(t("Delete"))}"`} aria-label="${esc(`${t("Delete")} ${placeLabel(loc)}${delReason ? ` (${delReason})` : ""}`)}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></div>`;
-        }).join("")}</div>
+      const cnt = state.meds.filter(m => m.location === loc).length;
+      const delReason = !canEdit()
+        ? t("View-only members cannot delete places")
+        : placeList.length <= 1
+          ? t("Keep at least one storage place")
+          : (cnt > 0 || !state.locations.includes(loc))
+            ? t("Cannot delete non-empty location")
+            : "";
+      return `<div class="place-setting-row"><span class="place-setting-left"><span class="place-setting-ico">${placeArt(loc)}</span><span><strong>${esc(placeLabel(loc))}</strong> <small class="muted" style="display:inline">${cnt ? countLabel(cnt, "item", "items") : t("Empty")}</small></span></span>${customSelect({ value: placeKind(loc), options: Object.entries(kindLabels).map(([k, lbl]) => [k, t(lbl)]), extra: `data-kind="${esc(loc)}"`, disabled: !canEdit() })}<button type="button" class="btn quiet sm place-del-btn" data-act="delPlace" data-place-name="${esc(loc)}" ${delReason ? `disabled title="${esc(delReason)}"` : `title="${esc(t("Delete"))}"`} aria-label="${esc(`${t("Delete")} ${placeLabel(loc)}${delReason ? ` (${delReason})` : ""}`)}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></div>`;
+    }).join("")}</div>
           </div>
           ${(() => {
-            const savedCodes = Object.entries(state.barcodeMap || {});
-            return `<div class="settings-block">
+        const savedCodes = Object.entries(state.barcodeMap || {});
+        return `<div class="settings-block">
               <div class="row between" style="margin-bottom:.45rem">
                 <strong class="settings-sublabel" style="margin:0">${t("Saved barcodes")}</strong>
                 <button type="button" class="btn quiet sm" data-act="addScan" ${lock()}>${t("Scan a box")}</button>
               </div>
               <div class="settings-group">
                 ${savedCodes.length
-                  ? `<div class="settings-barcode-list">${savedCodes.slice(0, 4).map(([code, entry]) => `<div class="settings-barcode-chip"><span><strong>${esc(entry?.name || "Medicine")}</strong> <small class="muted">${esc(code)}</small></span>${canEdit() ? `<button type="button" class="btn quiet sm place-del-btn" data-act="delBarcode" data-barcode="${esc(code)}" title="${t("Remove")}" aria-label="${t("Remove")} ${esc(code)}">&times;</button>` : ""}</div>`).join("")}</div>`
-                  : `<small class="muted" style="display:block">${t("Scanned boxes you save appear here for 1-tap lookup next time.")}</small>`}
+            ? `<div class="settings-barcode-list">${savedCodes.slice(0, 4).map(([code, entry]) => `<div class="settings-barcode-chip"><span><strong>${esc(entry?.name || "Medicine")}</strong> <small class="muted">${esc(code)}</small></span>${canEdit() ? `<button type="button" class="btn quiet sm place-del-btn" data-act="delBarcode" data-barcode="${esc(code)}" title="${t("Remove")}" aria-label="${t("Remove")} ${esc(code)}">&times;</button>` : ""}</div>`).join("")}</div>`
+            : `<small class="muted" style="display:block">${t("Scanned boxes you save appear here for 1-tap lookup next time.")}</small>`}
               </div>
             </div>`;
-          })()}
+      })()}
           <div class="settings-block settings-panel-foot">
             <div class="settings-group settings-print-card">
               <div>
@@ -2753,7 +2753,7 @@ function mountMolecularCanvas(canvasSel, hostSel, scope, cfg) {
         const avgZ = (p0.z + p1.z) * 0.5;
         drawables.push({ kind: "bond", p0, p1, z: avgZ, normZ: avgZ / (rad * 1.35), baseA, dbl: s % 2 === 0, centerP, alt: rg.alt });
       }
-      // 2 small functional-group side branches so molecules look authentic like real drugs
+      // 2 small functional-group side branches
       [0, 3].forEach((vi, bi) => {
         const a = (vi / 6) * Math.PI * 2 + (bi === 1 ? 0.22 : -0.18);
         const tip = project3D(Math.cos(a) * rad * 1.46, Math.sin(a) * rad * 1.46, (bi === 0 ? 1 : -1) * rad * 0.22, cosR, sinR, cosP, sinP, cosY, sinY, cx, cy);
@@ -2768,7 +2768,7 @@ function mountMolecularCanvas(canvasSel, hostSel, scope, cfg) {
       });
     });
 
-    // Global painter's sort back-to-front just like the hero DNA helix
+    // Global painter's sort back-to-front
     drawables.sort((u, v) => u.z - v.z);
 
     for (const item of drawables) {
@@ -5002,7 +5002,7 @@ document.addEventListener("change", e => {
   if (!session || !state) return;
   if (e.target.id === "restoreFile") {
     const file = e.target.files?.[0];
-    if (file) file.text().then(txt => { const ta = $("#paste", dlg); if (ta) ta.value = txt; }).catch(() => {});
+    if (file) file.text().then(txt => { const ta = $("#paste", dlg); if (ta) ta.value = txt; }).catch(() => { });
   }
   if (e.target.id === "who") { state.me = +e.target.value; run = null; save(); render(); }
   if (e.target.dataset.kind) {

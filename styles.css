@@ -29,6 +29,8 @@
   --shadow-sm: 0 1px 2px rgba(17, 60, 53, .05);
   --shadow-md: 0 8px 22px rgba(17, 60, 53, .08);
   --shadow-lg: 0 18px 40px rgba(17, 60, 53, .14);
+  --cur-default: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M12 4.5v15M4.5 12h15' stroke='%23ffffff' stroke-width='6.5' stroke-linecap='round'/%3E%3Cpath d='M12 4.5v15M4.5 12h15' stroke='%230b6b4f' stroke-width='3.6' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, auto;
+  --cur-pointer: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Ccircle cx='14' cy='14' r='12' fill='rgba(227,238,232,0.85)' stroke='%23165448' stroke-width='1.5'/%3E%3Cpath d='M14 7.5v13M7.5 14h13' stroke='%23ffffff' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M14 7.5v13M7.5 14h13' stroke='%230b6b4f' stroke-width='2.8' stroke-linecap='round'/%3E%3C/svg%3E") 14 14, pointer;
 }
 
 * {
@@ -101,6 +103,59 @@ body {
   color: var(--ink);
   font: var(--fs-md)/1.5 "Atkinson Hyperlegible Next", "Noto Sans Devanagari", system-ui, sans-serif;
   overflow-x: clip
+}
+
+@media (pointer: fine) {
+  html,
+  body {
+    cursor: var(--cur-default)
+  }
+
+  a,
+  button,
+  [role="button"],
+  summary,
+  select,
+  label:has(input[type="checkbox"]),
+  label:has(input[type="radio"]),
+  .btn,
+  .seg button,
+  .auth-tabs button,
+  .person,
+  .pack,
+  .ms-dd-btn,
+  .ms-dd-opt,
+  .place-chip,
+  .room-tab,
+  .care-card,
+  .hero-fact,
+  .story-nav,
+  .info-item,
+  .tabs a,
+  .land-links a,
+  .ph-card,
+  .ph-chip,
+  .ph-nav-item,
+  .ph-filter-btn,
+  [data-act],
+  [data-tab] {
+    cursor: var(--cur-pointer) !important
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="submit"]):not([type="button"]),
+  textarea {
+    cursor: text !important
+  }
+
+  [data-drag],
+  #card {
+    cursor: grab !important
+  }
+
+  :disabled,
+  [disabled] {
+    cursor: not-allowed !important
+  }
 }
 
 .wrap {
